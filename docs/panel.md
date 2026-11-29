@@ -8,8 +8,22 @@ Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powin
 | --- | --- |
 | `/` | ustawienia SUPLA i Wi-Fi (z portu `supla-device`) |
 | `/matter` | lista kanałów ze stanem, parowanie (zdjęcie kodu QR z galerii telefonu, kod `MT:...` lub 11-cyfrowy kod ręczny), wybór typu (domyślnie rozpoznawanie automatyczne) |
-| `/ota` | aktualizacja firmware z pliku |
+| `/ota` | aktualizacja firmware: bramka pobiera plik aplikacji spod **adresu HTTPS** (nie z pliku na dysku), zapisuje do drugiej partycji OTA i restartuje się; przy błędzie zostaje dotychczasowe firmware |
 | `/haslo` | hasło panelu |
+
+### Zrzuty ekranu
+
+Lista kanałów, parowanie i status (`/matter`):
+
+![Panel: urządzenia Matter](img/panel-matter.png)
+
+Aktualizacja firmware (`/ota`) i hasło panelu (`/haslo`):
+
+![Panel: OTA](img/panel-ota.png)
+
+![Panel: hasło](img/panel-haslo.png)
+
+Strona `/` (ustawienia SUPLA i Wi-Fi) pochodzi z portu `supla-device` i zawiera dane konta, więc nie ma jej na zrzutach.
 
 ## Hasło
 
@@ -32,3 +46,13 @@ Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie komendy zaczynają 
 | `diagnostics mem-dump` | statystyki pamięci |
 
 **Uwaga:** otwarcie portu konsoli może zresetować płytkę (zależnie od sterownika). Po otwarciu odczekaj ok. 15 s na start; kanały Thread wracają po 70-100 s. Długie linie wysyłaj znak po znaku (przerwa 8 ms), inaczej się gubią.
+
+## Zmiana konta SUPLA
+
+Serwer i e-mail konta ustawia strona `/` albo konsola (`m2s supla server <host>`, `m2s supla email <adres>`, potem `m2s supla restart`). Przy przejściu na nowe konto (np. z testowego na docelowe):
+
+1. W SUPLA Cloud nowego konta włącz rejestrację nowych urządzeń na czas pierwszego połączenia.
+2. Wpisz serwer i e-mail nowego konta i zrestartuj bramkę.
+3. Bramka zarejestruje się jako nowe urządzenie i pokaże kanały w tej samej kolejności. Historia, nazwy i ustawienia kanałów z poprzedniego konta nie są przenoszone.
+
+*Ten scenariusz (zmiana konta na działającej bramce) nie był jeszcze sprawdzany.*

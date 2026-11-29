@@ -26,7 +26,10 @@ flowchart LR
 Szczegóły, ograniczenia i to, czego jeszcze nie ma: [docs/urzadzenia.md](docs/urzadzenia.md).
 
 Poza kanałami bramka ma:
-- **panel WWW** (HTTP, hasło): Wi-Fi, konto SUPLA, lista kanałów, parowanie ze zdjęcia kodu QR lub kodem ręcznym, aktualizacja firmware (OTA); patrz [docs/panel.md](docs/panel.md),
+- **panel WWW** (HTTP, hasło): Wi-Fi, konto SUPLA, lista kanałów, parowanie ze zdjęcia kodu QR lub kodem ręcznym, aktualizacja firmware (OTA z adresu HTTPS); patrz [docs/panel.md](docs/panel.md),
+
+  ![Panel: urządzenia Matter](docs/img/panel-matter.png)
+
 - **automatyczne rozpoznawanie typu urządzenia** przy parowaniu (klastry Matter -> rodzaje kanałów),
 - **konsolę szeregową** z komendami `matter esp m2s ...`.
 
@@ -46,7 +49,7 @@ Wynik: `out/gateway/gateway-esp32s3.bin` (scalony obraz, wgrywany od adresu 0), 
 
 Wgranie:
 - **z przeglądarki:** podstrona `/esp` webflashera w [matter2supla-linux-device](https://github.com/enclude/matter2supla-linux-device) (`webflasher/`),
-- **aktualizacja bez kasowania ustawień:** sama aplikacja od adresu `0x30000` (`esptool write-flash 0x30000 <app.bin>`) albo przez panel (`/ota`). Parowania Matter, dataset Thread i konfiguracja SUPLA zostają.
+- **aktualizacja bez kasowania ustawień:** sama aplikacja od adresu `0x30000` (`esptool write-flash 0x30000 <app.bin>`) albo przez panel (`/ota`, plik musi być dostępny pod adresem HTTPS). Parowania Matter, dataset Thread i konfiguracja SUPLA zostają.
 
 Układ pamięci flash: aplikacja `ota_0` od `0x30000` (4 MB) i `ota_1` od `0x430000`, dane OTA od `0x29000`.
 
