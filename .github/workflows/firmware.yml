@@ -1,0 +1,70 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Buduje firmware bramki (ESP32-S3). Tag vX.Y.Z tworzy wydanie GitHub z plikami BIN i version.json, z których korzystają bramka (aktualizacja
+# OTA z panelu) i strona matter2supla-esp.zjawa.tech (pierwsze wgranie z przeglądarki). Push do main i pull request tylko budują
+# (artefakt do pobrania).
+name: firmware
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # tworzenie wydania
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # git describe potrzebuje tagów
+
+      # Obraz ESP-Matter (ok. 6 GB) i budowa nie mieszczą się na domyślnym dysku runnera, więc zwalniamy miejsce.
+      - name: Zwolnij miejsce na dysku
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force >/dev/null || true
+          df -h /
+
+      - name: Cache budowy (wolumin Dockera: ccache, supla-device, katalog budowy)
+        uses: actions/cache@v4
+        with:
+          path: /tmp/m2s-esp-cache
+          key: m2s-esp-cache-${{ hashFiles('gateway/sdkconfig.defaults*', 'patches/**', 'scripts/build-gateway.sh') }}
+          restore-keys: m2s-esp-cache-
+
+      - name: Wersja
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="$(git describe --tags --always --dirty | sed 's/^v//')"; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Wersja: $V"
+
+      - name: Buduj firmware
+        env:
+          M2S_VERSION: ${{ steps.ver.outputs.version }}
+          M2S_CACHE_DIR: /tmp/m2s-esp-cache
+        run: |
+          scripts/build-gateway.sh
+          sudo chmod -R a+rwX /tmp/m2s-esp-cache || true   # cache tworzy root w kontenerze
+
+      - name: Pliki wydania
+        run: scripts/make-release-assets.sh "${{ steps.ver.outputs.version }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ steps.ver.outputs.version }}
+          path: dist/*
+
+      - name: Wydanie GitHub
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag

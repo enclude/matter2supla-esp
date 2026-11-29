@@ -1,0 +1,37 @@
+# Wydania i aktualizacje firmware
+
+## Skąd bramka bierze aktualizacje
+
+Bramka sprawdza **wydania GitHub** repozytorium, a nie żadną stronę:
+- plik `version.json` z `https://github.com/enclude/matter2supla-esp/releases/latest/download/` zawiera numer najnowszej wersji,
+- sam firmware (`gateway-esp32s3-app.bin`) jest pod tym samym adresem.
+
+Adresy `latest/download` przekierowują na najnowsze wydanie (bez limitów API GitHuba). Bramka pobiera je po HTTPS (certyfikaty z wbudowanego pakietu).
+
+W panelu `/ota`:
+- widać wersję firmware i przycisk **„Sprawdź dostępną wersję”**,
+- jeśli jest nowsza, pojawia się przycisk **„Zaktualizuj do najnowszej wersji z GitHuba”**,
+- raz na dobę (pierwszy raz 10 min po starcie) bramka sprawdza sama i na stronie `/matter` pokazuje baner „Dostępna aktualizacja”; **niczego nie instaluje bez Twojego kliknięcia**,
+- „Aktualizacja z własnego adresu” (HTTPS) zostaje do własnych plików.
+
+Aktualizacja zapisuje sam obraz aplikacji do drugiej partycji (OTA), ustawienia (Wi-Fi, SUPLA, parowania Matter, hasło) zostają.
+
+## Rollback
+
+Po aktualizacji nowy obraz jest „do weryfikacji”. Jeśli bramka zrestartuje się wcześniej niż po 90 s pracy (awaria, pętla restartów), bootloader sam wraca do poprzedniej wersji. Po 90 s stabilnej pracy nowy obraz jest potwierdzany. Wymaga bootloadera z obsługą rollbacku (konfiguracja `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`); starsze płytki wgraj raz z bootloaderem (`esptool write-flash 0x0 <bootloader> 0x30000 <aplikacja>`, bez kasowania) albo przez stronę instalatora.
+
+## Jak wydać nową wersję
+
+1. Upewnij się, że `main` jest wypchnięty i zielony (workflow `firmware` buduje każdy push).
+2. Utwórz tag zgodny z wersjonowaniem semantycznym i wypchnij go: `git tag v1.2.3 && git push origin v1.2.3`.
+3. Workflow `firmware` buduje firmware (wersja z tagu trafia do obrazu, panelu i SUPLA), tworzy pliki (`scripts/make-release-assets.sh`) i **wydanie GitHub** z plikami `gateway-esp32s3.bin` (pełny obraz), `gateway-esp32s3-app.bin` (OTA), `version.json` i `SHA256SUMS`.
+4. Bramki zobaczą nową wersję przy następnym sprawdzeniu.
+5. Strona instalatora: `webflasher/fetch-release.sh && docker compose up -d --build` (patrz [webflasher/README.md](../webflasher/README.md)).
+
+Budowa lokalna: `scripts/build-gateway.sh` (wersja z `git describe`, np. `1.2.3-4-gabcdef`; `M2S_VERSION=... scripts/build-gateway.sh` wymusza wersję), potem `scripts/make-release-assets.sh <wersja>` tworzy `dist/`.
+
+## Bezpieczeństwo i plan
+
+- Transport: HTTPS do GitHuba z weryfikacją certyfikatu; integralność obrazu sprawdza ESP-IDF (suma w obrazie).
+- **Brak podpisu obrazu.** Autentyczność opiera się na tym, że repozytorium i jego wydania są pod Twoją kontrolą. Planowany jest podpis (ECDSA, klucz prywatny w sekrecie GitHub Actions, klucz publiczny w firmware) oraz blokada downgrade'u.
+- `version.json` zawiera też sumę SHA-256 pliku aplikacji (do ręcznej weryfikacji).

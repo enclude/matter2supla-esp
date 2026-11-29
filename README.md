@@ -14,7 +14,7 @@ flowchart LR
 
 ## Wgranie z przeglądarki (bez instalowania narzędzi)
 
-Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome lub Edge na komputerze, przez Web Serial): najpierw radio Thread `ot_rcp` na ESP32-C5, potem firmware bramki na ESP32-S3, a na stronie jest też opis połączenia płytek i pierwszego uruchomienia. Przy pierwszej instalacji zaznacz „Erase device”. Późniejsze aktualizacje robisz z panelu bramki (OTA), podając adres pliku aplikacji ze strony, bez kasowania ustawień. Szczegóły i uruchomienie własnej kopii strony: [webflasher/README.md](webflasher/README.md).
+Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome lub Edge na komputerze, przez Web Serial): najpierw radio Thread `ot_rcp` na ESP32-C5, potem firmware bramki na ESP32-S3, a na stronie jest też opis połączenia płytek i pierwszego uruchomienia. Przy pierwszej instalacji zaznacz „Erase device”. Późniejsze aktualizacje robisz z panelu bramki (zakładka „Aktualizacja firmware”: bramka sama sprawdza wydania na GitHubie), bez kasowania ustawień ([docs/aktualizacje.md](docs/aktualizacje.md)). Szczegóły i uruchomienie własnej kopii strony: [webflasher/README.md](webflasher/README.md).
 
 ## Co działa (sprawdzone na sprzęcie)
 
@@ -71,6 +71,7 @@ Układ pamięci flash: aplikacja `ota_0` od `0x30000` (4 MB) i `ota_1` od `0x430
 | --- | --- |
 | [docs/urzadzenia.md](docs/urzadzenia.md) | obsługiwane urządzenia, mapowanie na kanały SUPLA, ograniczenia |
 | [docs/panel.md](docs/panel.md) | panel WWW, hasło, OTA, komendy konsoli |
+| [docs/aktualizacje.md](docs/aktualizacje.md) | wydania GitHub, aktualizacje OTA, rollback, jak wydać wersję |
 | [docs/parowanie.md](docs/parowanie.md) | parowanie z panelu i z konsoli, reset urządzeń |
 | [docs/okablowanie.md](docs/okablowanie.md) | połączenie S3 i C5, zasilanie, schemat |
 | [hardware/README.md](hardware/README.md) | płytka-nośnik z USB-C (KiCad, pliki do JLCPCB); [wariant minimalny](hardware/minimal/README.md) bez elementów; oba niesprawdzone na sprzęcie |

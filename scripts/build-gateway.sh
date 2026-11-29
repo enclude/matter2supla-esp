@@ -8,8 +8,15 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="${M2S_ESP_IMAGE:-espressif/esp-matter:release-v1.6_idf_v5.5.5}"
 # Przypięty commit biblioteki supla-device (GPL-2.0-or-later); pobierany do woluminu Dockera (cache między budowami).
 SUPLA_DEVICE_REF="${M2S_SUPLA_DEVICE_REF:-00d92b0}"
+# Wersja firmware: z tagu (vX.Y.Z -> X.Y.Z) albo z gita; trafia do obrazu (PROJECT_VER), panelu i SUPLA.
+M2S_VERSION="${M2S_VERSION:-$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null | sed 's/^v//' || true)}"
+M2S_VERSION="${M2S_VERSION:-dev}"
+echo "wersja firmware: $M2S_VERSION"
 mkdir -p "$ROOT/out/gateway"
-docker run --rm -v m2s-esp-cache:/cache -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/cache/ccache -e SUPLA_DEVICE_REF="$SUPLA_DEVICE_REF" -v "$ROOT/gateway:/src:ro" -v "$ROOT/patches:/patches:ro" -v "$ROOT/out/gateway:/out" "$IMAGE" bash -c '
+# Katalog cache: wolumin Dockera (domyślnie) albo katalog hosta z M2S_CACHE_DIR (np. dla cache w GitHub Actions).
+CACHE_MOUNT="${M2S_CACHE_DIR:-m2s-esp-cache}"
+[ -n "${M2S_CACHE_DIR:-}" ] && mkdir -p "$M2S_CACHE_DIR"
+docker run --rm -v "$CACHE_MOUNT:/cache" -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/cache/ccache -e SUPLA_DEVICE_REF="$SUPLA_DEVICE_REF" -e M2S_VERSION="$M2S_VERSION" -v "$ROOT/gateway:/src:ro" -v "$ROOT/patches:/patches:ro" -v "$ROOT/out/gateway:/out" "$IMAGE" bash -c '
   set -euo pipefail
   if [ ! -d /cache/supla-device/.git ]; then git clone -q https://github.com/SUPLA/supla-device.git /cache/supla-device; fi
   git -C /cache/supla-device fetch -q origin 2>/dev/null || true

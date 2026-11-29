@@ -19,4 +19,3 @@ setVersion("gateway/manifest-gateway.json", "gateway-status").then((m) => {
     document.getElementById("gateway-status").textContent = "firmware bramki nie jest jeszcze opublikowany na tej stronie";
   }
 });
-document.getElementById("ota-url").textContent = new URL("gateway/gateway-esp32s3-app.bin", location.href).href;

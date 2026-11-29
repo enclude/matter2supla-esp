@@ -8,7 +8,7 @@ Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powin
 | --- | --- |
 | `/` | ustawienia SUPLA i Wi-Fi (z portu `supla-device`) |
 | `/matter` | lista kanałów ze stanem, parowanie (zdjęcie kodu QR z galerii telefonu, kod `MT:...` lub 11-cyfrowy kod ręczny), wybór typu (domyślnie rozpoznawanie automatyczne) |
-| `/ota` | aktualizacja firmware: bramka pobiera plik aplikacji spod **adresu HTTPS** (nie z pliku na dysku), zapisuje do drugiej partycji OTA i restartuje się; przy błędzie zostaje dotychczasowe firmware |
+| `/ota` | aktualizacja firmware: sprawdzenie najnowszej wersji w wydaniach GitHub i aktualizacja jednym przyciskiem; można też podać własny adres HTTPS pliku aplikacji. Bramka zapisuje obraz do drugiej partycji OTA i restartuje się; przy błędzie albo awarii zostaje poprzednie firmware. Szczegóły: [aktualizacje.md](aktualizacje.md) |
 | `/haslo` | hasło panelu |
 
 ### Zrzuty ekranu
@@ -37,6 +37,7 @@ Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie komendy zaczynają 
 | Komenda | Działanie |
 | --- | --- |
 | `m2s pair <MT:kod lub 11 cyfr> [auto\|grillplats\|relay\|light\|rgb]` | parowanie; numer węzła nadawany automatycznie |
+| `m2s group new cct\|rgb`, `m2s group add <grupa> <węzeł> <endpoint> cct\|rgb`, `m2s group list` | grupy świateł (jeden kanał, wiele żarówek); parowanie do grupy: `m2s pair <kod> auto group <N>` |
 | `m2s detect <węzeł> [dry]` | ponowne rozpoznanie typu już sparowanego urządzenia; `dry` tylko loguje wynik, bez dodawania kanałów |
 | `m2s add <węzeł> <endpoint> <typ>` lub `m2s add <węzeł> grillplats` | ręczne dodanie kanału |
 | `m2s list` | lista kanałów wraz ze stanem |
