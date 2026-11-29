@@ -21,7 +21,14 @@
 #include <esp_matter_ota.h>
 #if CONFIG_OPENTHREAD_BORDER_ROUTER
 #include <esp_openthread_border_router.h>
+#include <esp_openthread.h>
 #include <esp_openthread_lock.h>
+#include <esp_openthread_spinel.h>
+#include <openthread/platform/radio.h>
+#include <driver/gpio.h>
+#include <esp_system.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <esp_ot_config.h>
 #include <esp_spiffs.h>
 #if defined(CONFIG_AUTO_UPDATE_RCP)
@@ -48,6 +55,57 @@ static chip::Credentials::json_set_da_revocation_delegate s_custom_delegate((con
 static const char *TAG = "app_main";
 uint16_t switch_endpoint_id = 0;
 
+#if CONFIG_OPENTHREAD_BORDER_ROUTER
+// ---- radio Thread (C5, RCP): reset i obsługa awarii --------------------------------------------------------------------
+// GPIO S3 połączony z pinem RST układu C5 (płytka-nośnik: GPIO4 -> RST przez 1 kΩ). Niepodłączony pin jest nieszkodliwy.
+// Linia jest typu open-drain (stan wysoki = puszczona), żeby nie wymuszać poziomu na C5.
+#ifndef M2S_C5_RST_GPIO
+#define M2S_C5_RST_GPIO 4
+#endif
+
+static void m2s_c5_reset(void)
+{
+    if (M2S_C5_RST_GPIO < 0) return;
+    gpio_config_t io = {};
+    io.pin_bit_mask = 1ULL << M2S_C5_RST_GPIO;
+    io.mode = GPIO_MODE_OUTPUT_OD;
+    gpio_set_level((gpio_num_t)M2S_C5_RST_GPIO, 1);
+    gpio_config(&io);
+    gpio_set_level((gpio_num_t)M2S_C5_RST_GPIO, 0);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    gpio_set_level((gpio_num_t)M2S_C5_RST_GPIO, 1);
+}
+
+// Awaria RCP: bez zarejestrowanej obsługi ESP-IDF kończy się assertem. Resetujemy radio i restartujemy bramkę, żeby oba układy
+// wystartowały razem (C5 nie resetuje się sam razem z S3, więc zostawałby w stanie po awarii).
+static void m2s_rcp_failure(void)
+{
+    ESP_LOGE(TAG, "awaria radia Thread (RCP): reset C5 i restart bramki");
+    m2s_c5_reset();
+    vTaskDelay(pdMS_TO_TICKS(500));
+    esp_restart();
+}
+
+// Border router wolno uruchomić dopiero, gdy radio odpowiada (zna swoją wersję). Bez radia OpenThread nie jest zainicjowany i
+// inicjalizacja routera kończy się awarią procesora (pętla restartów).
+static bool m2s_rcp_ready(void)
+{
+    otInstance *inst = esp_openthread_get_instance();
+    if (inst == nullptr) return false;
+    const char *v = otPlatRadioGetVersionString(inst);
+    return v != nullptr && v[0] != 0;
+}
+
+static void m2s_rcp_missing_task(void *)
+{
+    ESP_LOGE(TAG, "radio Thread (C5) nie odpowiada po UART: sprawdz TX/RX, GND i zasilanie C5; restart za 15 s");
+    vTaskDelay(pdMS_TO_TICKS(15000));
+    m2s_c5_reset();
+    vTaskDelay(pdMS_TO_TICKS(500));
+    esp_restart();
+}
+#endif // CONFIG_OPENTHREAD_BORDER_ROUTER
+
 static void app_event_cb(const ChipDeviceEvent *event, intptr_t arg)
 {
     switch (event->Type) {
@@ -60,6 +118,17 @@ static void app_event_cb(const ChipDeviceEvent *event, intptr_t arg)
 #if CONFIG_OPENTHREAD_BORDER_ROUTER
             static bool sThreadBRInitialized = false;
             if (!sThreadBRInitialized) {
+                esp_openthread_lock_acquire(portMAX_DELAY);
+                const bool ready = m2s_rcp_ready();
+                esp_openthread_lock_release();
+                if (!ready) {
+                    static bool sMissingTask = false;
+                    if (!sMissingTask) {
+                        sMissingTask = true;
+                        xTaskCreate(m2s_rcp_missing_task, "rcp_missing", 3072, nullptr, 5, nullptr);
+                    }
+                    break;
+                }
                 esp_openthread_set_backbone_netif(esp_netif_get_handle_from_ifkey("WIFI_STA_DEF"));
                 esp_openthread_lock_acquire(portMAX_DELAY);
                 esp_openthread_border_router_init();
@@ -113,6 +182,9 @@ extern "C" void app_main()
         .port_config = ESP_OPENTHREAD_DEFAULT_PORT_CONFIG(),
     };
     set_openthread_platform_config(&config);
+    esp_openthread_set_coprocessor_reset_failure_callback(m2s_rcp_failure);
+    m2s_c5_reset();   // czysty start radia: C5 nie resetuje się razem z S3
+    vTaskDelay(pdMS_TO_TICKS(300));
 #endif // CONFIG_OPENTHREAD_BORDER_ROUTER
     /* Matter start */
     err = esp_matter::start(app_event_cb);
