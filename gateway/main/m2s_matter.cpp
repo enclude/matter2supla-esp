@@ -205,20 +205,6 @@ static void OnSensorAttr(uint64_t n, const chip::app::ConcreteDataAttributePath&
   g_callbacks.on_sensor(n, path.mEndpointId, what, value, ok);
 }
 
-esp_err_t matter_subscribe_sensor_cluster(uint64_t node, uint32_t cluster) {
-  esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
-  auto* cmd = chip::Platform::New<subscribe_command>(
-      node, static_cast<uint16_t>(0xFFFF), cluster, static_cast<uint32_t>(0), SUBSCRIBE_ATTRIBUTE,
-      /*min_interval=*/static_cast<uint16_t>(1), /*max_interval=*/static_cast<uint16_t>(300),
-      /*auto_resubscribe=*/true, attribute_report_cb_t(OnSensorAttr), /*event_cb=*/event_report_cb_t(),
-      /*established=*/+[](uint64_t n, uint32_t) { ReportOnline(n, true); },
-      /*terminated=*/+[](uint64_t n, uint32_t) { ReportOnline(n, false); },
-      on_connect_failure_cb_t([](void*, const chip::ScopedNodeId& id, CHIP_ERROR) { ReportOnline(id.GetNodeId(), false); }),
-      /*keep_subscription=*/true);
-  if (cmd == nullptr) return ESP_ERR_NO_MEM;
-  return cmd->send_command();
-}
-
 static void OnBatteryAttr(uint64_t n, const chip::app::ConcreteDataAttributePath& path, chip::TLV::TLVReader* data,
                           const chip::app::StatusIB& status) {
   if (data == nullptr || !status.IsSuccess() || !g_callbacks.on_sensor || path.mClusterId != 0x002F || path.mAttributeId != 0x000C) return;
@@ -229,14 +215,27 @@ static void OnBatteryAttr(uint64_t n, const chip::app::ConcreteDataAttributePath
 
 // Bez automatycznego ponawiania: urządzenie zasilane z sieci nie ma klastra PowerSource i odpowiada InvalidAction. Po utracie węzła pętla
 // subskrypcji w m2s_supla.cpp ponawia ją razem z pozostałymi.
-esp_err_t matter_subscribe_battery(uint64_t node) {
+static void OnNodeAttr(uint64_t n, const chip::app::ConcreteDataAttributePath& path, chip::TLV::TLVReader* data, const chip::app::StatusIB& status) {
+  if (data == nullptr || !status.IsSuccess()) return;
+  if (path.mClusterId == 0x002F) {
+    OnBatteryAttr(n, path, data, status);
+  } else if (path.mClusterId == kClusterOnOff && path.mAttributeId == kAttrOnOff) {
+    bool on = false;
+    if (data->Get(on) == CHIP_NO_ERROR && g_callbacks.on_onoff) g_callbacks.on_onoff(n, path.mEndpointId, on);
+  } else {
+    OnSensorAttr(n, path, data, status);
+  }
+}
+
+esp_err_t matter_subscribe_node(uint64_t node) {
   esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
   auto* cmd = chip::Platform::New<subscribe_command>(
-      node, static_cast<uint16_t>(0xFFFF), static_cast<uint32_t>(0x002F), static_cast<uint32_t>(0x000C), SUBSCRIBE_ATTRIBUTE,
-      /*min_interval=*/static_cast<uint16_t>(60), /*max_interval=*/static_cast<uint16_t>(3600),
-      /*auto_resubscribe=*/false, attribute_report_cb_t(OnBatteryAttr), /*event_cb=*/event_report_cb_t(),
-      /*established=*/+[](uint64_t, uint32_t) {}, /*terminated=*/+[](uint64_t, uint32_t) {},
-      on_connect_failure_cb_t([](void*, const chip::ScopedNodeId&, CHIP_ERROR) {}),
+      node, static_cast<uint16_t>(0xFFFF), kAnyAttribute, kAnyAttribute, SUBSCRIBE_ATTRIBUTE,
+      /*min_interval=*/static_cast<uint16_t>(1), /*max_interval=*/static_cast<uint16_t>(300),
+      /*auto_resubscribe=*/true, attribute_report_cb_t(OnNodeAttr), /*event_cb=*/event_report_cb_t(),
+      /*established=*/+[](uint64_t n, uint32_t) { ReportOnline(n, true); },
+      /*terminated=*/+[](uint64_t n, uint32_t) { ReportOnline(n, false); },
+      on_connect_failure_cb_t([](void*, const chip::ScopedNodeId& id, CHIP_ERROR) { ReportOnline(id.GetNodeId(), false); }),
       /*keep_subscription=*/true);
   if (cmd == nullptr) return ESP_ERR_NO_MEM;
   return cmd->send_command();

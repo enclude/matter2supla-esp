@@ -35,11 +35,10 @@ esp_err_t matter_subscribe_onoff(uint64_t node, uint16_t endpoint);
 // Subskrypcja pomiarów (klastry 0x0090 i 0x0091) na danym endpoincie.
 esp_err_t matter_subscribe_meter(uint64_t node, uint16_t endpoint);
 // Jedna subskrypcja pomiarów (atrybut MeasuredValue wszystkich klastrów, wszystkie endpointy węzła): temperatura, wilgotność, CO2, PM2.5.
-// cluster: 0x0402 temperatura, 0x0405 wilgotność, 0x040D CO2, 0x042A PM2.5, 0x0045 BooleanState. Atrybut 0, wszystkie endpointy węzła.
-// (Wildcard klastra z konkretnym atrybutem jest wg specyfikacji nieprawidłowy; urządzenia odpowiadają InvalidAction.)
-esp_err_t matter_subscribe_sensor_cluster(uint64_t node, uint32_t cluster);
-// Poziom baterii (PowerSource, BatPercentRemaining) wszystkich endpointów węzła; osobna subskrypcja, wołać z przerwą po matter_subscribe_sensors.
-esp_err_t matter_subscribe_battery(uint64_t node);
+// Jedna subskrypcja całego węzła (wszystkie endpointy, klastry i atrybuty): urządzenia dopuszczają niewiele subskrypcji na fabric
+// (specyfikacja gwarantuje 3), więc osobne subskrypcje pomiarów, baterii i OnOff się nie mieszczą. Callback wybiera temperaturę (0x0402),
+// wilgotność (0x0405), CO2 (0x040D), PM2.5 (0x042A), BooleanState (0x0045), baterię (PowerSource 0x002F/0x000C) i OnOff (0x0006).
+esp_err_t matter_subscribe_node(uint64_t node);
 esp_err_t matter_set_onoff(uint64_t node, uint16_t endpoint, bool on);
 // Subskrypcja światła z regulacją bieli: OnOff, LevelControl (CurrentLevel), ColorControl (ColorTemperatureMireds).
 esp_err_t matter_subscribe_light(uint64_t node, uint16_t endpoint, bool color = false);

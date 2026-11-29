@@ -619,21 +619,15 @@ static void supla_task(void*) {
       int sensor_node_count = 0;
       for (int i = 0; i < g_count; i++) {
         if (mask & (1u << i)) continue;
-        if (g_sensors[i]) {
-          // Subskrypcje do jednego węzła wysyłamy po kolei, z przerwą (równoległe gubiły raporty początkowe).
-          const uint8_t k = g_entries[i].kind;
-          if (k == kKindClimate || k == kKindThermo) matter_subscribe_sensor_cluster(g_entries[i].node, 0x0402);
-          if (k == kKindClimate) { vTaskDelay(pdMS_TO_TICKS(1000)); matter_subscribe_sensor_cluster(g_entries[i].node, 0x0405); }
-          if (k == kKindCo2) matter_subscribe_sensor_cluster(g_entries[i].node, 0x040D);
-          if (k == kKindPm25) matter_subscribe_sensor_cluster(g_entries[i].node, 0x042A);
-          if (k == kKindLeak) matter_subscribe_sensor_cluster(g_entries[i].node, 0x0045);
-          vTaskDelay(pdMS_TO_TICKS(1000));
+        bool node_has_sensor = false;
+        for (int k = 0; k < g_count; k++) node_has_sensor |= g_sensors[k] && g_entries[k].node == g_entries[i].node;
+        if (node_has_sensor) {
+          // Węzeł z czujnikami: jedna subskrypcja całego węzła obsługuje wszystkie jego kanały (pomiary, bateria, OnOff).
           bool done = false;
           for (int j = 0; j < sensor_node_count; j++) done |= sensor_nodes[j] == g_entries[i].node;
-          if (!done) {  // bateria raz na węzeł
+          if (!done) {
             sensor_nodes[sensor_node_count++] = g_entries[i].node;
-            matter_subscribe_battery(g_entries[i].node);
-            vTaskDelay(pdMS_TO_TICKS(1000));
+            matter_subscribe_node(g_entries[i].node);
           }
           continue;
         }
