@@ -36,7 +36,7 @@ Do zasilania obu płytek jednym kablem można połączyć ich piny 5V (VIN). Zas
 
 Rozwiązania:
 - zasilaj tylko jedną płytkę z USB (S3), a z jej pinu 5V zasil C5 (przewód 5V + GND); drugiego USB nie podłączaj, albo
-- w szynie 5V dodaj po jednej diodzie Schottky'ego (np. SS14/SS34) od każdego źródła do wspólnego punktu zasilania.
+- w szynie 5V dodaj po jednej diodzie Schottky'ego (np. SS14/SS34) od wspólnej szyny do pinu 5V każdej płytki (tak robi [płytka-nośnik](../hardware/README.md)).
 
 Pobór: C5 jako radio to ok. 100 mA, S3 z Wi-Fi do ok. 350 mA; zasilacz 5 V / 1 A wystarcza.
 
@@ -44,4 +44,4 @@ Wspólna masa (GND) jest wymagana zawsze.
 
 ## Płytka drukowana
 
-Projekt PCB (miejsce na obie płytki devkit, wspólne GND i VIN, UART między układami) jest planowany; patrz historia repozytorium.
+Płytka-nośnik na oba devkity (USB-C do zasilania, reset i boot C5 sterowane z S3, diody blokujące prąd wsteczny) jest w [hardware/](../hardware/README.md), razem z plikami do zamówienia w JLCPCB. **Projekt jest niesprawdzony na sprzęcie.**
