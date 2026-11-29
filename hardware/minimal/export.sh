@@ -17,6 +17,7 @@ docker run --rm -v "$PWD":/w -w /w "$IMAGE" bash -euo pipefail -c '
   kicad-cli pcb export drill --format excellon --drill-origin absolute --excellon-units mm --generate-map --map-format gerberx2 -o jlcpcb/gerber/ minimal.kicad_pcb
   kicad-cli sch export pdf -o minimal-schemat.pdf minimal.kicad_sch
   kicad-cli pcb export pdf --layers F.Cu,B.Cu,F.SilkS,B.SilkS,Edge.Cuts -o minimal-pcb.pdf minimal.kicad_pcb
+  kicad-cli pcb export pdf --layers Edge.Cuts,F.SilkS,F.Mask,Dwgs.User --black-and-white --drill-shape-opt 2 -o minimal-szablon-100.pdf minimal.kicad_pcb
   cd jlcpcb/gerber && zip -q ../minimal-gerber.zip *
 '
 echo "Gotowe: $PWD/jlcpcb (minimal-gerber.zip)"

@@ -31,6 +31,23 @@ Wszystkie linie są połączone **bezpośrednio** (bez rezystorów szeregowych);
 - **Linie reset i boot nie mają rezystorów.** Firmware S3 musi ustawić GPIO4 i GPIO5 jako wyjścia typu open-drain albo wejścia (stan spoczynku), inaczej wymusi stan na C5. Dziś bramka ich nie używa. Wgrywanie `ot_rcp` na C5 przez S3 (przyszła funkcja): GPIO5 w dół, impuls GPIO4 w dół i puszczenie, po ok. 100 ms puszczenie GPIO5.
 - Ścieżka 5V ma 0,4 mm (szerzej nie mieści się w szczelinie między padami); wystarcza dla obciążenia obu devkitów.
 
+## Szablon do sprawdzenia pinoutu (wydruk 1:1)
+
+`minimal-szablon-100.pdf` to rysunek płytki w skali **100%** na A4 (poziomo): obrys płytki z wycięciami, otwory i nazwy pinów obu listew, przybliżone obrysy devkitów (S3 25,4 x 62,9 mm, C5 25,4 x 60,1 mm) oraz miarka 100 mm. Wydrukuj bez dopasowania do strony (skala 100%), sprawdź linijką miarkę, potem przyłóż devkity do wydruku: piny mają trafiać w otwory, a nazwy pinów obok otworów zgadzać się z opisem na płytkach. Obrys C5 jest przybliżony (pozycja pinu 1 oszacowana z rysunku rozmieszczenia pinów).
+
+## Kontrola połączeń (z netlisty)
+
+| Sieć | Pin S3 (nadruk) | Pin C5 (nadruk) |
+| --- | --- | --- |
+| 5V | J1 pin 21 „5V” | J1 pin 14 „5V” |
+| GND | J1 22, J3 1, 21, 22 „G” | J1 15, J3 1, 12, 15 „G” |
+| UART S3 TX -> C5 RX | J1 pin 11 „18” (GPIO18) | J3 pin 3 „RX” (GPIO12) |
+| UART C5 TX -> S3 RX | J1 pin 10 „17” (GPIO17) | J3 pin 2 „TX” (GPIO11) |
+| reset C5 | J1 pin 4 „4” (GPIO4) | J1 pin 2 „RST” |
+| boot C5 | J1 pin 5 „5” (GPIO5) | J3 pin 11 „28” (GPIO28) |
+
+Zgodne z konfiguracją firmware (`gateway/main/esp_ot_config.h`: radio na S3 RX = GPIO17, TX = GPIO18, 460800) oraz z tabelami pinów Espressifa dla S3-DevKitC-1 v1.1 i C5-DevKitC-1 v1.1/v1.2.
+
 ## Zamawianie
 
 W JLCPCB wgraj `jlcpcb/minimal-gerber.zip`, wybierz 2 warstwy, 1,6 mm, HASL, **bez** usługi montażu. Listwy lutujesz ręcznie: 2 szt. 1x22 i 2 szt. 1x16 (żeńskie, 2,54 mm).
@@ -48,4 +65,4 @@ W JLCPCB wgraj `jlcpcb/minimal-gerber.zip`, wybierz 2 warstwy, 1,6 mm, HASL, **b
 hardware/minimal/export.sh
 ```
 
-Wymaga Dockera (obraz `kicad/kicad:9.0`). Źródłem prawdy jest `design.py`, a trasy są w `gen_pcb.py`. Otwórz w KiCadzie 9 plik `minimal.kicad_pro`.
+Wymaga Dockera (obraz `kicad/kicad:9.0`). Źródłem prawdy jest `design.py`, a trasy są w `gen_pcb.py`. Otwórz w KiCadzie 9 plik `minimal.kicad_pro`. Skrypt tworzy też szablon `minimal-szablon-100.pdf` (warstwa pomocnicza `Dwgs.User` w PCB, nie jest produkowana).

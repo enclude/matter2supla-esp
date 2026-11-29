@@ -118,5 +118,25 @@ text("USB v (na dol)", (XL1 + XR1) / 2, pin_y(22) + 3.0, 0.8)
 text("USB v (na dol)", (XL2 + XR2) / 2, pin_y(16) + 6.8, 0.8)
 text("Matter2Supla minimal  GPL-2.0-or-later  Zjawa.IT", W / 2, H - 1.0, 0.8, layer=pcbnew.B_SilkS)
 text("S3 IO17/18<->C5 IO11/12  S3 IO4->C5 RST  S3 IO5->C5 BOOT", W / 2, H - 2.0, 0.7, layer=pcbnew.B_SilkS)
+
+# ---- warstwa pomocnicza (Dwgs.User, nie jest produkowana): obrysy devkitów i miarka do sprawdzenia skali wydruku ----
+def dseg(a, b, w=0.15):
+    s = pcbnew.PCB_SHAPE(board); s.SetShape(pcbnew.SHAPE_T_SEGMENT); s.SetStart(P(*a)); s.SetEnd(P(*b)); s.SetLayer(pcbnew.Dwgs_User); s.SetWidth(mm(w)); board.Add(s)
+def drect(x0, y0, x1, y1):
+    for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))): dseg(a, b)
+# ESP32-S3-DevKitC-1: 25,4 x 62,9 mm, pin 1 ok. 3,2 mm od górnej krawędzi (rysunek wymiarowy Espressif)
+drect(XL1 - 1.27, Y1 - 3.2, XR1 + 1.27, Y1 - 3.2 + 62.865)
+# ESP32-C5-DevKitC-1: 25,4 x 60,1 mm, pin 1 ok. 8 mm od górnej krawędzi (szacunek z rysunku rozmieszczenia pinów; USB wystaje poniżej)
+drect(XL2 - 1.27, Y1 - 8.0, XR2 + 1.27, Y1 - 8.0 + 60.1)
+text("obrys S3 (przyblizony)", (XL1 + XR1) / 2, Y1 - 3.2 + 62.865 - 1.2, 0.8, layer=pcbnew.Dwgs_User)
+text("obrys C5 (przyblizony)", (XL2 + XR2) / 2, Y1 - 8.0 + 60.1 - 1.2, 0.8, layer=pcbnew.Dwgs_User)
+# miarka 100 mm pod płytką: sprawdź linijką, czy wydruk ma skalę 100%
+yb = H + 8.0
+dseg((0, yb), (100, yb), 0.2)
+for k in range(0, 101, 10):
+    dseg((k, yb - 1.5), (k, yb + 1.5), 0.2)
+    text(str(k), k, yb + 3.2, 0.9, layer=pcbnew.Dwgs_User)
+text("SZABLON DO SPRAWDZENIA PINOUTU: drukuj w skali 100% (bez dopasowania do strony), miarka ma miec 100 mm", 0, yb + 7.0, 1.0, layer=pcbnew.Dwgs_User, just="L")
+text("Przyloz devkity do wydruku: piny maja trafic w otwory, nazwy pinow obok otworow musza sie zgadzac z opisem na plytkach", 0, yb + 9.5, 1.0, layer=pcbnew.Dwgs_User, just="L")
 board.Save(OUT)
 print("zapisano", OUT)

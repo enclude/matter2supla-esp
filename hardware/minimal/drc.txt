@@ -1,12 +1,12 @@
 ** Drc report for minimal.kicad_pcb **
-** Created on 2026-11-29T16:38:40+0000 **
+** Created on 2026-11-29T19:19:27+0000 **
 ** Report includes: Errors, Warnings, Exclusions **
 
 ** Found 3 DRC violations **
 [courtyards_overlap]: Courtyards overlap
     Rule: board setup constraints courtyard; error
-    @(2.4000 mm, 66.1000 mm): Footprint H1
     @(5.0000 mm, 10.0000 mm): Footprint SK1
+    @(2.4000 mm, 66.1000 mm): Footprint H1
 [text_height]: Text height out of range (board setup constraints silk text height min height 0.8000 mm; actual 0.7000 mm)
     Rule: board setup constraints silk text height; warning
     @(30.1100 mm, 66.5000 mm): PCB text 'S3 IO17/18<->C5 IO11/12  S3 IO4->C5 RST  S3 IO5->C5 BOOT' on B.Silkscreen
