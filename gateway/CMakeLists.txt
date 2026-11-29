@@ -16,6 +16,11 @@ set(EXTRA_COMPONENT_DIRS
     "${MATTER_SDK_PATH}/config/esp32/components"
     "${ESP_MATTER_PATH}/components")
 
+# Wersja firmware z wydania (tag) przekazana przez skrypt budowania; bez niej ESP-IDF użyje wersji z gita/domyślnej.
+if(DEFINED ENV{M2S_VERSION})
+    set(PROJECT_VER "$ENV{M2S_VERSION}")
+endif()
+
 project(controller)
 
 if(CONFIG_CUSTOM_REVOKED_DAC_CHAIN_CHECK)

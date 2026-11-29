@@ -17,12 +17,23 @@ Typ urządzenia bramka rozpoznaje sama po parowaniu: czyta listę klastrów każ
 | OccupancySensing (0x0406), bit 0 | czujnik ruchu | **niesprawdzone na sprzęcie** (np. IKEA MYGGSPRAY) |
 | PowerSource (0x002F), BatPercentRemaining | poziom baterii kanału | tylko urządzenia bateryjne |
 
+## Grupy świateł (wiele żarówek w jednym kanale)
+
+Grupa to **jeden kanał SUPLA** sterujący kilkoma żarówkami (do 8 w grupie, do 8 grup). Grupa jest **jednorodna**: same żarówki z regulacją bieli albo same RGB.
+- **Sterowanie:** komenda z SUPLA (jasność, biel, kolor, wyłączenie) trafia do każdej żarówki z grupy, która odpowiada. Rozsyłanie idzie po kolei, więc przy kilku żarówkach zapalają się z niewielkim opóźnieniem jedna po drugiej.
+- **Stan:** kanał jest online, gdy odpowiada choć jedna żarówka. „Włączona” oznacza, że świeci choć jedna; jasność i biel to średnie z odpowiadających żarówek (jasność ze świecących). Tryb koloru wybiera większość. Po komendzie przez 3 s ignorujemy stany pośrednie, żeby suwak nie skakał.
+- **Tworzenie:** panel `/matter` (blok „Grupy świateł”, przycisk „Utwórz grupę”) albo konsola `m2s group new cct|rgb`. Kanał grupy jest dopisywany na końcu rejestru od razu, ale rejestruje się w SUPLA po restarcie bramki.
+- **Dodawanie żarówek:** przy parowaniu wybierz w panelu „Po sparowaniu” -> „dodaj do grupy N” (konsola: `m2s pair <kod> auto group <N>`). Rodzaj żarówki (biel albo RGB) musi pasować do grupy, inaczej parowanie kończy się komunikatem o niezgodności. Żarówka, która już ma własny kanał, zostaje przy nim; do grupy można dodać ją ręcznie: `m2s group add <N> <węzeł> <endpoint> cct|rgb` (będzie wtedy w obu kanałach). Skład grupy zmienia się po restarcie.
+- **Numeracja:** w panelu grupy są numerowane od 1, w konsoli od 0 (`group 0` to „Grupa 1”).
+- **Nie sprawdzone na sprzęcie z wieloma żarówkami** (testowano tylko pojedyncze światła); `m2s group list` pokazuje skład grup.
+
 ## Zasady
 
 - **Kolejność kanałów SUPLA jest trwała.** Kanał można tylko dopisać na końcu; usunięcie lub zmiana typu powoduje konflikt i wymaga usunięcia urządzenia w SUPLA Cloud razem z historią.
 - **Dostępność:** kanał jest offline, dopóki węzeł nie odpowiada albo nie przyszedł pierwszy pomiar. Czujniki zgłaszają tylko zmiany, więc wiek danych nie oznacza utraty łączności.
 - **Jedna subskrypcja na węzeł z czujnikami.** Urządzenia dopuszczają niewiele subskrypcji na fabric (specyfikacja gwarantuje 3), więc czujniki (pomiary, bateria, OnOff) korzystają z jednej subskrypcji całego węzła. Światła subskrybują cały endpoint.
 - Po restarcie Thread składa się 70-100 s; do tego czasu kanały są offline.
+- Limit aktywnych węzłów kontrolera ustawiono na 64 (koszt pamięci ok. 45 B na slot); kanałów w rejestrze jest do 32.
 
 ## Znane ograniczenia
 

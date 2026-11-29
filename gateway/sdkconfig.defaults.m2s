@@ -16,3 +16,18 @@ CONFIG_ESP_MATTER_CONSOLE_MAX_COMMANDS=24
 CONFIG_BT_NIMBLE_LOG_LEVEL_DEBUG=y
 CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=n
 CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y
+
+# --- Oszczędzanie pamięci wewnętrznej (ruch sieciowy bramki jest niewielki, a PSRAM prawie nieużywany) ---
+# Kod Wi-Fi/PHY nie musi siedzieć w IRAM (zajmuje wspólną pamięć SRAM, którą inaczej dostaje sterta).
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+CONFIG_ESP_PHY_IRAM_OPT=n
+# Mniej statycznych buforów Wi-Fi w pamięci wewnętrznej (TX: 8 zamiast 16, ok. 1,6 KB każdy; RX: 10); nadmiar ruchu obsługują bufory "cache TX" w PSRAM.
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=10
+CONFIG_ESP_WIFI_RX_BA_WIN=8
+# Małe alokacje (powyżej 64 B) też do PSRAM (domyślnie do 512 B zostawały w pamięci wewnętrznej).
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=64
+
+# Rollback po nieudanej aktualizacji OTA (patrz m2s_validate_task w app_main.cpp). Zmiana bootloadera: wymaga jednorazowego wgrania bootloadera.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

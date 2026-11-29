@@ -83,6 +83,11 @@ EpInfo* ep_get(uint16_t endpoint) {
 }
 
 bool g_detect_dry = false;
+int g_pair_group = -1;        // numer grupy, do której trafia nowa żarówka (-1: osobny kanał)
+bool g_group_mismatch = false;  // żarówka nie pasuje rodzajem (biel/RGB) do wybranej grupy
+
+// Dodaje żarówkę: jako osobny kanał albo, gdy wybrano grupę, jako jej członka (rodzaj musi pasować do grupy).
+int add_light(uint64_t node, uint16_t endpoint, uint8_t kind);
 // Dodaje kanał, a w trybie próbnym tylko go loguje (zwraca 1, jakby został dodany).
 int add_kind(uint64_t node, uint16_t endpoint, uint8_t kind) {
   if (g_detect_dry) {
@@ -90,6 +95,20 @@ int add_kind(uint64_t node, uint16_t endpoint, uint8_t kind) {
     return 1;
   }
   return registry_add(node, endpoint, kind);
+}
+
+int add_light(uint64_t node, uint16_t endpoint, uint8_t kind) {
+  if (g_pair_group < 0) return add_kind(node, endpoint, kind);
+  const Group* g = group_get(g_pair_group);
+  if (g == nullptr || g->kind != kind) {
+    g_group_mismatch = true;
+    return 0;
+  }
+  if (g_detect_dry) {
+    ESP_LOGI(TAG, "  (próba) węzeł %llu ep %u do grupy %d", (unsigned long long)node, endpoint, g_pair_group);
+    return 1;
+  }
+  return group_add_member(g_pair_group, node, endpoint, kind) ? 1 : 0;
 }
 
 void detect_finish(bool ok) {
@@ -105,9 +124,9 @@ void detect_finish(bool ok) {
     if (e.onoff && (e.level || e.color)) {
       // bit 0 HS: kolor obsługiwany jako kanał RGB; sam XY (bez HS) zostaje kanałem bieli
       if (e.color_features & 0x1) {
-        added += add_kind(node, e.endpoint, kKindRgbLight);
+        added += add_light(node, e.endpoint, kKindRgbLight);
       } else {
-        added += add_kind(node, e.endpoint, kKindLight);
+        added += add_light(node, e.endpoint, kKindLight);
         if (e.color_features & 0x8) color_only = true;
       }
     } else if (e.onoff && !has_sensor) {
@@ -132,6 +151,12 @@ void detect_finish(bool ok) {
     }
     if (temp_ep >= 0) added += add_kind(node, static_cast<uint16_t>(temp_ep), any_humi ? kKindClimate : kKindThermo);
   }
+  if (g_group_mismatch) {
+    g_group_mismatch = false;
+    g_pair_group = -1;
+    set_status(PairState::Failed, node, "Ta żarówka nie pasuje rodzajem (biel albo kolor RGB) do wybranej grupy. Grupa musi być jednorodna.");
+    return;
+  }
   if (g_detect_dry) {   // tryb próbny: tylko zgłasza, co zostałoby dodane (kanały SUPLA są trwałe, nic nie zapisujemy)
     ESP_LOGI(TAG, "detect (próba) węzeł %llu: zostałoby dodanych kanałów: %d (ok=%d)", (unsigned long long)node, added, ok);
     for (int k = 0; k < g_ep_count; k++)
@@ -150,6 +175,7 @@ void detect_finish(bool ok) {
   set_status(PairState::Success, node,
              color_only ? "Sparowano (światło kolorowe tylko w trybie XY: na razie sterowanie bielą i jasnością). Bramka restartuje się, żeby zarejestrować kanały w SUPLA."
                         : "Sparowano i rozpoznano typ. Bramka restartuje się, żeby zarejestrować kanały w SUPLA.");
+  g_pair_group = -1;
   schedule_restart(6000);
 }
 
@@ -260,10 +286,17 @@ static void on_success(chip::ScopedNodeId peer) {
     xTaskCreate(detect_task, "m2s_detect", 6144, nullptr, 5, nullptr);
     return;
   }
-  if (strcmp(g_profile, "rgb") == 0) {
-    added |= registry_add(node, 1, kKindRgbLight);
-  } else if (strcmp(g_profile, "light") == 0) {
-    added |= registry_add(node, 1, kKindLight);
+  if (strcmp(g_profile, "rgb") == 0 || strcmp(g_profile, "light") == 0) {
+    g_detect_dry = false;
+    const uint8_t kind = strcmp(g_profile, "rgb") == 0 ? kKindRgbLight : kKindLight;
+    added |= add_light(node, 1, kind) != 0;
+    if (g_group_mismatch) {
+      g_group_mismatch = false;
+      g_pair_group = -1;
+      set_status(PairState::Failed, node, "Sparowano, ale ta żarówka nie pasuje rodzajem (biel albo RGB) do wybranej grupy.");
+      return;
+    }
+    g_pair_group = -1;
   } else if (strcmp(g_profile, "grillplats") == 0) {
     added |= registry_add(node, 1, kKindRelay);
     added |= registry_add(node, 2, kKindMeter);
@@ -275,9 +308,10 @@ static void on_success(chip::ScopedNodeId peer) {
   schedule_restart(6000);
 }
 
-esp_err_t detect_start(uint64_t node, bool dry) {
+esp_err_t detect_start(uint64_t node, bool dry, int group) {
   if (pair_status().state == PairState::Running) return ESP_ERR_INVALID_STATE;
   g_detect_dry = dry;
+  g_pair_group = group;
   g_detect_node = node;
   set_status(PairState::Running, node, "Rozpoznaję typ urządzenia...");
   return xTaskCreate(detect_task, "m2s_detect", 6144, nullptr, 5, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
@@ -320,7 +354,8 @@ esp_err_t thread_create() {
   return err == OT_ERROR_NONE ? ESP_OK : ESP_FAIL;
 }
 
-esp_err_t pair_start(const char* payload, const char* profile) {
+esp_err_t pair_start(const char* payload, const char* profile, int group) {
+  g_pair_group = group;
   if (pair_status().state == PairState::Running) return ESP_ERR_INVALID_STATE;
   bool digits = payload != nullptr && payload[0] != 0;
   for (const char* c = payload; digits && *c; c++) digits = (*c >= '0' && *c <= '9');

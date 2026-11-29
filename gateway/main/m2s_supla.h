@@ -21,6 +21,8 @@ constexpr uint8_t kKindMotion = 10;   // czujnik ruchu (OccupancySensing)
 constexpr uint8_t kKindContact = 11;  // czujnik otwarcia drzwi/okna (BooleanState, true = zamknięte)
 constexpr uint8_t kKindLeak = 9;     // czujnik zalania (BooleanState, true = wykryto wodę)
 constexpr uint8_t kKindRgbLight = 4;  // światło kolorowe (biel + kolor HS)
+constexpr uint8_t kKindLightGroup = 12;     // grupa świateł z regulacją bieli: jeden kanał SUPLA, wiele żarówek (endpoint wpisu = numer grupy)
+constexpr uint8_t kKindRgbLightGroup = 13;  // grupa świateł kolorowych
 constexpr uint8_t kKindLight = 3;  // światło z regulacją bieli (OnOff + LevelControl + ColorControl)
 
 struct Entry {
@@ -35,6 +37,28 @@ struct Entry {
 int registry_count();
 const Entry* registry_get(int index);
 bool registry_add(uint64_t node, uint16_t endpoint, uint8_t kind);
+
+// Grupy świateł: jednorodne (same żarówki z bielą albo same RGB), jedna grupa = jeden kanał SUPLA. Członkowie zapisani w NVS; zmiana składu
+// działa po restarcie bramki. Numeracja grup od 0; kanał grupy powstaje przy jej utworzeniu (kanałów SUPLA nie wolno usuwać).
+constexpr int kMaxGroups = 8;
+constexpr int kMaxMembers = 8;
+struct GroupMember {
+  uint64_t node;
+  uint16_t endpoint;
+  uint16_t reserved;
+};
+struct Group {
+  uint8_t kind;  // kKindLight albo kKindRgbLight: rodzaj członków
+  uint8_t count;
+  uint8_t reserved[2];
+  GroupMember m[kMaxMembers];
+};
+int group_count();
+const Group* group_get(int index);
+// Tworzy pustą grupę i dopisuje jej kanał na końcu rejestru. Zwraca numer grupy albo -1.
+int group_create(uint8_t member_kind);
+// Dodaje żarówkę do grupy (rodzaj musi się zgadzać z rodzajem grupy). Zwraca true, gdy dodano (false: duplikat, pełna grupa, zły rodzaj).
+bool group_add_member(int group, uint64_t node, uint16_t endpoint, uint8_t member_kind);
 
 // Uruchamia zadanie supla-device. Wołać po starcie kontrolera Matter.
 void supla_start();

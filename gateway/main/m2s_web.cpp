@@ -28,7 +28,99 @@ namespace m2s {
 
 static const char* TAG = "m2s_web";
 
-#define OTA_DEFAULT_URL "https://matter2supla.zjawa.tech/esp/firmware/gateway-esp32s3-app.bin"
+// Aktualizacje z wydań GitHuba (stałe adresy "latest/download" przekierowują na najnowsze wydanie, bez limitów API).
+#define M2S_RELEASE_BASE "https://github.com/enclude/matter2supla-esp/releases/latest/download/"
+#define OTA_DEFAULT_URL M2S_RELEASE_BASE "gateway-esp32s3-app.bin"
+#define VERSION_URL M2S_RELEASE_BASE "version.json"
+
+// ---- sprawdzanie dostępnej wersji (GitHub Releases) -------------------------------------------------------------------------
+static char g_latest[24] = {};         // najnowsza wersja z version.json ("" = nie sprawdzono)
+static volatile int g_check_state = 0; // 0 nie sprawdzano, 1 w toku, 2 sprawdzono, 3 błąd
+static volatile bool g_check_busy = false;
+
+static const char* current_version() { return esp_app_get_description()->version; }
+
+// Wersje X.Y.Z (z opcjonalnym "v"); wersja bez cyfr (budowa rozwojowa) jest uznawana za starszą od każdej wydanej.
+static bool parse_version(const char* s, int v[3]) {
+  if (*s == 'v') s++;
+  if (*s < '0' || *s > '9') return false;
+  v[0] = v[1] = v[2] = 0;
+  for (int i = 0; i < 3 && *s; i++) {
+    v[i] = atoi(s);
+    while (*s >= '0' && *s <= '9') s++;
+    if (*s == '.') s++; else break;
+  }
+  return true;
+}
+static bool version_newer(const char* latest, const char* current) {
+  int a[3], b[3];
+  if (!parse_version(latest, a)) return false;
+  if (!parse_version(current, b)) return true;
+  for (int i = 0; i < 3; i++)
+    if (a[i] != b[i]) return a[i] > b[i];
+  return false;
+}
+static bool update_available() { return g_latest[0] && version_newer(g_latest, current_version()); }
+
+static esp_err_t version_http_event(esp_http_client_event_t* evt) {
+  if (evt->event_id == HTTP_EVENT_ON_DATA && evt->user_data && evt->data_len > 0) {
+    char* buf = static_cast<char*>(evt->user_data);
+    const size_t have = strlen(buf);
+    const size_t room = 511 - have;
+    const size_t n = static_cast<size_t>(evt->data_len) < room ? static_cast<size_t>(evt->data_len) : room;
+    memcpy(buf + have, evt->data, n);
+    buf[have + n] = 0;
+  }
+  return ESP_OK;
+}
+
+static void check_update_now() {
+  if (g_check_busy) return;
+  g_check_busy = true;
+  g_check_state = 1;
+  char* body = static_cast<char*>(heap_caps_calloc(1, 512, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  bool ok = false;
+  if (body) {
+    esp_http_client_config_t cfg = {};
+    cfg.url = VERSION_URL;
+    cfg.crt_bundle_attach = esp_crt_bundle_attach;
+    cfg.timeout_ms = 15000;
+    cfg.event_handler = version_http_event;
+    cfg.user_data = body;
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (c) {
+      if (esp_http_client_perform(c) == ESP_OK && esp_http_client_get_status_code(c) == 200) {
+        const char* k = strstr(body, "\"version\"");
+        const char* q = k ? strchr(k + 9, '"') : nullptr;  // pierwszy cudzysłów po kluczu: początek wartości
+        if (q) {
+          q++;
+          size_t n = 0;
+          while (q[n] && q[n] != '"' && n < sizeof(g_latest) - 1) n++;
+          if (n > 0) { memcpy(g_latest, q, n); g_latest[n] = 0; ok = true; }
+        }
+      }
+      esp_http_client_cleanup(c);
+    }
+    heap_caps_free(body);
+  }
+  g_check_state = ok ? 2 : 3;
+  g_check_busy = false;
+}
+
+// Raz na dobę (pierwszy raz 10 min po starcie) sprawdza, czy jest nowsze wydanie. Tylko informuje, nic nie instaluje.
+static void update_check_task(void*) {
+  vTaskDelay(pdMS_TO_TICKS(10 * 60 * 1000));
+  while (true) {
+    check_update_now();
+    vTaskDelay(pdMS_TO_TICKS(24 * 60 * 60 * 1000));
+  }
+}
+
+static void check_task_once(void*) {
+  check_update_now();
+  vTaskDelete(nullptr);
+}
+
 
 static const char kHead[] =
     "<!doctype html><html lang=pl><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">"
@@ -86,13 +178,21 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
   if (st.state == PairState::Running) send(req, "<meta http-equiv=refresh content=3>");
   send(req, "</head><body><main><h1>Matter2Supla: urządzenia</h1>");
 
+  if (update_available()) {
+    char banner[200];
+    snprintf(banner, sizeof(banner), "<div class=box><p class=ok>Dostępna aktualizacja firmware: <b>%s</b> (masz %s). <a href=\"/ota\">Przejdź do aktualizacji</a></p></div>", g_latest, current_version());
+    send(req, banner);
+  }
   send(req, "<div class=box><h3>Kanały SUPLA</h3><table><tr><th>Nr</th><th>Węzeł</th><th>Rodzaj</th><th>Stan</th></tr>");
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
     char row[200], desc[96];
     entry_describe(i, desc, sizeof(desc));
-    snprintf(row, sizeof(row), "<tr><td>%d</td><td>%llu / %u</td><td>%s</td><td>", i, (unsigned long long)e->node, e->endpoint,
-             e->kind == kKindMeter ? "licznik energii" : (e->kind == kKindLight ? "światło (biel)" : (e->kind == kKindRgbLight ? "światło RGB" : (e->kind == kKindClimate ? "temperatura i wilgotność" : (e->kind == kKindThermo ? "temperatura" : (e->kind == kKindCo2 ? "CO2" : (e->kind == kKindPm25 ? "pył PM2.5" : (e->kind == kKindLeak ? "czujnik zalania" : (e->kind == kKindMotion ? "czujnik ruchu" : (e->kind == kKindContact ? "czujnik otwarcia" : "przekaźnik"))))))))));
+    char who[40];
+    if (e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup) snprintf(who, sizeof(who), "grupa %u", (unsigned)e->endpoint + 1);
+    else snprintf(who, sizeof(who), "%llu / %u", (unsigned long long)e->node, e->endpoint);
+    snprintf(row, sizeof(row), "<tr><td>%d</td><td>%s</td><td>%s</td><td>", i, who,
+             e->kind == kKindMeter ? "licznik energii" : (e->kind == kKindLightGroup ? "grupa świateł (biel)" : (e->kind == kKindRgbLightGroup ? "grupa świateł (RGB)" : (e->kind == kKindLight ? "światło (biel)" : (e->kind == kKindRgbLight ? "światło RGB" : (e->kind == kKindClimate ? "temperatura i wilgotność" : (e->kind == kKindThermo ? "temperatura" : (e->kind == kKindCo2 ? "CO2" : (e->kind == kKindPm25 ? "pył PM2.5" : (e->kind == kKindLeak ? "czujnik zalania" : (e->kind == kKindMotion ? "czujnik ruchu" : (e->kind == kKindContact ? "czujnik otwarcia" : "przekaźnik"))))))))))));
     send(req, row);
     send_escaped(req, desc);
     send(req, "</td></tr>");
@@ -109,6 +209,23 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     send(req, "<input type=hidden name=action value=thread><button>Utwórz sieć Thread</button></form>");
   }
   send(req, "</div>");
+
+  send(req, "<div class=box><h3>Grupy świateł</h3><p class=muted>Grupa to jeden kanał SUPLA sterujący wieloma żarówkami (jednorodnymi: same z bielą albo same RGB). Utwórz grupę, a potem przy parowaniu wybierz ją w polu „Po sparowaniu”. Kanał grupy pojawia się w SUPLA po najbliższym restarcie bramki (następuje po sparowaniu).</p>");
+  for (int g = 0; g < group_count(); g++) {
+    const Group* grp = group_get(g);
+    char line[200];
+    snprintf(line, sizeof(line), "<p>Grupa %d (%s): %u żarówek", g + 1, grp->kind == kKindRgbLight ? "RGB" : "biel", (unsigned)grp->count);
+    send(req, line);
+    for (int k = 0; k < grp->count; k++) {
+      snprintf(line, sizeof(line), "%s %llu/%u", k ? "," : " -", (unsigned long long)grp->m[k].node, (unsigned)grp->m[k].endpoint);
+      send(req, line);
+    }
+    send(req, "</p>");
+  }
+  if (group_count() == 0) send(req, "<p>Brak grup.</p>");
+  send(req, "<form method=post>");
+  send_csrf(req);
+  send(req, "<input type=hidden name=action value=newgroup><p>Nowa grupa<select name=kind><option value=light>z regulacją bieli</option><option value=rgb>kolorowa RGB</option></select></p><button>Utwórz grupę</button></form></div>");
 
   send(req, "<div class=box><h3>Parowanie urządzenia Matter</h3>");
   if (st.state != PairState::Idle) {
@@ -128,7 +245,14 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
        "<p>Kod parowania<input name=code id=code placeholder=\"MT:... lub 11 cyfr\" maxlength=40 autocomplete=off></p>"
        "<p>Typ urządzenia<select name=profile><option value=auto>Rozpoznaj automatycznie (zalecane)</option><option value=grillplats>GRILLPLATS (przekaźnik + licznik energii), wymuś</option>"
        "<option value=light>Żarówka z regulacją bieli (KAJPLATS WS)</option><option value=rgb>Żarówka kolorowa RGB (KAJPLATS CWS)</option><option value=relay>Gniazdko / przełącznik (sam przekaźnik)</option></select></p>"
-       "<button>Paruj</button></form>"
+       "<p>Po sparowaniu (dotyczy żarówek)<select name=group><option value=-1>osobny kanał SUPLA</option>");
+  for (int g = 0; g < group_count(); g++) {
+    char opt[120];
+    snprintf(opt, sizeof(opt), "<option value=%d>dodaj do grupy %d (%s, %u żarówek)</option>", g, g + 1, group_get(g)->kind == kKindRgbLight ? "RGB" : "biel", (unsigned)group_get(g)->count);
+    send(req, opt);
+  }
+  send(req,
+       "</select></p><button>Paruj</button></form>"
        "<script src=\"/jsqr.js\"></script>"
        "<script>(function(){var p=document.getElementById('photo'),m=document.getElementById('qrmsg'),c=document.getElementById('code');"
        "p.addEventListener('change',function(e){var f=e.target.files[0];if(!f)return;m.textContent='Odczytuję kod...';"
@@ -150,7 +274,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
 }
 
 static esp_err_t matter_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, void*) {
-  char action[16] = {}, code[64] = {}, profile[16] = {};
+  char action[16] = {}, code[64] = {}, profile[16] = {}, groupv[8] = {};
   post.getValue("action", action, sizeof(action));
   if (strcmp(action, "thread") == 0) {
     thread_create();
@@ -160,7 +284,12 @@ static esp_err_t matter_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
     // pierwsze znaki kodu zdarza się wkleić z odstępem lub dużymi/małymi literami
     char* p = code;
     while (*p == ' ') p++;
-    pair_start(p, profile);
+    post.getValue("group", groupv, sizeof(groupv));
+    pair_start(p, profile, groupv[0] ? atoi(groupv) : -1);
+  } else if (strcmp(action, "newgroup") == 0) {
+    char kind[8] = {};
+    post.getValue("kind", kind, sizeof(kind));
+    group_create(strcmp(kind, "rgb") == 0 ? kKindRgbLight : kKindLight);
   }
   httpd_resp_set_status(req, "303 See Other");
   httpd_resp_set_hdr(req, "Location", "/matter");
@@ -234,12 +363,30 @@ static esp_err_t ota_get(httpd_req_t* req, void*) {
     send_escaped(req, g_ota_message);
     send(req, "</p>");
   }
-  send(req,
-       "<form method=post>");
+  char ver[200];
+  snprintf(ver, sizeof(ver), "<p>Wersja firmware: <b>%s</b></p>", current_version());
+  send(req, ver);
+  if (g_check_state == 1) {
+    send(req, "<p>Sprawdzam dostępną wersję...</p>");
+  } else if (g_check_state == 3) {
+    send(req, "<p class=err>Nie udało się sprawdzić dostępnej wersji (brak połączenia z GitHubem albo brak wydania).</p>");
+  } else if (g_latest[0]) {
+    snprintf(ver, sizeof(ver), update_available() ? "<p class=ok>Dostępna nowa wersja: <b>%s</b></p>" : "<p>Najnowsza wydana wersja: <b>%s</b> (masz aktualną lub nowszą).</p>", g_latest);
+    send(req, ver);
+  }
+  send(req, "<form method=post>");
+  send_csrf(req);
+  send(req, "<input type=hidden name=action value=check><button>Sprawdź dostępną wersję</button></form>");
+  if (update_available()) {
+    send(req, "<form method=post>");
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=github><button>Zaktualizuj do najnowszej wersji z GitHuba</button></form>");
+  }
+  send(req, "<details><summary>Aktualizacja z własnego adresu</summary><form method=post>");
   send_csrf(req);
   send(req,
        "<p>Adres pliku firmware (HTTPS)<input name=url maxlength=190 value=\"" OTA_DEFAULT_URL "\"></p>"
-       "<button>Aktualizuj</button></form>"
+       "<button>Aktualizuj</button></form></details>"
        "<p class=muted>Pobierany jest plik aplikacji (bez bootloadera i ustawień). Po zapisaniu bramka restartuje się; "
        "przy błędzie zostaje dotychczasowe firmware. Pobieranie trwa ok. minutę.</p></div>"
        "<a class=b href=\"/matter\">Urządzenia Matter</a><a class=b href=\"/\">Ustawienia SUPLA i Wi-Fi</a></main></body></html>");
@@ -247,9 +394,16 @@ static esp_err_t ota_get(httpd_req_t* req, void*) {
 }
 
 static esp_err_t ota_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, void*) {
-  char url[200] = {};
+  char url[200] = {}, action[12] = {};
   post.getValue("url", url, sizeof(url));
-  if (url[0] == 0) snprintf(url, sizeof(url), "%s", OTA_DEFAULT_URL);
+  post.getValue("action", action, sizeof(action));
+  if (strcmp(action, "check") == 0) {
+    if (!g_check_busy) xTaskCreate(check_task_once, "m2s_chk", 6144, nullptr, 4, nullptr);
+    httpd_resp_set_status(req, "303 See Other");
+    httpd_resp_set_hdr(req, "Location", "/ota");
+    return httpd_resp_send(req, nullptr, 0);
+  }
+  if (strcmp(action, "github") == 0 || url[0] == 0) snprintf(url, sizeof(url), "%s", OTA_DEFAULT_URL);
   if (g_ota_state == 1) {
     // trwa już pobieranie
   } else if (strncmp(url, "https://", 8) != 0) {
@@ -352,6 +506,7 @@ void web_register(Supla::EspIdfWebServer* server) {
   if (!server->registerCustomPage(&g_page_jsqr)) ESP_LOGW(TAG, "nie zarejestrowano /jsqr.js");
   if (!server->registerCustomPage(&g_page_matter)) ESP_LOGW(TAG, "nie zarejestrowano /matter");
   if (!server->registerCustomPage(&g_page_ota)) ESP_LOGW(TAG, "nie zarejestrowano /ota");
+  xTaskCreate(update_check_task, "m2s_upd", 6144, nullptr, 3, nullptr);
   new M2sLinks;
 }
 

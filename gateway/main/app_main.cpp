@@ -27,6 +27,7 @@
 #include <openthread/platform/radio.h>
 #include <driver/gpio.h>
 #include <esp_system.h>
+#include <esp_ota_ops.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <esp_ot_config.h>
@@ -53,6 +54,20 @@ static chip::Credentials::json_set_da_revocation_delegate s_custom_delegate((con
 #endif
 
 static const char *TAG = "app_main";
+
+// Rollback po nieudanej aktualizacji: nowy obraz jest "do weryfikacji", dopóki nie potwierdzimy go po stabilnym starcie. Jeśli firmware
+// zrestartuje się wcześniej (awaria, pętla restartów), bootloader wraca do poprzedniej wersji.
+static void m2s_validate_task(void *)
+{
+    vTaskDelay(pdMS_TO_TICKS(90 * 1000));
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    esp_ota_img_states_t state;
+    if (esp_ota_get_state_partition(running, &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY) {
+        esp_ota_mark_app_valid_cancel_rollback();
+        ESP_LOGI(TAG, "nowe firmware potwierdzone po stabilnym starcie");
+    }
+    vTaskDelete(nullptr);
+}
 uint16_t switch_endpoint_id = 0;
 
 #if CONFIG_OPENTHREAD_BORDER_ROUTER
@@ -186,6 +201,7 @@ extern "C" void app_main()
     m2s_c5_reset();   // czysty start radia: C5 nie resetuje się razem z S3
     vTaskDelay(pdMS_TO_TICKS(300));
 #endif // CONFIG_OPENTHREAD_BORDER_ROUTER
+    xTaskCreate(m2s_validate_task, "m2s_valid", 3072, nullptr, 3, nullptr);
     /* Matter start */
     err = esp_matter::start(app_event_cb);
     ABORT_APP_ON_FAILURE(err == ESP_OK, ESP_LOGE(TAG, "Failed to start Matter, err:%d", err));

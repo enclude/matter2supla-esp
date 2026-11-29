@@ -5,6 +5,7 @@
 #include "m2s_supla.h"
 
 #include <SuplaDevice.h>
+#include <esp_app_desc.h>
 #include <esp_log.h>
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
@@ -77,6 +78,52 @@ bool registry_add(uint64_t node, uint16_t endpoint, uint8_t kind) {
   bool ok = nvs_set_blob(h, kKey, g_entries, g_count * sizeof(Entry)) == ESP_OK && nvs_commit(h) == ESP_OK;
   nvs_close(h);
   return ok;
+}
+
+// ---- grupy świateł -------------------------------------------------------------------------------------------------------
+static Group g_groups[kMaxGroups];
+static int g_group_count = 0;
+static const char* kGroupKey = "groups";
+
+static void groups_load() {
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READONLY, &h) != ESP_OK) return;
+  size_t len = sizeof(g_groups);
+  if (nvs_get_blob(h, kGroupKey, g_groups, &len) == ESP_OK) g_group_count = static_cast<int>(len / sizeof(Group));
+  nvs_close(h);
+}
+
+static bool groups_save() {
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return false;
+  const bool ok = nvs_set_blob(h, kGroupKey, g_groups, g_group_count * sizeof(Group)) == ESP_OK && nvs_commit(h) == ESP_OK;
+  nvs_close(h);
+  return ok;
+}
+
+int group_count() { return g_group_count; }
+const Group* group_get(int index) { return (index >= 0 && index < g_group_count) ? &g_groups[index] : nullptr; }
+
+int group_create(uint8_t member_kind) {
+  if ((member_kind != kKindLight && member_kind != kKindRgbLight) || g_group_count >= kMaxGroups) return -1;
+  const int index = g_group_count;
+  g_groups[index] = Group{member_kind, 0, {0, 0}, {}};
+  g_group_count++;
+  if (!groups_save() || !registry_add(0, static_cast<uint16_t>(index), member_kind == kKindRgbLight ? kKindRgbLightGroup : kKindLightGroup)) {
+    g_group_count--;
+    return -1;
+  }
+  return index;
+}
+
+bool group_add_member(int group, uint64_t node, uint16_t endpoint, uint8_t member_kind) {
+  if (group < 0 || group >= g_group_count || g_groups[group].kind != member_kind) return false;
+  Group& g = g_groups[group];
+  for (int k = 0; k < g.count; k++)
+    if (g.m[k].node == node && g.m[k].endpoint == endpoint) return false;
+  if (g.count >= kMaxMembers) return false;
+  g.m[g.count++] = GroupMember{node, endpoint, 0};
+  return groups_save();
 }
 
 // ---- kanał przekaźnika sterowany przez Matter ----------------------------------------------------------------------
@@ -215,7 +262,11 @@ class MatterLight : public Supla::Control::LightingPwmBase {
   static constexpr int kMiredsCold = 153;  // 6500 K, biel zimna (SUPLA 100)
   static constexpr uint32_t kHoldOffMs = 3000;
 
-  MatterLight(uint64_t node, uint16_t endpoint, bool rgb = false) : node_(node), endpoint_(endpoint), rgb_(rgb) {
+  static constexpr int kMaxLightMembers = 8;
+
+  // Jedna żarówka to grupa z jednym członkiem. Stan kanału jest agregatem stanów członków (patrz recompute), a komenda z serwera
+  // SUPLA idzie do wszystkich członków, którzy odpowiadają.
+  explicit MatterLight(bool rgb) : rgb_(rgb) {
     if (rgb) {
       channel.setFuncList(SUPLA_RGBW_BIT_FUNC_DIMMER | SUPLA_RGBW_BIT_FUNC_RGB_LIGHTING | SUPLA_RGBW_BIT_FUNC_DIMMER_AND_RGB_LIGHTING |
                           SUPLA_RGBW_BIT_FUNC_DIMMER_CCT | SUPLA_RGBW_BIT_FUNC_DIMMER_CCT_AND_RGB);
@@ -227,20 +278,42 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     channel.setStateOffline();
   }
 
-  uint64_t node() const { return node_; }
-  uint16_t endpoint() const { return endpoint_; }
-  bool online() const { return online_.load(); }
-  void setOnline(bool online) { online_.store(online); onlineChanged_.store(true); }
-  void setOnOff(bool on) { on_.store(on ? 1 : 0); touch(kSeenOnOff); }
-  void setLevel(int level) { level_.store(level); touch(kSeenLevel); }
-  void setMireds(int mireds) { mireds_.store(mireds); touch(kSeenMireds); }
-  void setHue(int hue) { hue_.store(hue); touch(kSeenHue); }
-  void setSaturation(int sat) { sat_.store(sat); touch(kSeenSat); }
-  void setColorMode(int mode) { colorMode_.store(mode); touch(kSeenMode); }
+  bool addMember(uint64_t node, uint16_t endpoint) {
+    if (count_ >= kMaxLightMembers) return false;
+    m_[count_].node = node;
+    m_[count_].endpoint = endpoint;
+    count_++;
+    return true;
+  }
+  int memberCount() const { return count_; }
+  uint64_t memberNode(int i) const { return m_[i].node; }
+  uint16_t memberEndpoint(int i) const { return m_[i].endpoint; }
+  bool memberOnline(int i) const { return m_[i].online.load(); }
+  bool rgb() const { return rgb_; }
+  bool hasNode(uint64_t node) const {
+    for (int i = 0; i < count_; i++)
+      if (m_[i].node == node) return true;
+    return false;
+  }
+  // Raporty z wątku stosu Matter: zapisują stan konkretnego członka (węzeł i endpoint).
+  void setOnline(uint64_t node, bool online) {
+    for (int i = 0; i < count_; i++)
+      if (m_[i].node == node) m_[i].online.store(online);
+    revision_.fetch_add(1);
+  }
+  void setOnOff(uint64_t node, uint16_t ep, bool on) { if (Member* m = find(node, ep)) { m->on.store(on ? 1 : 0); touch(*m, kSeenOnOff); } }
+  void setLevel(uint64_t node, uint16_t ep, int level) { if (Member* m = find(node, ep)) { m->level.store(level); touch(*m, kSeenLevel); } }
+  void setMireds(uint64_t node, uint16_t ep, int mireds) { if (Member* m = find(node, ep)) { m->mireds.store(mireds); touch(*m, kSeenMireds); } }
+  void setHue(uint64_t node, uint16_t ep, int hue) { if (Member* m = find(node, ep)) { m->hue.store(hue); touch(*m, kSeenHue); } }
+  void setSaturation(uint64_t node, uint16_t ep, int sat) { if (Member* m = find(node, ep)) { m->sat.store(sat); touch(*m, kSeenSat); } }
+  void setColorMode(uint64_t node, uint16_t ep, int mode) { if (Member* m = find(node, ep)) { m->mode.store(mode); touch(*m, kSeenMode); } }
   void describe(char* buf, size_t size) const {
-    if (!online_.load()) { snprintf(buf, size, "offline"); return; }
+    int online = 0;
+    for (int i = 0; i < count_; i++) online += m_[i].online.load() ? 1 : 0;
+    if (online == 0) { snprintf(buf, size, "offline"); return; }
     if ((seen_.load() & (kSeenOnOff | kSeenLevel)) != (kSeenOnOff | kSeenLevel)) { snprintf(buf, size, "brak danych"); return; }
-    snprintf(buf, size, on_.load() ? "świeci %d%%, biel %d%%" : "zgaszone (%d%%, biel %d%%)", brightness(), temperature());
+    int n = snprintf(buf, size, on_.load() ? "świeci %d%%, biel %d%%" : "zgaszone (%d%%, biel %d%%)", brightness(), temperature());
+    if (count_ > 1 && n > 0 && static_cast<size_t>(n) < size) snprintf(buf + n, size - n, " (%d/%d online)", online, count_);
   }
 
   void setRGBCCTValueOnDevice(uint32_t[5], int) override {}
@@ -255,6 +328,7 @@ class MatterLight : public Supla::Control::LightingPwmBase {
   void iterateAlways() override {
     LightingPwmBase::iterateAlways();
     const uint32_t now = millis();
+    recompute();
     if (onlineChanged_.exchange(false) && !online_.load()) getChannel()->setStateOffline();
     if (commandPending_) {
       commandPending_ = false;
@@ -336,9 +410,65 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     return color ? 2 : 1;
   }
 
-  void touch(uint32_t what) {
-    seen_.fetch_or(what);
+  struct Member {
+    uint64_t node = 0;
+    uint16_t endpoint = 0;
+    std::atomic<bool> online{false};
+    std::atomic<int> on{0}, level{1}, mireds{kMiredsWarm}, hue{0}, sat{0}, mode{2};
+    std::atomic<uint32_t> seen{0};
+  };
+
+  Member* find(uint64_t node, uint16_t ep) {
+    for (int i = 0; i < count_; i++)
+      if (m_[i].node == node && m_[i].endpoint == ep) return &m_[i];
+    return nullptr;
+  }
+  void touch(Member& m, uint32_t what) {
+    m.seen.fetch_or(what);
     revision_.fetch_add(1);
+  }
+
+  // Agregat stanu grupy (wywoływany z zadania SUPLA): online, gdy odpowiada choć jeden członek; włączona, gdy świeci choć jeden; jasność
+  // i biel to średnie z odpowiadających członków (jasność liczona ze świecących, jeśli jacyś świecą); tryb koloru, gdy kolor ma większość.
+  void recompute() {
+    bool anyOnline = false;
+    int nOn = 0, lvlSum = 0, lvlN = 0, onLvlSum = 0, onLvlN = 0, mirSum = 0, mirN = 0, nMode = 0, nColor = 0;
+    uint32_t seen = 0;
+    const Member* colorMember = nullptr;
+    for (int i = 0; i < count_; i++) {
+      const Member& m = m_[i];
+      if (!m.online.load()) continue;
+      anyOnline = true;
+      const uint32_t s = m.seen.load();
+      if ((s & (kSeenOnOff | kSeenLevel)) == (kSeenOnOff | kSeenLevel)) {
+        seen |= kSeenOnOff | kSeenLevel;
+        const int lvl = m.level.load();
+        lvlSum += lvl; lvlN++;
+        if (m.on.load()) { nOn++; onLvlSum += lvl; onLvlN++; }
+      }
+      if (s & kSeenMireds) { seen |= kSeenMireds; mirSum += m.mireds.load(); mirN++; }
+      if (s & kSeenMode) {
+        nMode++;
+        if (m.mode.load() != 2) { nColor++; if (!colorMember) colorMember = &m; }
+      }
+    }
+    if (online_.exchange(anyOnline) && !anyOnline) onlineChanged_.store(true);
+    on_.store(nOn > 0 ? 1 : 0);
+    level_.store(onLvlN ? onLvlSum / onLvlN : (lvlN ? lvlSum / lvlN : 1));
+    if (mirN) mireds_.store(mirSum / mirN);
+    if (nMode) {
+      seen |= kSeenMode;
+      const bool colorMode = colorMember && nColor * 2 > nMode;
+      colorMode_.store(colorMode ? colorMember->mode.load() : 2);
+      if (colorMode) { hue_.store(colorMember->hue.load()); sat_.store(colorMember->sat.load()); }
+    }
+    seen_.store(seen);
+  }
+
+  template <typename F>
+  void forOnline(F f) {
+    for (int i = 0; i < count_; i++)
+      if (m_[i].online.load()) f(m_[i]);
   }
   int brightness() const {
     int b = (level_.load() * 100 + 127) / 254;
@@ -355,7 +485,7 @@ class MatterLight : public Supla::Control::LightingPwmBase {
       if (level < 1) level = 1;
       int h, s;
       rgbToHs(requested.red, requested.green, requested.blue, h, s);
-      matter_set_color(node_, endpoint_, static_cast<uint8_t>(level), static_cast<uint8_t>(h), static_cast<uint8_t>(s));
+      forOnline([&](Member& m) { matter_set_color(m.node, m.endpoint, static_cast<uint8_t>(level), static_cast<uint8_t>(h), static_cast<uint8_t>(s)); });
       deviceMode_ = 2;
       holdOff_ = true;
       holdOffUntilMs_ = now + kHoldOffMs;
@@ -364,19 +494,19 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     if (mode == 1) deviceMode_ = 1;
     const int b = mode == 0 ? 0 : requested.whiteBrightness;
     if (b <= 0) {
-      matter_set_onoff(node_, endpoint_, false);
+      forOnline([&](Member& m) { matter_set_onoff(m.node, m.endpoint, false); });
     } else {
       int level = (b * 254 + 50) / 100;
       if (level < 1) level = 1;
       uint16_t mireds = static_cast<uint16_t>(kMiredsWarm - (requested.whiteTemperature * (kMiredsWarm - kMiredsCold) + 50) / 100);
-      matter_set_light(node_, endpoint_, static_cast<uint8_t>(level), mireds);
+      forOnline([&](Member& m) { matter_set_light(m.node, m.endpoint, static_cast<uint8_t>(level), mireds); });
     }
     holdOff_ = true;
     holdOffUntilMs_ = now + kHoldOffMs;
   }
 
-  uint64_t node_;
-  uint16_t endpoint_;
+  Member m_[kMaxLightMembers];
+  int count_ = 0;
   const bool rgb_;
   RequestedState before_;
   int deviceMode_ = 1;
@@ -503,18 +633,18 @@ static std::atomic<uint32_t> g_subscribed_mask{0};
 static void OnOnOff(uint64_t node, uint16_t endpoint, bool on) {
   for (int i = 0; i < g_count; i++) {
     if (g_relays[i] && g_relays[i]->node() == node && g_relays[i]->endpoint() == endpoint) g_relays[i]->setFromMatter(on);
-    if (g_lights[i] && g_lights[i]->node() == node && g_lights[i]->endpoint() == endpoint) g_lights[i]->setOnOff(on);
+    if (g_lights[i]) g_lights[i]->setOnOff(node, endpoint, on);
   }
 }
 
 static void OnLight(uint64_t node, uint16_t endpoint, int what, int64_t value) {
   for (int i = 0; i < g_count; i++) {
-    if (!g_lights[i] || g_lights[i]->node() != node || g_lights[i]->endpoint() != endpoint) continue;
-    if (what == kLightLevel) g_lights[i]->setLevel(static_cast<int>(value));
-    if (what == kLightMireds) g_lights[i]->setMireds(static_cast<int>(value));
-    if (what == kLightHue) g_lights[i]->setHue(static_cast<int>(value));
-    if (what == kLightSaturation) g_lights[i]->setSaturation(static_cast<int>(value));
-    if (what == kLightColorMode) g_lights[i]->setColorMode(static_cast<int>(value));
+    if (!g_lights[i]) continue;
+    if (what == kLightLevel) g_lights[i]->setLevel(node, endpoint, static_cast<int>(value));
+    if (what == kLightMireds) g_lights[i]->setMireds(node, endpoint, static_cast<int>(value));
+    if (what == kLightHue) g_lights[i]->setHue(node, endpoint, static_cast<int>(value));
+    if (what == kLightSaturation) g_lights[i]->setSaturation(node, endpoint, static_cast<int>(value));
+    if (what == kLightColorMode) g_lights[i]->setColorMode(node, endpoint, static_cast<int>(value));
   }
 }
 
@@ -542,10 +672,13 @@ static void OnMeter(uint64_t node, uint16_t endpoint, int what, int64_t value) {
 
 static void OnOnline(uint64_t node, bool online) {
   for (int i = 0; i < g_count; i++) {
+    if (g_lights[i]) {   // światło (też grupa): stan online liczony per członek
+      g_lights[i]->setOnline(node, online);
+      continue;
+    }
     if (g_entries[i].node != node) continue;
     if (g_relays[i]) g_relays[i]->setOnline(online);
     if (g_meters[i]) g_meters[i]->setOnline(online);
-    if (g_lights[i]) g_lights[i]->setOnline(online);
     if (g_sensors[i]) g_sensors[i]->setOnline(online);
     if (online) g_subscribed_mask.fetch_or(1u << i); else g_subscribed_mask.fetch_and(~(1u << i));
   }
@@ -577,16 +710,30 @@ static void supla_task(void*) {
   auto* webServer = new Supla::EspIdfWebServer;
   web_register(webServer);
   SuplaDevice.setName("Matter2Supla");
-  SuplaDevice.setSwVersion("0.1.0-esp");
+  {
+    // Wersja z wydania (tag); SUPLA przyjmuje najwyżej 20 znaków.
+    char swver[21];
+    snprintf(swver, sizeof(swver), "%s", esp_app_get_description()->version);
+    SuplaDevice.setSwVersion(swver);
+  }
   SuplaDevice.setSuplaCACert(reinterpret_cast<const char*>(suplaOrgCertPemStart));
 
   for (int i = 0; i < g_count; i++) {
     const Entry& e = g_entries[i];
     char caption[48];
-    if (e.kind == kKindLight || e.kind == kKindRgbLight) {
-      g_lights[i] = new MatterLight(e.node, e.endpoint, e.kind == kKindRgbLight);
-      snprintf(caption, sizeof(caption), e.kind == kKindRgbLight ? "Matter %llu światło RGB" : "Matter %llu światło", (unsigned long long)e.node);
-      g_lights[i]->setInitialCaption(caption);
+    if (e.kind == kKindLight || e.kind == kKindRgbLight || e.kind == kKindLightGroup || e.kind == kKindRgbLightGroup) {
+      const bool rgb = e.kind == kKindRgbLight || e.kind == kKindRgbLightGroup;
+      auto* light = new MatterLight(rgb);
+      if (e.kind == kKindLightGroup || e.kind == kKindRgbLightGroup) {
+        if (const Group* grp = group_get(e.endpoint))
+          for (int k = 0; k < grp->count; k++) light->addMember(grp->m[k].node, grp->m[k].endpoint);
+        snprintf(caption, sizeof(caption), rgb ? "Grupa %u światło RGB" : "Grupa %u światło", (unsigned)e.endpoint + 1);
+      } else {
+        light->addMember(e.node, e.endpoint);
+        snprintf(caption, sizeof(caption), rgb ? "Matter %llu światło RGB" : "Matter %llu światło", (unsigned long long)e.node);
+      }
+      g_lights[i] = light;
+      light->setInitialCaption(caption);
     } else if (e.kind == kKindClimate || e.kind == kKindThermo || e.kind == kKindCo2 || e.kind == kKindPm25 || e.kind == kKindLeak || e.kind == kKindMotion || e.kind == kKindContact) {
       Supla::Element* el;
       if (e.kind == kKindClimate) { auto* c = new MatterClimate(e.node, e.endpoint); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), "Matter %llu klimat", (unsigned long long)e.node); c->setInitialCaption(caption); }
@@ -632,6 +779,12 @@ static void supla_task(void*) {
       uint64_t sensor_nodes[kMaxEntries];
       int sensor_node_count = 0;
       for (int i = 0; i < g_count; i++) {
+        if (g_lights[i]) {
+          // Każdy członek ma własną subskrypcję; ponawiamy ją, dopóki członek nie zgłosi się jako online.
+          for (int k = 0; k < g_lights[i]->memberCount(); k++)
+            if (!g_lights[i]->memberOnline(k)) matter_subscribe_light(g_lights[i]->memberNode(k), g_lights[i]->memberEndpoint(k), g_lights[i]->rgb());
+          continue;
+        }
         if (mask & (1u << i)) continue;
         bool node_has_sensor = false;
         for (int k = 0; k < g_count; k++) node_has_sensor |= g_sensors[k] && g_entries[k].node == g_entries[i].node;
@@ -645,9 +798,7 @@ static void supla_task(void*) {
           }
           continue;
         }
-        if (g_entries[i].kind == kKindLight || g_entries[i].kind == kKindRgbLight) {
-          matter_subscribe_light(g_entries[i].node, g_entries[i].endpoint, g_entries[i].kind == kKindRgbLight);
-        } else if (g_entries[i].kind == kKindMeter) {
+        if (g_entries[i].kind == kKindMeter) {
           matter_subscribe_meter(g_entries[i].node, g_entries[i].endpoint);
         } else {
           matter_subscribe_onoff(g_entries[i].node, g_entries[i].endpoint);
@@ -659,6 +810,7 @@ static void supla_task(void*) {
 
 void supla_start() {
   registry_load();
+  groups_load();
   g_config = new M2sConfig();
   g_config->init();
   MatterCallbacks callbacks = {OnOnOff, OnOnline, OnMeter, OnLight, OnSensor};
