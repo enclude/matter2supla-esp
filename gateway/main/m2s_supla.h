@@ -17,6 +17,8 @@ constexpr uint8_t kKindClimate = 5;  // temperatura + wilgotność (jeden kanał
 constexpr uint8_t kKindThermo = 6;   // sama temperatura
 constexpr uint8_t kKindCo2 = 7;      // CO2 w ppm (kanał pomiarowy ogólnego przeznaczenia)
 constexpr uint8_t kKindPm25 = 8;     // pył PM2.5 w µg/m3 (kanał pomiarowy ogólnego przeznaczenia)
+constexpr uint8_t kKindMotion = 10;   // czujnik ruchu (OccupancySensing)
+constexpr uint8_t kKindContact = 11;  // czujnik otwarcia drzwi/okna (BooleanState, true = zamknięte)
 constexpr uint8_t kKindLeak = 9;     // czujnik zalania (BooleanState, true = wykryto wodę)
 constexpr uint8_t kKindRgbLight = 4;  // światło kolorowe (biel + kolor HS)
 constexpr uint8_t kKindLight = 3;  // światło z regulacją bieli (OnOff + LevelControl + ColorControl)

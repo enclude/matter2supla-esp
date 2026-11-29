@@ -1,0 +1,2 @@
+gateway-firmware/*
+!gateway-firmware/.gitkeep

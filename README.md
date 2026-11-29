@@ -12,6 +12,10 @@ flowchart LR
 - **ESP32-C5** to wyłącznie radio Thread (niezmieniony przykład `ot_rcp` z ESP-IDF).
 - **ESP32-S3** (ESP32-S3-DevKitC-1 N16R8: 16 MB flash, 8 MB PSRAM) to kontroler Matter (ESP-Matter 1.6), border router Thread, klient SUPLA (port biblioteki `supla-device`) i panel WWW. Kontroler Matter potrzebuje dużo pamięci, więc wymaga PSRAM. Radio jest na osobnym układzie, bo C5 ma jedną antenę dla Wi-Fi i Thread (próba z jednym układem opisana w [docs/eksperyment-c5.md](docs/eksperyment-c5.md)).
 
+## Wgranie z przeglądarki (bez instalowania narzędzi)
+
+Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome lub Edge na komputerze, przez Web Serial): najpierw radio Thread `ot_rcp` na ESP32-C5, potem firmware bramki na ESP32-S3, a na stronie jest też opis połączenia płytek i pierwszego uruchomienia. Przy pierwszej instalacji zaznacz „Erase device”. Późniejsze aktualizacje robisz z panelu bramki (OTA), podając adres pliku aplikacji ze strony, bez kasowania ustawień. Szczegóły i uruchomienie własnej kopii strony: [webflasher/README.md](webflasher/README.md).
+
 ## Co działa (sprawdzone na sprzęcie)
 
 | Urządzenie | Kanały SUPLA |
@@ -48,7 +52,7 @@ scripts/build-gateway.sh        # Docker, obraz espressif/esp-matter:release-v1.
 Wynik: `out/gateway/gateway-esp32s3.bin` (scalony obraz, wgrywany od adresu 0), `controller.elf`, `sdkconfig.used`. Pierwsza budowa trwa długo, kolejne ok. 1,5 min (trwały wolumen Dockera `m2s-esp-cache` z cache kompilatora).
 
 Wgranie:
-- **z przeglądarki:** podstrona `/esp` webflashera w [matter2supla-linux-device](https://github.com/enclude/matter2supla-linux-device) (`webflasher/`),
+- **z przeglądarki:** <https://matter2supla-esp.zjawa.tech> (źródła strony: `webflasher/`),
 - **aktualizacja bez kasowania ustawień:** sama aplikacja od adresu `0x30000` (`esptool write-flash 0x30000 <app.bin>`) albo przez panel (`/ota`, plik musi być dostępny pod adresem HTTPS). Parowania Matter, dataset Thread i konfiguracja SUPLA zostają.
 
 Układ pamięci flash: aplikacja `ota_0` od `0x30000` (4 MB) i `ota_1` od `0x430000`, dane OTA od `0x29000`.

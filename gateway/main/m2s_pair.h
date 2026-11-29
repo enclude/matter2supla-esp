@@ -28,7 +28,8 @@ esp_err_t pair_start(const char* payload, const char* profile);
 bool thread_active();
 esp_err_t thread_create();
 // Rozpoznaje typ już sparowanego urządzenia (odczyt klastrów) i dopisuje jego kanały; potem restart bramki.
-esp_err_t detect_start(uint64_t node);
+// dry = true: tylko loguje, jakie kanały zostałyby dodane (nic nie zapisuje).
+esp_err_t detect_start(uint64_t node, bool dry = false);
 
 // Planuje restart bramki za podaną liczbę milisekund.
 void schedule_restart(uint32_t delay_ms);

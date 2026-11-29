@@ -64,7 +64,7 @@ using namespace esp_matter::controller;
 namespace {
 struct EpInfo {
   uint16_t endpoint;
-  bool onoff, level, color, power, temp, humi, co2, pm25, boolstate;
+  bool onoff, level, color, power, temp, humi, co2, pm25, boolstate, occupancy, dt_contact, dt_leak;
   uint32_t color_features;
 };
 constexpr int kMaxEp = 8;
@@ -78,8 +78,18 @@ EpInfo* ep_get(uint16_t endpoint) {
   for (int i = 0; i < g_ep_count; i++)
     if (g_eps[i].endpoint == endpoint) return &g_eps[i];
   if (g_ep_count >= kMaxEp) return nullptr;
-  g_eps[g_ep_count] = EpInfo{endpoint, false, false, false, false, false, false, false, false, false, 0};
+  g_eps[g_ep_count] = EpInfo{endpoint, false, false, false, false, false, false, false, false, false, false, false, false, 0};
   return &g_eps[g_ep_count++];
+}
+
+bool g_detect_dry = false;
+// Dodaje kanał, a w trybie próbnym tylko go loguje (zwraca 1, jakby został dodany).
+int add_kind(uint64_t node, uint16_t endpoint, uint8_t kind) {
+  if (g_detect_dry) {
+    ESP_LOGI(TAG, "  (próba) węzeł %llu ep %u rodzaj %u", (unsigned long long)node, endpoint, kind);
+    return 1;
+  }
+  return registry_add(node, endpoint, kind);
 }
 
 void detect_finish(bool ok) {
@@ -88,22 +98,22 @@ void detect_finish(bool ok) {
   bool color_only = false;
   // Węzeł z czujnikami środowiskowymi nie dostaje przekaźnika z samego klastra OnOff (np. ALPSTUGA ma go na endpoincie z pomiarami).
   bool has_sensor = false;
-  for (int i = 0; i < g_ep_count; i++) has_sensor |= g_eps[i].temp || g_eps[i].humi || g_eps[i].co2 || g_eps[i].pm25 || g_eps[i].boolstate;
+  for (int i = 0; i < g_ep_count; i++) has_sensor |= g_eps[i].temp || g_eps[i].humi || g_eps[i].co2 || g_eps[i].pm25 || g_eps[i].boolstate || g_eps[i].occupancy;
   for (int i = 0; i < g_ep_count; i++) {
     const EpInfo& e = g_eps[i];
     if (e.endpoint == 0) continue;
     if (e.onoff && (e.level || e.color)) {
       // bit 0 HS: kolor obsługiwany jako kanał RGB; sam XY (bez HS) zostaje kanałem bieli
       if (e.color_features & 0x1) {
-        added += registry_add(node, e.endpoint, kKindRgbLight);
+        added += add_kind(node, e.endpoint, kKindRgbLight);
       } else {
-        added += registry_add(node, e.endpoint, kKindLight);
+        added += add_kind(node, e.endpoint, kKindLight);
         if (e.color_features & 0x8) color_only = true;
       }
     } else if (e.onoff && !has_sensor) {
-      added += registry_add(node, e.endpoint, kKindRelay);
+      added += add_kind(node, e.endpoint, kKindRelay);
     }
-    if (e.power) added += registry_add(node, e.endpoint, kKindMeter);
+    if (e.power) added += add_kind(node, e.endpoint, kKindMeter);
   }
   // Czujniki: temperatura i wilgotność (mogą leżeć na różnych endpointach) tworzą jeden kanał; CO2 i PM2.5 osobne kanały.
   {
@@ -112,11 +122,24 @@ void detect_finish(bool ok) {
     for (int i = 0; i < g_ep_count; i++) {
       if (g_eps[i].temp && temp_ep < 0) temp_ep = g_eps[i].endpoint;
       any_humi |= g_eps[i].humi;
-      if (g_eps[i].co2) added += registry_add(node, g_eps[i].endpoint, kKindCo2);
-      if (g_eps[i].pm25) added += registry_add(node, g_eps[i].endpoint, kKindPm25);
-      if (g_eps[i].boolstate) added += registry_add(node, g_eps[i].endpoint, kKindLeak);
+      if (g_eps[i].co2) added += add_kind(node, g_eps[i].endpoint, kKindCo2);
+      if (g_eps[i].pm25) added += add_kind(node, g_eps[i].endpoint, kKindPm25);
+      if (g_eps[i].boolstate) {
+        // kontaktron (typ 0x0015) albo czujnik zalania (0x0043); przy nieznanym typie zostaje czujnik zalania
+        added += add_kind(node, g_eps[i].endpoint, (g_eps[i].dt_contact && !g_eps[i].dt_leak) ? kKindContact : kKindLeak);
+      }
+      if (g_eps[i].occupancy) added += add_kind(node, g_eps[i].endpoint, kKindMotion);
     }
-    if (temp_ep >= 0) added += registry_add(node, static_cast<uint16_t>(temp_ep), any_humi ? kKindClimate : kKindThermo);
+    if (temp_ep >= 0) added += add_kind(node, static_cast<uint16_t>(temp_ep), any_humi ? kKindClimate : kKindThermo);
+  }
+  if (g_detect_dry) {   // tryb próbny: tylko zgłasza, co zostałoby dodane (kanały SUPLA są trwałe, nic nie zapisujemy)
+    ESP_LOGI(TAG, "detect (próba) węzeł %llu: zostałoby dodanych kanałów: %d (ok=%d)", (unsigned long long)node, added, ok);
+    for (int k = 0; k < g_ep_count; k++)
+      ESP_LOGI(TAG, "  ep %u: onoff=%d level=%d color=%d power=%d temp=%d humi=%d co2=%d pm25=%d bool=%d occ=%d typ_kontaktron=%d typ_zalanie=%d", g_eps[k].endpoint,
+               g_eps[k].onoff, g_eps[k].level, g_eps[k].color, g_eps[k].power, g_eps[k].temp, g_eps[k].humi, g_eps[k].co2, g_eps[k].pm25,
+               g_eps[k].boolstate, g_eps[k].occupancy, g_eps[k].dt_contact, g_eps[k].dt_leak);
+    set_status(PairState::Idle, node, "Próba rozpoznawania zakończona (patrz log).");
+    return;
   }
   if (!ok || added == 0) {
     set_status(PairState::Failed, node,
@@ -130,13 +153,31 @@ void detect_finish(bool ok) {
   schedule_restart(6000);
 }
 
+// Descriptor (0x1D): atrybut 0 = DeviceTypeList (typy urządzenia na endpoincie), atrybut 1 = ServerList (klastry). Typ urządzenia
+// rozstrzyga, czym jest czujnik z klastrem BooleanState: kontaktron (0x0015) albo czujnik zalania (0x0043).
 void on_server_list(uint64_t, const chip::app::ConcreteDataAttributePath& path, chip::TLV::TLVReader* data,
                     const chip::app::StatusIB& status) {
-  if (data == nullptr || !status.IsSuccess() || path.mClusterId != 0x1D || path.mAttributeId != 0x0001) return;
+  if (data == nullptr || !status.IsSuccess() || path.mClusterId != 0x1D) return;
+  if (path.mAttributeId != 0x0000 && path.mAttributeId != 0x0001) return;
   EpInfo* e = ep_get(path.mEndpointId);
   if (e == nullptr || data->GetType() != chip::TLV::kTLVType_Array) return;
   chip::TLV::TLVReader inner;
   if (data->OpenContainer(inner) != CHIP_NO_ERROR) return;
+  if (path.mAttributeId == 0x0000) {
+    while (inner.Next() == CHIP_NO_ERROR) {
+      chip::TLV::TLVType outer;
+      if (inner.EnterContainer(outer) != CHIP_NO_ERROR) continue;
+      while (inner.Next() == CHIP_NO_ERROR) {
+        uint32_t device_type = 0;
+        if (chip::TLV::TagNumFromTag(inner.GetTag()) == 0 && inner.Get(device_type) == CHIP_NO_ERROR) {
+          if (device_type == 0x0015) e->dt_contact = true;
+          if (device_type == 0x0043) e->dt_leak = true;
+        }
+      }
+      inner.ExitContainer(outer);
+    }
+    return;
+  }
   while (inner.Next() == CHIP_NO_ERROR) {
     uint32_t cluster = 0;
     if (inner.Get(cluster) != CHIP_NO_ERROR) continue;
@@ -149,6 +190,7 @@ void on_server_list(uint64_t, const chip::app::ConcreteDataAttributePath& path, 
     if (cluster == 0x040D) e->co2 = true;
     if (cluster == 0x042A) e->pm25 = true;
     if (cluster == 0x0045) e->boolstate = true;
+    if (cluster == 0x0406) e->occupancy = true;
   }
 }
 
@@ -179,7 +221,7 @@ void detect_task(void*) {
     {
       lock::ScopedChipStackLock lock(portMAX_DELAY);
       auto* cmd = chip::Platform::New<read_command>(
-          g_detect_node, static_cast<uint16_t>(0xFFFF), static_cast<uint32_t>(0x001D), static_cast<uint32_t>(0x0001), READ_ATTRIBUTE,
+          g_detect_node, static_cast<uint16_t>(0xFFFF), static_cast<uint32_t>(0x001D), static_cast<uint32_t>(0xFFFFFFFF), READ_ATTRIBUTE,
           attribute_report_cb_t(on_server_list),
           read_command::read_done_cb_t([](uint64_t, const auto&, const auto&) { g_read_result = 3; }), event_report_cb_t(),
           on_connect_failure_cb_t([](void*, const chip::ScopedNodeId&, CHIP_ERROR) { g_read_result = 2; }),
@@ -212,6 +254,7 @@ static void on_success(chip::ScopedNodeId peer) {
   const uint64_t node = peer.GetNodeId();
   bool added = false;
   if (g_profile[0] == 0 || strcmp(g_profile, "auto") == 0) {
+    g_detect_dry = false;   // parowanie zawsze zapisuje kanały (tryb próbny dotyczy tylko komendy detect)
     g_detect_node = node;
     set_status(PairState::Running, node, "Sparowano. Rozpoznaję typ urządzenia...");
     xTaskCreate(detect_task, "m2s_detect", 6144, nullptr, 5, nullptr);
@@ -232,8 +275,9 @@ static void on_success(chip::ScopedNodeId peer) {
   schedule_restart(6000);
 }
 
-esp_err_t detect_start(uint64_t node) {
+esp_err_t detect_start(uint64_t node, bool dry) {
   if (pair_status().state == PairState::Running) return ESP_ERR_INVALID_STATE;
+  g_detect_dry = dry;
   g_detect_node = node;
   set_status(PairState::Running, node, "Rozpoznaję typ urządzenia...");
   return xTaskCreate(detect_task, "m2s_detect", 6144, nullptr, 5, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;

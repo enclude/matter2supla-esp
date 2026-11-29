@@ -37,7 +37,7 @@ Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie komendy zaczynają 
 | Komenda | Działanie |
 | --- | --- |
 | `m2s pair <MT:kod lub 11 cyfr> [auto\|grillplats\|relay\|light\|rgb]` | parowanie; numer węzła nadawany automatycznie |
-| `m2s detect <węzeł>` | ponowne rozpoznanie typu już sparowanego urządzenia |
+| `m2s detect <węzeł> [dry]` | ponowne rozpoznanie typu już sparowanego urządzenia; `dry` tylko loguje wynik, bez dodawania kanałów |
 | `m2s add <węzeł> <endpoint> <typ>` lub `m2s add <węzeł> grillplats` | ręczne dodanie kanału |
 | `m2s list` | lista kanałów wraz ze stanem |
 | `m2s supla server <host>` / `email <adres>` / `status` / `restart` | konto SUPLA |

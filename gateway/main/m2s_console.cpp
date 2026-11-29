@@ -55,7 +55,7 @@ static esp_err_t cmd_add(int argc, char** argv) {
     uint16_t endpoint = static_cast<uint16_t>(strtoul(argv[2], nullptr, 0));
     uint8_t kind = (argc >= 4 && strcmp(argv[3], "meter") == 0) ? m2s::kKindMeter : ((argc >= 4 && strcmp(argv[3], "light") == 0) ? m2s::kKindLight : ((argc >= 4 && strcmp(argv[3], "rgb") == 0) ? m2s::kKindRgbLight :
         (argc >= 4 && strcmp(argv[3], "climate") == 0) ? m2s::kKindClimate : (argc >= 4 && strcmp(argv[3], "temp") == 0) ? m2s::kKindThermo :
-        (argc >= 4 && strcmp(argv[3], "co2") == 0) ? m2s::kKindCo2 : (argc >= 4 && strcmp(argv[3], "pm25") == 0) ? m2s::kKindPm25 : (argc >= 4 && strcmp(argv[3], "leak") == 0) ? m2s::kKindLeak : m2s::kKindRelay));
+        (argc >= 4 && strcmp(argv[3], "co2") == 0) ? m2s::kKindCo2 : (argc >= 4 && strcmp(argv[3], "pm25") == 0) ? m2s::kKindPm25 : (argc >= 4 && strcmp(argv[3], "leak") == 0) ? m2s::kKindLeak : (argc >= 4 && strcmp(argv[3], "motion") == 0) ? m2s::kKindMotion : (argc >= 4 && strcmp(argv[3], "contact") == 0) ? m2s::kKindContact : m2s::kKindRelay));
     added = m2s::registry_add(node, endpoint, kind);
   }
   if (!added) {
@@ -110,10 +110,10 @@ static esp_err_t cmd_passwd(int argc, char** argv) {
 
 static esp_err_t cmd_detect(int argc, char** argv) {
   if (argc < 2) {
-    printf("uzycie: m2s detect <node-id>   (rozpoznaje typ sparowanego urzadzenia i dodaje kanaly)\n");
+    printf("uzycie: m2s detect <node-id> [dry]   (rozpoznaje typ sparowanego urzadzenia i dodaje kanaly; dry = tylko log, bez zapisu)\n");
     return ESP_ERR_INVALID_ARG;
   }
-  return m2s::detect_start(strtoull(argv[1], nullptr, 10));
+  return m2s::detect_start(strtoull(argv[1], nullptr, 10), argc >= 3 && strcmp(argv[2], "dry") == 0);
 }
 
 static esp_err_t cmd_m2s(int argc, char** argv) {
@@ -127,7 +127,7 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     m2s::supla_request_config_mode();
     return ESP_OK;
   }
-  printf("m2s pair <MT:kod> [auto|grillplats|relay|light] | add <node-id> grillplats|<endpoint> relay|meter|light | passwd | list | supla server|email|status|restart\n");
+  printf("m2s pair <MT:kod> [auto|grillplats|relay|light] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact | passwd | list | supla server|email|status|restart\n");
   return ESP_OK;
 }
 

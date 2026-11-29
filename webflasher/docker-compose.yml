@@ -1,0 +1,14 @@
+services:
+  webflasher-esp:
+    build: .
+    image: matter2supla-esp-webflasher:local
+    ports:
+      - "${WEBFLASHER_PORT:-3002}:80"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }

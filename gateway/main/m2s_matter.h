@@ -23,7 +23,7 @@ struct MatterCallbacks {
 };
 
 // Temperatura w °C, wilgotność w %, CO2 w ppm, PM2.5 w ug/m3.
-enum SensorValue { kSensorTemperature = 1, kSensorHumidity = 2, kSensorCo2 = 3, kSensorPm25 = 4, kSensorBool = 5, kSensorBattery = 6 };  // bateria: procent 0-100
+enum SensorValue { kSensorTemperature = 1, kSensorHumidity = 2, kSensorCo2 = 3, kSensorPm25 = 4, kSensorBool = 5, kSensorBattery = 6, kSensorOccupancy = 7 };  // bateria: procent 0-100
 
 enum LightValue { kLightLevel = 1, kLightMireds = 2, kLightHue = 3, kLightSaturation = 4, kLightColorMode = 5 };
 

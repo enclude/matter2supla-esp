@@ -1,6 +1,6 @@
 # Obsługiwane urządzenia
 
-Typ urządzenia bramka rozpoznaje sama po parowaniu: czyta listę klastrów każdego endpointu (Descriptor `ServerList`) i dobiera kanały. Ręcznie: `matter esp m2s add <węzeł> <endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak`, albo wymuszenie typu przy parowaniu w panelu.
+Typ urządzenia bramka rozpoznaje sama po parowaniu: czyta listę klastrów każdego endpointu (Descriptor `ServerList`) i dobiera kanały. Ręcznie: `matter esp m2s add <węzeł> <endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact`. Próba rozpoznawania bez zapisu: `matter esp m2s detect <węzeł> dry` (loguje, co zostałoby dodane; kanały SUPLA są trwałe), albo wymuszenie typu przy parowaniu w panelu.
 
 | Klaster Matter | Kanał SUPLA | Uwagi |
 | --- | --- | --- |
@@ -12,7 +12,9 @@ Typ urządzenia bramka rozpoznaje sama po parowaniu: czyta listę klastrów każ
 | RelativeHumidity (0x0405) | wilgotność | |
 | CarbonDioxide (0x040D) | pomiar ogólny, ppm | |
 | PM2.5 (0x042A) | pomiar ogólny, µg/m³ | |
-| BooleanState (0x0045) | czujnik zalania | każdy BooleanState staje się czujnikiem zalania |
+| BooleanState (0x0045), typ urządzenia „czujnik zalania” (0x0043) | czujnik zalania | alarm = woda wykryta; sprawdzone na KLIPPBOK |
+| BooleanState (0x0045), typ urządzenia „kontaktron” (0x0015) | czujnik otwarcia drzwi (funkcję można zmienić w Cloud na okno itp.) | wartość „zamknięte” = true; **niesprawdzone na sprzęcie**, w razie odwróconego stanu użyj w SUPLA odwrócenia logiki |
+| OccupancySensing (0x0406), bit 0 | czujnik ruchu | **niesprawdzone na sprzęcie** (np. IKEA MYGGSPRAY) |
 | PowerSource (0x002F), BatPercentRemaining | poziom baterii kanału | tylko urządzenia bateryjne |
 
 ## Zasady
@@ -25,6 +27,6 @@ Typ urządzenia bramka rozpoznaje sama po parowaniu: czyta listę klastrów każ
 ## Znane ograniczenia
 
 - ALPSTUGA ma klaster OnOff na endpointcie z pomiarami; w jednej z pierwszych wersji rozpoznawania powstał z niego zbędny przekaźnik. Obecne rozpoznawanie pomija przekaźnik dla węzłów z czujnikami.
-- Czujnik drzwi/okna (BooleanState) trafi jako „czujnik zalania”; osobny typ nie jest zrobiony.
+- BooleanState bez typu urządzenia (nieznany typ) zostaje czujnikiem zalania. Typ urządzenia bramka czyta z klastra Descriptor przy parowaniu.
 - Brak obsługi pilotów (BILRESA, zdarzenia klastra Switch), TVOC, PM10 i AirQuality.
 - Tylko jeden border router (bramka sama jest nim); nie sprawdzano współpracy z innym.

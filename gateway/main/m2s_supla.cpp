@@ -469,18 +469,28 @@ class MatterGpm : public Supla::Sensor::GeneralPurposeMeasurement, public Sensor
   const bool co2_;
 };
 
-// Czujnik zalania IKEA KLIPPBOK: kanał binarny SUPLA z funkcją "czujnik zalania".
-class MatterLeak : public Supla::Sensor::BinaryBase, public SensorBase {
+// Czujniki binarne: zalanie (IKEA KLIPPBOK), ruch (np. MYGGSPRAY), otwarcie drzwi/okna (np. MYGGBETT). Stan prawda/fałsz z jednego atrybutu.
+class MatterBinary : public Supla::Sensor::BinaryBase, public SensorBase {
  public:
-  MatterLeak(uint64_t node, uint16_t endpoint) {
+  MatterBinary(uint64_t node, uint16_t endpoint, uint8_t kind) : kind_(kind) {
     node_ = node;
     endpoint_ = endpoint;
-    channel.setDefaultFunction(SUPLA_CHANNELFNC_FLOOD_SENSOR);
+    channel.setDefaultFunction(kind == kKindMotion ? SUPLA_CHANNELFNC_MOTION_SENSOR
+                               : kind == kKindContact ? SUPLA_CHANNELFNC_OPENINGSENSOR_DOOR
+                                                      : SUPLA_CHANNELFNC_FLOOD_SENSOR);
   }
   bool hasData() const override { return value_.load() != INT32_MIN; }
   bool getValue() override { return hasData() && value_.load() > 0; }
   void iterateAlways() override { applyOnline(getChannel()); BinaryBase::iterateAlways(); }
-  void describeValues(char* buf, size_t size) const override { snprintf(buf, size, value_.load() > 0 ? "WYKRYTO WODĘ" : "sucho"); }
+  void describeValues(char* buf, size_t size) const override {
+    const bool on = value_.load() > 0;
+    if (kind_ == kKindMotion) snprintf(buf, size, on ? "RUCH" : "brak ruchu");
+    else if (kind_ == kKindContact) snprintf(buf, size, on ? "zamknięte" : "OTWARTE");
+    else snprintf(buf, size, on ? "WYKRYTO WODĘ" : "sucho");
+  }
+
+ private:
+  const uint8_t kind_;
 };
 
 static SensorBase* g_sensors[kMaxEntries] = {};
@@ -519,7 +529,7 @@ static void OnSensor(uint64_t node, uint16_t endpoint, int what, double value, b
     // Każdy rodzaj czujnika bierze tylko swój pomiar. Temperaturę i wilgotność łączy jeden kanał, więc endpoint nie jest rozstrzygający.
     const uint8_t kind = g_entries[i].kind;
     const bool mine = (what == kSensorTemperature && (kind == kKindClimate || kind == kKindThermo)) || (what == kSensorHumidity && kind == kKindClimate) ||
-                      (what == kSensorBool && kind == kKindLeak) || (what == kSensorCo2 && kind == kKindCo2) || (what == kSensorPm25 && kind == kKindPm25);
+                      (what == kSensorBool && (kind == kKindLeak || kind == kKindContact)) || (what == kSensorOccupancy && kind == kKindMotion) || (what == kSensorCo2 && kind == kKindCo2) || (what == kSensorPm25 && kind == kKindPm25);
     if (mine) s->setSensor(what, value, valid);
   }
 }
@@ -577,11 +587,15 @@ static void supla_task(void*) {
       g_lights[i] = new MatterLight(e.node, e.endpoint, e.kind == kKindRgbLight);
       snprintf(caption, sizeof(caption), e.kind == kKindRgbLight ? "Matter %llu światło RGB" : "Matter %llu światło", (unsigned long long)e.node);
       g_lights[i]->setInitialCaption(caption);
-    } else if (e.kind == kKindClimate || e.kind == kKindThermo || e.kind == kKindCo2 || e.kind == kKindPm25 || e.kind == kKindLeak) {
+    } else if (e.kind == kKindClimate || e.kind == kKindThermo || e.kind == kKindCo2 || e.kind == kKindPm25 || e.kind == kKindLeak || e.kind == kKindMotion || e.kind == kKindContact) {
       Supla::Element* el;
       if (e.kind == kKindClimate) { auto* c = new MatterClimate(e.node, e.endpoint); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), "Matter %llu klimat", (unsigned long long)e.node); c->setInitialCaption(caption); }
       else if (e.kind == kKindThermo) { auto* c = new MatterThermo(e.node, e.endpoint); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), "Matter %llu temperatura", (unsigned long long)e.node); c->setInitialCaption(caption); }
-      else if (e.kind == kKindLeak) { auto* c = new MatterLeak(e.node, e.endpoint); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), "Matter %llu zalanie", (unsigned long long)e.node); c->setInitialCaption(caption); }
+      else if (e.kind == kKindLeak || e.kind == kKindMotion || e.kind == kKindContact) {
+        auto* c = new MatterBinary(e.node, e.endpoint, e.kind); g_sensors[i] = c; el = c;
+        snprintf(caption, sizeof(caption), e.kind == kKindMotion ? "Matter %llu ruch" : (e.kind == kKindContact ? "Matter %llu otwarcie" : "Matter %llu zalanie"), (unsigned long long)e.node);
+        c->setInitialCaption(caption);
+      }
       else { auto* c = new MatterGpm(e.node, e.endpoint, e.kind == kKindCo2); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), e.kind == kKindCo2 ? "Matter %llu CO2" : "Matter %llu PM2.5", (unsigned long long)e.node); c->setInitialCaption(caption); }
       (void)el;
     } else if (e.kind == kKindMeter) {

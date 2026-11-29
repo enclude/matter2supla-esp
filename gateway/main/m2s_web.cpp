@@ -92,7 +92,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     char row[200], desc[96];
     entry_describe(i, desc, sizeof(desc));
     snprintf(row, sizeof(row), "<tr><td>%d</td><td>%llu / %u</td><td>%s</td><td>", i, (unsigned long long)e->node, e->endpoint,
-             e->kind == kKindMeter ? "licznik energii" : (e->kind == kKindLight ? "światło (biel)" : (e->kind == kKindRgbLight ? "światło RGB" : (e->kind == kKindClimate ? "temperatura i wilgotność" : (e->kind == kKindThermo ? "temperatura" : (e->kind == kKindCo2 ? "CO2" : (e->kind == kKindPm25 ? "pył PM2.5" : (e->kind == kKindLeak ? "czujnik zalania" : "przekaźnik"))))))));
+             e->kind == kKindMeter ? "licznik energii" : (e->kind == kKindLight ? "światło (biel)" : (e->kind == kKindRgbLight ? "światło RGB" : (e->kind == kKindClimate ? "temperatura i wilgotność" : (e->kind == kKindThermo ? "temperatura" : (e->kind == kKindCo2 ? "CO2" : (e->kind == kKindPm25 ? "pył PM2.5" : (e->kind == kKindLeak ? "czujnik zalania" : (e->kind == kKindMotion ? "czujnik ruchu" : (e->kind == kKindContact ? "czujnik otwarcia" : "przekaźnik"))))))))));
     send(req, row);
     send_escaped(req, desc);
     send(req, "</td></tr>");

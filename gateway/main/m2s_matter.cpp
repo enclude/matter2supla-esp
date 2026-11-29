@@ -184,7 +184,12 @@ static void OnSensorAttr(uint64_t n, const chip::app::ConcreteDataAttributePath&
     case 0x0405: what = kSensorHumidity; scale = 0.01; break;     // uint16, 0,01 %
     case 0x040D: what = kSensorCo2; is_float = true; break;       // float, ppm
     case 0x042A: what = kSensorPm25; is_float = true; break;      // float, ug/m3
-    case 0x0045: {                                                // BooleanState: true = wykryto (zalanie)
+    case 0x0406: {                                                // OccupancySensing: bit 0 = obecność/ruch
+      uint64_t bits = 0;
+      if (data->Get(bits) == CHIP_NO_ERROR) g_callbacks.on_sensor(n, path.mEndpointId, kSensorOccupancy, (bits & 1) ? 1.0 : 0.0, true);
+      return;
+    }
+    case 0x0045: {                                                // BooleanState: true = wykryto (zalanie) lub zamknięte (kontaktron)
       bool b = false;
       if (data->Get(b) == CHIP_NO_ERROR) g_callbacks.on_sensor(n, path.mEndpointId, kSensorBool, b ? 1.0 : 0.0, true);
       return;
