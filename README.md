@@ -2,61 +2,74 @@
 
 Bramka **Matter over Thread → SUPLA** działająca na dwóch układach ESP32, bez Raspberry Pi i bez Linuksa. Wersja z Linuksem: [matter2supla-linux-device](https://github.com/enclude/matter2supla-linux-device).
 
-```text
-urządzenia Matter (Thread) ── 802.15.4 ── ESP32-C5 (ot_rcp) ──UART── ESP32-S3 (bramka) ── Wi-Fi ── SUPLA Cloud
-                                                                       kontroler Matter + OpenThread Border Router
+```mermaid
+flowchart LR
+  D["Urządzenia Matter<br/>(Thread)"] -- "802.15.4" --> C5["ESP32-C5<br/>ot_rcp (radio)"]
+  C5 -- "UART 460800" --> S3["ESP32-S3<br/>kontroler Matter + OTBR<br/>klient SUPLA + panel WWW"]
+  S3 -- "Wi-Fi" --> SUPLA["SUPLA Cloud"]
 ```
 
 - **ESP32-C5** to wyłącznie radio Thread (niezmieniony przykład `ot_rcp` z ESP-IDF).
-- **ESP32-S3** (ESP32-S3-DevKitC-1 N16R8: 16 MB flash, 8 MB PSRAM oktalny - płytka użytkownika, taka sama jak w projekcie esp32-timer-camera-control) to kontroler Matter z ESP-Matter, border router Thread i (docelowo) klient SUPLA. Kontroler Matter potrzebuje dużo pamięci, więc wymaga PSRAM; C6 nie ma PSRAM, a C5 w roli kontrolera nie jest przez Espressif testowany. Radio na osobnym układzie, bo C5 ma jedną antenę dla Wi-Fi i Thread.
+- **ESP32-S3** (ESP32-S3-DevKitC-1 N16R8: 16 MB flash, 8 MB PSRAM) to kontroler Matter (ESP-Matter 1.6), border router Thread, klient SUPLA (port biblioteki `supla-device`) i panel WWW. Kontroler Matter potrzebuje dużo pamięci, więc wymaga PSRAM. Radio jest na osobnym układzie, bo C5 ma jedną antenę dla Wi-Fi i Thread (próba z jednym układem opisana w [docs/eksperyment-c5.md](docs/eksperyment-c5.md)).
 
-## Stan (2026-11-28)
+## Co działa (sprawdzone na sprzęcie)
 
-| Element | Stan |
+| Urządzenie | Kanały SUPLA |
 | --- | --- |
-| Firmware S3: kontroler Matter + OTBR (konsola szeregowa) | **sprawdzony na sprzęcie** (ESP32-S3-DevKitC-1 N16R8 + ESP32-C5): sieć Thread `leader`, Wi-Fi, parowanie GRILLPLATS przez BLE, `Toggle` i odczyt `OnOff` działają (ok. 100 ms) |
-| Pamięć (Wi-Fi + OTBR + 1 węzeł) | wolne 129 KB pamięci wewnętrznej (minimum 104 KB) i 8 MB PSRAM; SUPLA jeszcze nie dodana |
-| Radio Thread na C5 | niezmieniony `ot_rcp`; działa w parze z S3 |
-| Webflasher obu płytek | podstrona `/esp` w [matter2supla-linux-device](https://github.com/enclude/matter2supla-linux-device) (`webflasher/`) |
-| Klient SUPLA (kanały, sterowanie) | **nie zrobiony** |
-| Mapowanie Matter → kanały, grupy, liczniki | **nie zrobione** (istnieje w wersji z Linuksem, w Pythonie) |
-| Panel WWW, kopie zapasowe, OTA | **nie zrobione** |
+| IKEA GRILLPLATS (gniazdko z pomiarem energii) | przekaźnik + licznik energii (V, A, W, kWh) |
+| IKEA KAJPLATS WS (biel regulowana) | ściemniacz z regulacją bieli (DIMMER_CCT) |
+| Żarówka kolorowa RGB (HS) | ściemniacz z bielą i kolorem (DIMMER_CCT_AND_RGB) |
+| IKEA TIMMERFLOTTE | temperatura i wilgotność, bateria |
+| IKEA ALPSTUGA | CO2 (ppm), PM2.5 (µg/m³), temperatura i wilgotność |
+| IKEA KLIPPBOK | czujnik zalania, bateria |
 
-### Ustalenia ze sprzętu
+Szczegóły, ograniczenia i to, czego jeszcze nie ma: [docs/urzadzenia.md](docs/urzadzenia.md).
 
-- **Okablowanie:** UART S3 ↔ C5 działa na S3 GPIO17 (RX) i GPIO18 (TX) (pod numerami GPIO, **nie** pod pinami opisanymi TX/RX, to konsola). Do linii UART0 C5 nie wolno przy tym podłączać komputera.
-- **Konsola** jest na natywnym porcie USB (USB JTAG); komendy kontrolera w ESP-Matter 1.6 to `invoke-cmd` i `read-attr` (z myślnikiem), nie `invoke` i `read attr` z nowszej dokumentacji.
-- **Długie linie konsoli się gubią:** komenda `pairing code-thread` z datasetem (ok. 270 znaków) wklejona w monitor szeregowy dochodzi ucięta. Trzeba ją wysyłać znak po znaku (8 ms przerwy); gotowy sposób w `docs/parowanie.md`.
-- **Błąd w ESP-Matter 1.6 (BLE):** gdy gniazdko samo zamknie BLE po włączeniu Thread, kontroler wywala się w `peer_svc_find_uuid` (NULL). Łatka w `patches/ble-sendwrite-null-peer.py`, stosowana przez `scripts/build-gateway.sh`; po niej parowanie przechodzi do końca.
+Poza kanałami bramka ma:
+- **panel WWW** (HTTP, hasło): Wi-Fi, konto SUPLA, lista kanałów, parowanie ze zdjęcia kodu QR lub kodem ręcznym, aktualizacja firmware (OTA); patrz [docs/panel.md](docs/panel.md),
+- **automatyczne rozpoznawanie typu urządzenia** przy parowaniu (klastry Matter -> rodzaje kanałów),
+- **konsolę szeregową** z komendami `matter esp m2s ...`.
 
-Teraz firmware to przykład kontrolera Espressifa (`examples/controller` z ESP-Matter 1.6) z włączonym OTBR, dopasowany do S3 N16R8 (`gateway/sdkconfig.defaults.m2s`): flash 16 MB, PSRAM oktalny, certyfikaty PAA z rejestru DCL (urządzenia IKEA nie mają certyfikatów testowych; wymaga to Internetu przy parowaniu).
+Nie ma jeszcze: pilotów (BILRESA), kopii zapasowych, grup świateł, podpisu OTA.
 
 ## Połączenie płytek
 
-| ESP32-S3 | ESP32-C5 |
-| --- | --- |
-| GPIO18 (TX) | GPIO12 (RX, UART0) |
-| GPIO17 (RX) | GPIO11 (TX, UART0) |
-| GND | GND |
+Schemat okablowania i zasilania: [docs/okablowanie.md](docs/okablowanie.md).
 
-460800 bodów. Piny S3 pochodzą z `gateway/main/esp_ot_config.h`, piny C5 to domyślny UART0 układu (`uart_channel.h` w ESP-IDF). Nie sprawdzone na sprzęcie.
-
-## Budowa
+## Budowa i wgranie
 
 ```bash
 scripts/build-gateway.sh        # Docker, obraz espressif/esp-matter:release-v1.6_idf_v5.5.5 (ok. 6 GB)
 ```
 
-Wynik: `out/gateway/gateway-esp32s3.bin` (scalony obraz, wgrywany od adresu 0), `sdkconfig.used`, `size.txt`. Wgranie z przeglądarki: podstrona `/esp` webflashera.
+Wynik: `out/gateway/gateway-esp32s3.bin` (scalony obraz, wgrywany od adresu 0), `controller.elf`, `sdkconfig.used`. Pierwsza budowa trwa długo, kolejne ok. 1,5 min (trwały wolumen Dockera `m2s-esp-cache` z cache kompilatora).
 
-## Plan
+Wgranie:
+- **z przeglądarki:** podstrona `/esp` webflashera w [matter2supla-linux-device](https://github.com/enclude/matter2supla-linux-device) (`webflasher/`),
+- **aktualizacja bez kasowania ustawień:** sama aplikacja od adresu `0x30000` (`esptool write-flash 0x30000 <app.bin>`) albo przez panel (`/ota`). Parowania Matter, dataset Thread i konfiguracja SUPLA zostają.
 
-1. ~~Firmware S3 się buduje.~~
-2. ~~Sprawdzenie na sprzęcie: S3 + C5, Thread, parowanie GRILLPLATS, On/Off z konsoli.~~ Zrobione; do sprawdzenia zostały restart (czy fabric i dataset przeżywają), dłuższa praca i zachowanie przy odłączeniu gniazdka.
-3. Klient SUPLA: komponent `supla-device` dla ESP-IDF (GPL), kanały jak w wersji z Linuksem, w tym własne typy `MatterLight`/`MatterMeter` (do przeniesienia).
-4. Własna warstwa mapowania zamiast konsoli: subskrypcje atrybutów, komendy, dostępność, trwała lista kanałów (kolejność kanałów SUPLA jest nieodwracalna).
-5. Panel (Wi-Fi provisioning, parowanie, lista kanałów) i aktualizacje OTA.
+Układ pamięci flash: aplikacja `ota_0` od `0x30000` (4 MB) i `ota_1` od `0x430000`, dane OTA od `0x29000`.
+
+## Pierwsze uruchomienie
+
+1. Wgraj firmware na S3 i wgraj `ot_rcp` na C5 (webflasher).
+2. Połącz płytki ([okablowanie](docs/okablowanie.md)).
+3. Bez zapisanej sieci Wi-Fi bramka otwiera punkt dostępowy `Matter2Supla-XXXX` z panelem pod adresem `192.168.4.1`. Wpisz Wi-Fi, serwer i e-mail konta SUPLA.
+4. Ustaw hasło panelu (`/haslo`) - bez hasła panel przekierowuje na tę stronę.
+5. Utwórz sieć Thread (raz) i sparuj urządzenia: [docs/parowanie.md](docs/parowanie.md).
+
+## Dokumentacja
+
+| Plik | Treść |
+| --- | --- |
+| [docs/urzadzenia.md](docs/urzadzenia.md) | obsługiwane urządzenia, mapowanie na kanały SUPLA, ograniczenia |
+| [docs/panel.md](docs/panel.md) | panel WWW, hasło, OTA, komendy konsoli |
+| [docs/parowanie.md](docs/parowanie.md) | parowanie z panelu i z konsoli, reset urządzeń |
+| [docs/okablowanie.md](docs/okablowanie.md) | połączenie S3 i C5, zasilanie, schemat |
+| [docs/ble-lacki.md](docs/ble-lacki.md) | łatki ESP-Matter (BLE) i mechanizm budowania |
+| [docs/ram.md](docs/ram.md) | pomiary pamięci |
+| [docs/eksperyment-c5.md](docs/eksperyment-c5.md) | próba z jednym układem C5 |
 
 ## Licencja
 
-GPL-2.0-or-later, autor Zjawa.IT - Jarosław Zjawiński. Katalog `gateway/` wywodzi się z przykładu ESP-Matter (Apache-2.0, Espressif), który zachowuje swoje nagłówki.
+GPL-2.0-or-later, autor Zjawa.IT - Jarosław Zjawiński. Katalog `gateway/` wywodzi się z przykładu ESP-Matter (Apache-2.0, Espressif), który zachowuje swoje nagłówki. Skaner QR w panelu używa biblioteki jsQR (Apache-2.0).

@@ -13,3 +13,7 @@ Wnioski:
 - Klient SUPLA kosztuje ok. 14 KB, goły serwer HTTP ok. 10 KB (zwalniane po zatrzymaniu). Tryb AP jest w pomiarze już uwzględniony (Matter prowadzi sta+softAP).
 - PSRAM (8 MB) praktycznie nie jest ruszany; bufory TLS, Matter i NimBLE są ustawione na PSRAM.
 - Pełny panel WWW doda jeszcze bufory generowania stron (kilka-kilkanaście KB chwilowo): spodziewane minimum rzędu 60-75 KB. To szacunek, nie pomiar.
+
+## Aktualizacja (stan 2026-11-29)
+
+Firmware z panelem, hasłem, światłami i czujnikami przy siedmiu węzłach (gniazdka, żarówki, czujniki) pracuje stabilnie; wolna pamięć wewnętrzna zmierzona wcześniej przy dwóch gniazdkach wynosiła ok. 100 KB (minimum 83-85 KB, największy blok 43-45 KB). Pomiaru przy pełnym zestawie jeszcze nie wykonano; przed dalszą rozbudową (piloty, grupy) trzeba go powtórzyć. Przełączenie na jeden układ C5 odpada (mniej SRAM, jedna antena).

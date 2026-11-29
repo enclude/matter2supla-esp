@@ -1,0 +1,47 @@
+# Okablowanie i zasilanie
+
+## Sygnały
+
+```mermaid
+flowchart LR
+  subgraph S3["ESP32-S3-DevKitC-1"]
+    S3TX["GPIO18 (TX)"]
+    S3RX["GPIO17 (RX)"]
+    S3GND["GND"]
+    S35V["5V / VIN"]
+  end
+  subgraph C5["ESP32-C5"]
+    C5RX["GPIO12 (RX, UART0)"]
+    C5TX["GPIO11 (TX, UART0)"]
+    C5GND["GND"]
+    C55V["5V / VIN"]
+  end
+  S3TX --> C5RX
+  C5TX --> S3RX
+  S3GND --- C5GND
+  S35V -. "opcjonalnie, patrz niżej" .- C55V
+```
+
+| ESP32-S3 | ESP32-C5 |
+| --- | --- |
+| GPIO18 (TX) | GPIO12 (RX, UART0) |
+| GPIO17 (RX) | GPIO11 (TX, UART0) |
+| GND | GND |
+
+UART 460800 bodów, 8N1, bez sterowania przepływem. Piny S3 pochodzą z `gateway/main/esp_ot_config.h`; piny C5 to domyślny UART0 układu. Na S3 używaj numerów GPIO, a **nie** pinów opisanych na płytce jako TX/RX (to konsola). Do linii UART0 C5 nie podłączaj komputera.
+
+## Zasilanie jednym USB
+
+Do zasilania obu płytek jednym kablem można połączyć ich piny 5V (VIN). Zasada: **nie łącz szyn 5V bez diod, jeśli obie płytki mogą być jednocześnie zasilane z USB**, bo jedna zasili drugą przez szynę (tzw. back-feed), a płytki devkit zwykle nie mają diody ideal-diode na wejściu 5V.
+
+Rozwiązania:
+- zasilaj tylko jedną płytkę z USB (S3), a z jej pinu 5V zasil C5 (przewód 5V + GND); drugiego USB nie podłączaj, albo
+- w szynie 5V dodaj po jednej diodzie Schottky'ego (np. SS14/SS34) od każdego źródła do wspólnego punktu zasilania.
+
+Pobór: C5 jako radio to ok. 100 mA, S3 z Wi-Fi do ok. 350 mA; zasilacz 5 V / 1 A wystarcza.
+
+Wspólna masa (GND) jest wymagana zawsze.
+
+## Płytka drukowana
+
+Projekt PCB (miejsce na obie płytki devkit, wspólne GND i VIN, UART między układami) jest planowany; patrz historia repozytorium.

@@ -1,12 +1,27 @@
-# Parowanie z konsoli (S3, ESP-Matter 1.6)
+# Parowanie
 
-Konsola: natywny port USB (USB JTAG), 115200 bodów. Wszystkie komendy zaczynają się od `matter esp`.
+## Z panelu (zalecane)
 
-1. Wi-Fi (2,4 GHz, potrzebne też do pobrania certyfikatów PAA z DCL): `matter esp wifi connect <ssid> <hasło>`
-2. Sieć Thread (raz): `matter esp ot_cli dataset init new`, `dataset commit active`, `ifconfig up`, `thread start`; po kilkunastu sekundach `matter esp ot_cli state` daje `leader`.
-3. Dataset: `matter esp ot_cli dataset active -x`.
-4. Reset urządzenia do parowania (GRILLPLATS: ON/OFF ok. 10 s, potem włożyć do prądu; okno 15 minut).
-5. Parowanie: `matter esp controller pairing code-thread <node-id> <dataset> <MT:...>`.
-6. Sterowanie: `matter esp controller invoke-cmd <node-id> 1 6 2` (Toggle), odczyt: `matter esp controller read-attr <node-id> 1 6 0`.
+1. Zresetuj urządzenie do trybu parowania (poniżej).
+2. W panelu `/matter` wybierz zdjęcie kodu QR z galerii (albo wpisz kod `MT:...` lub 11 cyfr z naklejki, bez myślników), typ zostaw na „Rozpoznaj automatycznie”, kliknij Paruj.
+3. Parowanie trwa do 2 minut, potem bramka rozpoznaje typ, dodaje kanały i restartuje się, żeby zarejestrować je w SUPLA. Po restarcie kanały są online po 70-100 s.
 
-Uwaga: linia z punktu 5 ma ok. 270 znaków i wklejona do monitora szeregowego bywa ucięta (urządzenie nic nie odpowiada). Wpisz ją wolno, znak po znaku (przerwa ok. 8 ms), np. skryptem zapisującym do portu COM.
+Kod QR wytrawiony laserem (żarówki) bywa nieczytelny na zdjęciu; wtedy użyj kodu ręcznego z naklejki.
+
+## Z konsoli
+
+`matter esp m2s pair <MT:kod lub 11 cyfr> auto` - patrz [panel.md](panel.md). Komenda wysyłana znak po znaku.
+
+## Reset do trybu parowania
+
+| Urządzenie | Reset |
+| --- | --- |
+| GRILLPLATS | przytrzymaj ON/OFF ok. 10 s, włóż do prądu; okno parowania 15 min |
+| KAJPLATS (żarówka) | kilka razy włącz i wyłącz zasilanie (zgodnie z instrukcją IKEA) |
+| TIMMERFLOTTE, KLIPPBOK, ALPSTUGA | przycisk parowania wg instrukcji IKEA |
+
+Po fabrycznym resecie urządzenie rozgłasza się pod nowym adresem BLE. Pierwsze próby bywają nieudane; ponów.
+
+## Sieć Thread (raz)
+
+Bramka ma dataset Thread z pierwszego uruchomienia. Ręcznie z konsoli: `matter esp ot_cli dataset init new`, `dataset commit active`, `ifconfig up`, `thread start`; po kilkunastu sekundach `matter esp ot_cli state` daje `leader`.
