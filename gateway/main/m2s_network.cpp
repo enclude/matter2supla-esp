@@ -1,0 +1,188 @@
+// SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "m2s_network.h"
+
+#include <esp_event.h>
+#include <esp_log.h>
+#include <esp_mac.h>
+#include <esp_netif.h>
+#include <esp_wifi.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <esp_idf_client.h>
+#include <string.h>
+#include <supla/network/wifi_scan_result.h>
+#include <supla/time.h>
+#include <platform/ConnectivityManager.h>
+#include <platform/PlatformManager.h>
+
+static const char* TAG = "m2s_net";
+
+M2sNetwork::M2sNetwork() {
+  intfType = IntfType::WiFi;
+}
+
+Supla::Client* M2sNetwork::createClient() {
+  return new Supla::EspIdfClient();
+}
+
+bool M2sNetwork::getMacAddr(uint8_t* out) {
+  return esp_read_mac(out, ESP_MAC_WIFI_STA) == ESP_OK;
+}
+
+bool M2sNetwork::StationConfigured() {
+  wifi_config_t cfg = {};
+  return esp_wifi_get_config(WIFI_IF_STA, &cfg) == ESP_OK && cfg.sta.ssid[0] != 0;
+}
+
+bool M2sNetwork::ReadStationCredentials(char* ssidOut, size_t ssidSize, char* passwordOut, size_t passwordSize) {
+  for (int i = 0; i < 50; i++) {  // do 5 s na uruchomienie sterownika Wi-Fi
+    wifi_config_t cfg = {};
+    if (esp_wifi_get_config(WIFI_IF_STA, &cfg) == ESP_OK) {
+      if (cfg.sta.ssid[0] == 0) return false;
+      snprintf(ssidOut, ssidSize, "%s", reinterpret_cast<const char*>(cfg.sta.ssid));
+      snprintf(passwordOut, passwordSize, "%s", reinterpret_cast<const char*>(cfg.sta.password));
+      return true;
+    }
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+  return false;
+}
+
+// SSID i hasło z panelu (zapisane w konfiguracji supla-device) przekazujemy do sterownika Wi-Fi. ESP-Matter widzi wtedy
+// stację jako skonfigurowaną i sam się łączy; dane sieci zapamiętuje sterownik Wi-Fi.
+void M2sNetwork::applyCredentials() {
+  if (ssid[0] == 0) return;
+  wifi_config_t cfg = {};
+  if (esp_wifi_get_config(WIFI_IF_STA, &cfg) != ESP_OK) return;
+  if (strncmp(reinterpret_cast<const char*>(cfg.sta.ssid), ssid, sizeof(cfg.sta.ssid)) == 0 &&
+      strncmp(reinterpret_cast<const char*>(cfg.sta.password), password, sizeof(cfg.sta.password)) == 0) {
+    return;  // bez zmian
+  }
+  memset(&cfg.sta.ssid, 0, sizeof(cfg.sta.ssid));
+  memset(&cfg.sta.password, 0, sizeof(cfg.sta.password));
+  strncpy(reinterpret_cast<char*>(cfg.sta.ssid), ssid, sizeof(cfg.sta.ssid) - 1);
+  strncpy(reinterpret_cast<char*>(cfg.sta.password), password, sizeof(cfg.sta.password) - 1);
+  ESP_LOGI(TAG, "zapisuję dane sieci Wi-Fi z panelu: %s", ssid);
+  esp_wifi_set_config(WIFI_IF_STA, &cfg);
+  esp_wifi_disconnect();
+  esp_wifi_connect();
+}
+
+// ESP-Matter domyślnie uruchamia własny punkt dostępowy (tryb APSTA). Punkt dostępowy ma działać tylko w trybie
+// konfiguracji supla-device, więc na starcie wyłączamy ten z warstwy Matter i wracamy do samej stacji.
+void M2sNetwork::disableForeignAp() {
+  if (apActive_) return;
+  chip::DeviceLayer::PlatformMgr().LockChipStack();
+  chip::DeviceLayer::ConnectivityMgr().SetWiFiAPMode(chip::DeviceLayer::ConnectivityManager::kWiFiAPMode_Disabled);
+  chip::DeviceLayer::PlatformMgr().UnlockChipStack();
+  wifi_mode_t mode = WIFI_MODE_NULL;
+  if (esp_wifi_get_mode(&mode) == ESP_OK && mode == WIFI_MODE_APSTA) {
+    esp_wifi_set_mode(WIFI_MODE_STA);
+    ESP_LOGI(TAG, "wyłączono punkt dostępowy warstwy Matter");
+  }
+}
+
+void M2sNetwork::setup() {
+  disableForeignAp();
+  // Bez tego supla-device ignoruje powiadomienia o połączeniu (patrz Network::setLinkConnected).
+  setAllowDisable(true);
+  reportStartResult(true);
+  if (!registered_) {
+    registered_ = true;
+    esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &M2sNetwork::OnEvent, this);
+    esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &M2sNetwork::OnEvent, this);
+    esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_SCAN_DONE, &M2sNetwork::OnEvent, this);
+  }
+  applyCredentials();
+  // Wi-Fi mogło połączyć się, zanim supla-device wystartowało.
+  esp_netif_t* sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  esp_netif_ip_info_t info = {};
+  if (sta != nullptr && esp_netif_get_ip_info(sta, &info) == ESP_OK && info.ip.addr != 0) {
+    ESP_LOGI(TAG, "Wi-Fi już połączone");
+    setLinkConnected(true, nullptr);
+    setIpv4Addr(info.ip.addr);
+  }
+}
+
+void M2sNetwork::startAp() {
+  if (apActive_) return;
+  uint8_t mac[6] = {};
+  esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+  wifi_config_t ap = {};
+  snprintf(reinterpret_cast<char*>(ap.ap.ssid), sizeof(ap.ap.ssid), "Matter2Supla-%02X%02X", mac[4], mac[5]);
+  ap.ap.ssid_len = strlen(reinterpret_cast<char*>(ap.ap.ssid));
+  ap.ap.channel = 1;
+  ap.ap.max_connection = 3;
+  ap.ap.authmode = WIFI_AUTH_OPEN;  // panel konfiguracji bez hasła, jak w supla-device
+  wifi_mode_t mode = WIFI_MODE_NULL;
+  esp_wifi_get_mode(&mode);
+  esp_wifi_set_mode(WIFI_MODE_APSTA);
+  esp_wifi_set_config(WIFI_IF_AP, &ap);
+  apActive_ = true;
+  ESP_LOGI(TAG, "punkt dostępowy: %s (panel pod 192.168.4.1)", ap.ap.ssid);
+}
+
+void M2sNetwork::stopAp() {
+  if (!apActive_) return;
+  esp_wifi_set_mode(WIFI_MODE_STA);
+  apActive_ = false;
+  ESP_LOGI(TAG, "punkt dostępowy wyłączony");
+}
+
+void M2sNetwork::setConfigMode() {
+  Supla::Wifi::setConfigMode();
+  startAp();
+}
+
+void M2sNetwork::setNormalMode() {
+  Supla::Wifi::setNormalMode();
+  stopAp();
+}
+
+void M2sNetwork::startConfigModeScan() {
+  if (scanInProgress_) return;
+  wifi_scan_config_t scan = {};
+  scan.show_hidden = true;
+  if (esp_wifi_scan_start(&scan, false) == ESP_OK) {
+    scanInProgress_ = true;
+    ESP_LOGI(TAG, "skanowanie sieci Wi-Fi");
+  }
+}
+
+void M2sNetwork::finishScan() {
+  if (!scanInProgress_) return;
+  scanInProgress_ = false;
+  auto cache = Supla::WifiScanResultCache::Instance();
+  cache->beginUpdate();
+  uint16_t count = 0;
+  if (esp_wifi_scan_get_ap_num(&count) != ESP_OK) {
+    cache->clear();
+    esp_wifi_clear_ap_list();
+    return;
+  }
+  for (uint16_t i = 0; i < count; i++) {
+    wifi_ap_record_t ap = {};
+    if (esp_wifi_scan_get_ap_record(&ap) != ESP_OK) break;
+    cache->addOrUpdate(reinterpret_cast<const char*>(ap.ssid), ap.rssi, ap.primary);
+  }
+  esp_wifi_clear_ap_list();
+  cache->finishUpdate(millis());
+  ESP_LOGI(TAG, "skan zakończony: %u sieci", static_cast<unsigned>(count));
+}
+
+void M2sNetwork::OnEvent(void* arg, esp_event_base_t base, int32_t id, void* data) {
+  auto* self = static_cast<M2sNetwork*>(arg);
+  if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+    auto* ev = static_cast<ip_event_got_ip_t*>(data);
+    ESP_LOGI(TAG, "adres IP: " IPSTR, IP2STR(&ev->ip_info.ip));
+    self->setLinkConnected(true, nullptr);
+    self->setIpv4Addr(ev->ip_info.ip.addr);
+  } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+    self->setLinkConnected(false, "disconnected");
+    self->setIpv4Addr(0);
+  } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
+    self->finishScan();
+  }
+}

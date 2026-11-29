@@ -1,0 +1,308 @@
+// SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "m2s_pair.h"
+
+#include <esp_log.h>
+#include <esp_matter.h>
+#include <esp_matter_controller_pairing_command.h>
+#include <esp_matter_controller_read_command.h>
+#include <esp_openthread.h>
+#include <esp_openthread_lock.h>
+#include <esp_system.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <freertos/task.h>
+#include <openthread/dataset.h>
+#include <openthread/dataset_ftd.h>
+#include <openthread/ip6.h>
+#include <openthread/thread.h>
+#include <string.h>
+
+#include "m2s_supla.h"
+
+using namespace esp_matter;
+
+namespace m2s {
+
+static const char* TAG = "m2s_pair";
+static PairStatus g_status;
+static portMUX_TYPE g_lock = portMUX_INITIALIZER_UNLOCKED;
+static char g_profile[16] = {};
+
+static void set_status(PairState state, uint64_t node, const char* message) {
+  portENTER_CRITICAL(&g_lock);
+  g_status.state = state;
+  g_status.node = node;
+  snprintf(g_status.message, sizeof(g_status.message), "%s", message);
+  portEXIT_CRITICAL(&g_lock);
+}
+
+PairStatus pair_status() {
+  portENTER_CRITICAL(&g_lock);
+  PairStatus copy = g_status;
+  portEXIT_CRITICAL(&g_lock);
+  return copy;
+}
+
+static void restart_task(void* arg) {
+  vTaskDelay(pdMS_TO_TICKS(reinterpret_cast<uint32_t>(arg)));
+  esp_restart();
+}
+
+void schedule_restart(uint32_t delay_ms) {
+  xTaskCreate(restart_task, "m2s_restart", 2048, reinterpret_cast<void*>(delay_ms), 5, nullptr);
+}
+
+
+// ---- automatyczne rozpoznanie typu urządzenia ----------------------------------------------------------------------------
+// Po sparowaniu czytamy z urządzenia listy klastrów (Descriptor.ServerList) na wszystkich endpointach oraz FeatureMap klastra
+// ColorControl, a kanały SUPLA dobieramy z tego, co urządzenie faktycznie udostępnia:
+//   OnOff + LevelControl/ColorControl -> światło, pozostałe OnOff -> przekaźnik, klastry 0x0090/0x0091 -> licznik energii.
+using namespace esp_matter::controller;
+
+namespace {
+struct EpInfo {
+  uint16_t endpoint;
+  bool onoff, level, color, power, temp, humi, co2, pm25, boolstate;
+  uint32_t color_features;
+};
+constexpr int kMaxEp = 8;
+EpInfo g_eps[kMaxEp];
+int g_ep_count = 0;
+uint64_t g_detect_node = 0;
+// Wynik bieżącej próby odczytu: 0 w toku, 1 powodzenie, 2 błąd (urządzenie dopiero dołącza do sieci Thread i bywa chwilę nieosiągalne).
+volatile int g_read_result = 0;
+
+EpInfo* ep_get(uint16_t endpoint) {
+  for (int i = 0; i < g_ep_count; i++)
+    if (g_eps[i].endpoint == endpoint) return &g_eps[i];
+  if (g_ep_count >= kMaxEp) return nullptr;
+  g_eps[g_ep_count] = EpInfo{endpoint, false, false, false, false, false, false, false, false, false, 0};
+  return &g_eps[g_ep_count++];
+}
+
+void detect_finish(bool ok) {
+  const uint64_t node = g_detect_node;
+  int added = 0;
+  bool color_only = false;
+  // Węzeł z czujnikami środowiskowymi nie dostaje przekaźnika z samego klastra OnOff (np. ALPSTUGA ma go na endpoincie z pomiarami).
+  bool has_sensor = false;
+  for (int i = 0; i < g_ep_count; i++) has_sensor |= g_eps[i].temp || g_eps[i].humi || g_eps[i].co2 || g_eps[i].pm25 || g_eps[i].boolstate;
+  for (int i = 0; i < g_ep_count; i++) {
+    const EpInfo& e = g_eps[i];
+    if (e.endpoint == 0) continue;
+    if (e.onoff && (e.level || e.color)) {
+      // bit 0 HS: kolor obsługiwany jako kanał RGB; sam XY (bez HS) zostaje kanałem bieli
+      if (e.color_features & 0x1) {
+        added += registry_add(node, e.endpoint, kKindRgbLight);
+      } else {
+        added += registry_add(node, e.endpoint, kKindLight);
+        if (e.color_features & 0x8) color_only = true;
+      }
+    } else if (e.onoff && !has_sensor) {
+      added += registry_add(node, e.endpoint, kKindRelay);
+    }
+    if (e.power) added += registry_add(node, e.endpoint, kKindMeter);
+  }
+  // Czujniki: temperatura i wilgotność (mogą leżeć na różnych endpointach) tworzą jeden kanał; CO2 i PM2.5 osobne kanały.
+  {
+    int temp_ep = -1;
+    bool any_humi = false;
+    for (int i = 0; i < g_ep_count; i++) {
+      if (g_eps[i].temp && temp_ep < 0) temp_ep = g_eps[i].endpoint;
+      any_humi |= g_eps[i].humi;
+      if (g_eps[i].co2) added += registry_add(node, g_eps[i].endpoint, kKindCo2);
+      if (g_eps[i].pm25) added += registry_add(node, g_eps[i].endpoint, kKindPm25);
+      if (g_eps[i].boolstate) added += registry_add(node, g_eps[i].endpoint, kKindLeak);
+    }
+    if (temp_ep >= 0) added += registry_add(node, static_cast<uint16_t>(temp_ep), any_humi ? kKindClimate : kKindThermo);
+  }
+  if (!ok || added == 0) {
+    set_status(PairState::Failed, node,
+               "Sparowano, ale nie udało się rozpoznać typu urządzenia. Dodaj kanały ręcznie: konsola m2s add, albo sparuj ponownie, wybierając typ.");
+    return;
+  }
+  ESP_LOGI(TAG, "rozpoznano węzeł %llu: dodano kanałów: %d", (unsigned long long)node, added);
+  set_status(PairState::Success, node,
+             color_only ? "Sparowano (światło kolorowe tylko w trybie XY: na razie sterowanie bielą i jasnością). Bramka restartuje się, żeby zarejestrować kanały w SUPLA."
+                        : "Sparowano i rozpoznano typ. Bramka restartuje się, żeby zarejestrować kanały w SUPLA.");
+  schedule_restart(6000);
+}
+
+void on_server_list(uint64_t, const chip::app::ConcreteDataAttributePath& path, chip::TLV::TLVReader* data,
+                    const chip::app::StatusIB& status) {
+  if (data == nullptr || !status.IsSuccess() || path.mClusterId != 0x1D || path.mAttributeId != 0x0001) return;
+  EpInfo* e = ep_get(path.mEndpointId);
+  if (e == nullptr || data->GetType() != chip::TLV::kTLVType_Array) return;
+  chip::TLV::TLVReader inner;
+  if (data->OpenContainer(inner) != CHIP_NO_ERROR) return;
+  while (inner.Next() == CHIP_NO_ERROR) {
+    uint32_t cluster = 0;
+    if (inner.Get(cluster) != CHIP_NO_ERROR) continue;
+    if (cluster == 0x0006) e->onoff = true;
+    if (cluster == 0x0008) e->level = true;
+    if (cluster == 0x0300) e->color = true;
+    if (cluster == 0x0090 || cluster == 0x0091) e->power = true;
+    if (cluster == 0x0402) e->temp = true;
+    if (cluster == 0x0405) e->humi = true;
+    if (cluster == 0x040D) e->co2 = true;
+    if (cluster == 0x042A) e->pm25 = true;
+    if (cluster == 0x0045) e->boolstate = true;
+  }
+}
+
+void on_feature_map(uint64_t, const chip::app::ConcreteDataAttributePath& path, chip::TLV::TLVReader* data,
+                    const chip::app::StatusIB& status) {
+  if (data == nullptr || !status.IsSuccess() || path.mClusterId != 0x0300 || path.mAttributeId != 0xFFFC) return;
+  uint32_t features = 0;
+  EpInfo* e = ep_get(path.mEndpointId);
+  if (e != nullptr && data->Get(features) == CHIP_NO_ERROR) e->color_features = features;
+}
+
+void read_features_then_finish() {
+  auto* cmd = chip::Platform::New<read_command>(
+      g_detect_node, static_cast<uint16_t>(0xFFFF), static_cast<uint32_t>(0x0300), static_cast<uint32_t>(0xFFFC), READ_ATTRIBUTE,
+      attribute_report_cb_t(on_feature_map),
+      read_command::read_done_cb_t([](uint64_t, const auto&, const auto&) { g_read_result = 1; }), event_report_cb_t(),
+      on_connect_failure_cb_t([](void*, const chip::ScopedNodeId&, CHIP_ERROR) { g_read_result = 2; }),
+      read_command::on_error_callback([](uint64_t, CHIP_ERROR) { g_read_result = 2; }));
+  if (cmd == nullptr || cmd->send_command() != ESP_OK) g_read_result = 2;
+}
+
+void detect_task(void*) {
+  vTaskDelay(pdMS_TO_TICKS(3000));
+  // Urządzenie tuż po sparowaniu dołącza do sieci Thread, więc pierwsze odczyty bywają bez odpowiedzi: ponawiamy kilka razy.
+  for (int attempt = 1; attempt <= 5; attempt++) {
+    g_ep_count = 0;
+    g_read_result = 0;
+    {
+      lock::ScopedChipStackLock lock(portMAX_DELAY);
+      auto* cmd = chip::Platform::New<read_command>(
+          g_detect_node, static_cast<uint16_t>(0xFFFF), static_cast<uint32_t>(0x001D), static_cast<uint32_t>(0x0001), READ_ATTRIBUTE,
+          attribute_report_cb_t(on_server_list),
+          read_command::read_done_cb_t([](uint64_t, const auto&, const auto&) { g_read_result = 3; }), event_report_cb_t(),
+          on_connect_failure_cb_t([](void*, const chip::ScopedNodeId&, CHIP_ERROR) { g_read_result = 2; }),
+          read_command::on_error_callback([](uint64_t, CHIP_ERROR) { g_read_result = 2; }));
+      if (cmd == nullptr || cmd->send_command() != ESP_OK) g_read_result = 2;
+    }
+    for (int i = 0; i < 100 && g_read_result == 0; i++) vTaskDelay(pdMS_TO_TICKS(250));
+    if (g_read_result == 3) {  // lista klastrów odczytana: teraz FeatureMap koloru
+      g_read_result = 0;
+      {
+        lock::ScopedChipStackLock lock(portMAX_DELAY);
+        read_features_then_finish();
+      }
+      for (int i = 0; i < 100 && g_read_result == 0; i++) vTaskDelay(pdMS_TO_TICKS(250));
+      if (g_read_result == 1) {
+        detect_finish(true);
+        vTaskDelete(nullptr);
+        return;
+      }
+    }
+    ESP_LOGW(TAG, "rozpoznawanie typu: próba %d nieudana, ponawiam", attempt);
+    vTaskDelay(pdMS_TO_TICKS(4000));
+  }
+  detect_finish(false);
+  vTaskDelete(nullptr);
+}
+}  // namespace
+
+static void on_success(chip::ScopedNodeId peer) {
+  const uint64_t node = peer.GetNodeId();
+  bool added = false;
+  if (g_profile[0] == 0 || strcmp(g_profile, "auto") == 0) {
+    g_detect_node = node;
+    set_status(PairState::Running, node, "Sparowano. Rozpoznaję typ urządzenia...");
+    xTaskCreate(detect_task, "m2s_detect", 6144, nullptr, 5, nullptr);
+    return;
+  }
+  if (strcmp(g_profile, "rgb") == 0) {
+    added |= registry_add(node, 1, kKindRgbLight);
+  } else if (strcmp(g_profile, "light") == 0) {
+    added |= registry_add(node, 1, kKindLight);
+  } else if (strcmp(g_profile, "grillplats") == 0) {
+    added |= registry_add(node, 1, kKindRelay);
+    added |= registry_add(node, 2, kKindMeter);
+  } else {
+    added |= registry_add(node, 1, kKindRelay);
+  }
+  ESP_LOGI(TAG, "sparowano węzeł %llu (kanały dodane: %d)", (unsigned long long)node, added);
+  set_status(PairState::Success, node, "Sparowano. Bramka restartuje się, żeby zarejestrować kanały w SUPLA.");
+  schedule_restart(6000);
+}
+
+esp_err_t detect_start(uint64_t node) {
+  if (pair_status().state == PairState::Running) return ESP_ERR_INVALID_STATE;
+  g_detect_node = node;
+  set_status(PairState::Running, node, "Rozpoznaję typ urządzenia...");
+  return xTaskCreate(detect_task, "m2s_detect", 6144, nullptr, 5, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+static void on_failure(chip::ScopedNodeId peer, CHIP_ERROR error, chip::Controller::CommissioningStage stage,
+                       std::optional<chip::Credentials::AttestationVerificationResult>) {
+  char msg[120];
+  snprintf(msg, sizeof(msg), "Parowanie nieudane (etap %d, błąd %s). Zresetuj urządzenie i spróbuj ponownie.",
+           static_cast<int>(stage), error.Format());
+  set_status(PairState::Failed, peer.GetNodeId(), msg);
+}
+
+static uint64_t next_node_id() {
+  uint64_t max_node = 1233;
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (e && e->node > max_node) max_node = e->node;
+  }
+  return max_node + 1;
+}
+
+bool thread_active() {
+  otOperationalDatasetTlvs tlvs = {};
+  esp_openthread_lock_acquire(portMAX_DELAY);
+  bool ok = otDatasetGetActiveTlvs(esp_openthread_get_instance(), &tlvs) == OT_ERROR_NONE;
+  esp_openthread_lock_release();
+  return ok;
+}
+
+esp_err_t thread_create() {
+  esp_openthread_lock_acquire(portMAX_DELAY);
+  otInstance* inst = esp_openthread_get_instance();
+  otOperationalDataset dataset = {};
+  otError err = otDatasetCreateNewNetwork(inst, &dataset);
+  if (err == OT_ERROR_NONE) err = otDatasetSetActive(inst, &dataset);
+  if (err == OT_ERROR_NONE) err = otIp6SetEnabled(inst, true);
+  if (err == OT_ERROR_NONE) err = otThreadSetEnabled(inst, true);
+  esp_openthread_lock_release();
+  return err == OT_ERROR_NONE ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t pair_start(const char* payload, const char* profile) {
+  if (pair_status().state == PairState::Running) return ESP_ERR_INVALID_STATE;
+  bool digits = payload != nullptr && payload[0] != 0;
+  for (const char* c = payload; digits && *c; c++) digits = (*c >= '0' && *c <= '9');
+  if (payload == nullptr || (strncmp(payload, "MT:", 3) != 0 && !(digits && (strlen(payload) == 11 || strlen(payload) == 21)))) {
+    set_status(PairState::Failed, 0, "Kod parowania musi zaczynać się od MT: albo być kodem ręcznym (11 cyfr, bez myślników).");
+    return ESP_ERR_INVALID_ARG;
+  }
+  otOperationalDatasetTlvs tlvs = {};
+  esp_openthread_lock_acquire(portMAX_DELAY);
+  otError err = otDatasetGetActiveTlvs(esp_openthread_get_instance(), &tlvs);
+  esp_openthread_lock_release();
+  if (err != OT_ERROR_NONE) {
+    set_status(PairState::Failed, 0, "Brak aktywnej sieci Thread. Utwórz sieć Thread i spróbuj ponownie.");
+    return ESP_FAIL;
+  }
+  snprintf(g_profile, sizeof(g_profile), "%s", profile ? profile : "auto");
+  const uint64_t node = next_node_id();
+  controller::pairing_command_callbacks_t callbacks = {};
+  callbacks.commissioning_success_callback = on_success;
+  callbacks.commissioning_failure_callback = on_failure;
+  controller::pairing_command::get_instance().set_callbacks(callbacks);
+  set_status(PairState::Running, node, "Parowanie w toku (do 2 minut)...");
+  lock::ScopedChipStackLock lock(portMAX_DELAY);
+  esp_err_t result = controller::pairing_command::pairing_code_thread(node, payload, tlvs.mTlvs, tlvs.mLength);
+  if (result != ESP_OK) set_status(PairState::Failed, node, "Nie udało się rozpocząć parowania.");
+  return result;
+}
+
+}  // namespace m2s

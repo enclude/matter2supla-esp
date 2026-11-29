@@ -1,0 +1,358 @@
+// SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "m2s_web.h"
+
+#include <esp_app_desc.h>
+#include <esp_heap_caps.h>
+#include <esp_http_server.h>
+#include <esp_crt_bundle.h>
+#include <esp_http_client.h>
+#include <esp_https_ota.h>
+#include <esp_log.h>
+#include <esp_ota_ops.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <string.h>
+#include <supla/network/html_element.h>
+#include <supla/network/web_sender.h>
+
+#include "m2s_auth.h"
+#include "m2s_pair.h"
+#include "m2s_supla.h"
+
+extern const uint8_t jsqr_gz_start[] asm("_binary_jsqr_js_gz_start");
+extern const uint8_t jsqr_gz_end[] asm("_binary_jsqr_js_gz_end");
+
+namespace m2s {
+
+static const char* TAG = "m2s_web";
+
+#define OTA_DEFAULT_URL "https://matter2supla.zjawa.tech/esp/firmware/gateway-esp32s3-app.bin"
+
+static const char kHead[] =
+    "<!doctype html><html lang=pl><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">"
+    "<title>Matter2Supla</title><style>"
+    "body{font-family:Helvetica,Arial,sans-serif;background:#00d151;color:#fff;margin:0;padding:20px 10px}"
+    "main{max-width:640px;margin:0 auto}h1{font-weight:300;font-size:26px}"
+    ".box{background:#fff;color:#000;border-radius:10px;padding:8px 14px;margin:12px 0;box-shadow:0 5px 6px rgba(0,0,0,.3)}"
+    "table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;border-bottom:1px solid #eee;text-align:left}"
+    "input,select{width:100%;padding:6px;border:1px solid #ccc;border-radius:6px;font:inherit;box-sizing:border-box}"
+    "button,a.b{display:block;background:#000;color:#fff;text-align:center;border:0;border-radius:10px;padding:10px;margin:10px 0;"
+    "text-decoration:none;cursor:pointer;font-size:16px;width:100%;box-sizing:border-box}"
+    ".ok{color:#0a7a2f}.err{color:#a30000}.muted{color:#666;font-size:12px}</style>";
+
+static Supla::EspIdfWebServer* g_server = nullptr;
+
+static void send(httpd_req_t* req, const char* s) { httpd_resp_sendstr_chunk(req, s); }
+
+// Formularze POST na stronach własnych muszą zawierać token CSRF serwera supla-device (pole "csrf").
+static void send_csrf(httpd_req_t* req) {
+  const char* token = g_server ? g_server->getCsrfToken() : nullptr;
+  if (token == nullptr) return;
+  send(req, "<input type=hidden name=csrf value=\"");
+  send(req, token);
+  send(req, "\">");
+}
+
+// Ucieczka znaków HTML dla tekstów pochodzących z urządzeń lub z formularza.
+static void send_escaped(httpd_req_t* req, const char* s) {
+  char buf[8];
+  for (; *s; s++) {
+    switch (*s) {
+      case '<': send(req, "&lt;"); break;
+      case '>': send(req, "&gt;"); break;
+      case '&': send(req, "&amp;"); break;
+      case '"': send(req, "&quot;"); break;
+      default: buf[0] = *s; buf[1] = 0; send(req, buf);
+    }
+  }
+}
+
+// jsQR 1.4.0 (Apache-2.0, plik web/jsqr.js.gz) do odczytu kodu QR ze zdjęcia w przeglądarce.
+static esp_err_t jsqr_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "application/javascript");
+  httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+  httpd_resp_set_hdr(req, "Cache-Control", "max-age=86400");
+  return httpd_resp_send(req, reinterpret_cast<const char*>(jsqr_gz_start), jsqr_gz_end - jsqr_gz_start);
+}
+
+// ---------------------------------------------------------------------------------------------------------------- /matter
+
+static esp_err_t matter_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  const PairStatus st = pair_status();
+  send(req, kHead);
+  if (st.state == PairState::Running) send(req, "<meta http-equiv=refresh content=3>");
+  send(req, "</head><body><main><h1>Matter2Supla: urządzenia</h1>");
+
+  send(req, "<div class=box><h3>Kanały SUPLA</h3><table><tr><th>Nr</th><th>Węzeł</th><th>Rodzaj</th><th>Stan</th></tr>");
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    char row[200], desc[96];
+    entry_describe(i, desc, sizeof(desc));
+    snprintf(row, sizeof(row), "<tr><td>%d</td><td>%llu / %u</td><td>%s</td><td>", i, (unsigned long long)e->node, e->endpoint,
+             e->kind == kKindMeter ? "licznik energii" : (e->kind == kKindLight ? "światło (biel)" : (e->kind == kKindRgbLight ? "światło RGB" : (e->kind == kKindClimate ? "temperatura i wilgotność" : (e->kind == kKindThermo ? "temperatura" : (e->kind == kKindCo2 ? "CO2" : (e->kind == kKindPm25 ? "pył PM2.5" : (e->kind == kKindLeak ? "czujnik zalania" : "przekaźnik"))))))));
+    send(req, row);
+    send_escaped(req, desc);
+    send(req, "</td></tr>");
+  }
+  if (registry_count() == 0) send(req, "<tr><td colspan=4>Brak kanałów. Sparuj pierwsze urządzenie poniżej.</td></tr>");
+  send(req, "</table><p class=muted>Kolejność kanałów jest trwała (SUPLA): kanały można tylko dopisywać.</p></div>");
+
+  send(req, "<div class=box><h3>Sieć Thread</h3>");
+  if (thread_active()) {
+    send(req, "<p class=ok>Sieć Thread jest skonfigurowana.</p>");
+  } else {
+    send(req, "<p class=err>Brak sieci Thread.</p><form method=post>");
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=thread><button>Utwórz sieć Thread</button></form>");
+  }
+  send(req, "</div>");
+
+  send(req, "<div class=box><h3>Parowanie urządzenia Matter</h3>");
+  if (st.state != PairState::Idle) {
+    send(req, st.state == PairState::Success ? "<p class=ok>" : (st.state == PairState::Failed ? "<p class=err>" : "<p>"));
+    send_escaped(req, st.message);
+    send(req, "</p>");
+  }
+  send(req,
+       "<p class=muted>Urządzenie musi być w trybie parowania (np. GRILLPLATS: przytrzymaj ON/OFF ok. 10 s, potem włóż do prądu; "
+       "okno parowania trwa 15 minut). Kod z naklejki lub z kodu QR, zaczyna się od MT:, albo 11-cyfrowy kod ręczny bez myślników.</p>"
+       "<form method=post>");
+  send_csrf(req);
+  send(req,
+       "<input type=hidden name=action value=pair>"
+       "<p>Zdjęcie kodu QR (z galerii lub aparatu)<input type=file accept=\"image/*\" id=photo></p>"
+       "<p class=muted id=qrmsg>Wybierz zdjęcie naklejki z kodem QR albo wpisz kod ręcznie poniżej.</p>"
+       "<p>Kod parowania<input name=code id=code placeholder=\"MT:... lub 11 cyfr\" maxlength=40 autocomplete=off></p>"
+       "<p>Typ urządzenia<select name=profile><option value=auto>Rozpoznaj automatycznie (zalecane)</option><option value=grillplats>GRILLPLATS (przekaźnik + licznik energii), wymuś</option>"
+       "<option value=light>Żarówka z regulacją bieli (KAJPLATS WS)</option><option value=rgb>Żarówka kolorowa RGB (KAJPLATS CWS)</option><option value=relay>Gniazdko / przełącznik (sam przekaźnik)</option></select></p>"
+       "<button>Paruj</button></form>"
+       "<script src=\"/jsqr.js\"></script>"
+       "<script>(function(){var p=document.getElementById('photo'),m=document.getElementById('qrmsg'),c=document.getElementById('code');"
+       "p.addEventListener('change',function(e){var f=e.target.files[0];if(!f)return;m.textContent='Odczytuję kod...';"
+       "var img=new Image();img.onload=function(){var found=null,k=[1,0.6,0.35];"
+       "for(var i=0;i<k.length&&!found;i++){var s=Math.min(1,2400/Math.max(img.width,img.height))*k[i];"
+       "var cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(img.width*s));cv.height=Math.max(1,Math.round(img.height*s));"
+       "var x=cv.getContext('2d');x.drawImage(img,0,0,cv.width,cv.height);var d=x.getImageData(0,0,cv.width,cv.height);"
+       "var r=jsQR(d.data,cv.width,cv.height,{inversionAttempts:'attemptBoth'});if(r&&r.data)found=r.data;}"
+       "if(found&&found.indexOf('MT:')===0){c.value=found;m.textContent='Odczytano kod '+found.slice(0,5)+'... Wybierz typ urządzenia i kliknij Paruj.';}"
+       "else{m.textContent=found?'Odczytano kod, ale to nie jest kod Matter (MT:...).':'Nie znaleziono kodu QR na zdjęciu. Zrób zdjęcie z bliska i prostopadle albo wpisz kod ręcznie.';}};"
+       "img.onerror=function(){m.textContent='Nie można otworzyć zdjęcia.';};img.src=URL.createObjectURL(f);});})();</script></div>");
+
+  char mem[100];
+  snprintf(mem, sizeof(mem), "<p class=muted>Wolna pamięć: %u KB wewnętrznej, %u KB PSRAM</p>",
+           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+  send(req, mem);
+  send(req, "<a class=b href=\"/\">Ustawienia SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja firmware</a><a class=b href=\"/haslo\">Hasło panelu</a></main></body></html>");
+  return httpd_resp_sendstr_chunk(req, nullptr);
+}
+
+static esp_err_t matter_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, void*) {
+  char action[16] = {}, code[64] = {}, profile[16] = {};
+  post.getValue("action", action, sizeof(action));
+  if (strcmp(action, "thread") == 0) {
+    thread_create();
+  } else if (strcmp(action, "pair") == 0) {
+    post.getValue("code", code, sizeof(code));
+    post.getValue("profile", profile, sizeof(profile));
+    // pierwsze znaki kodu zdarza się wkleić z odstępem lub dużymi/małymi literami
+    char* p = code;
+    while (*p == ' ') p++;
+    pair_start(p, profile);
+  }
+  httpd_resp_set_status(req, "303 See Other");
+  httpd_resp_set_hdr(req, "Location", "/matter");
+  return httpd_resp_send(req, nullptr, 0);
+}
+
+// -------------------------------------------------------------------------------------------------------------------- /ota
+
+static volatile int g_ota_state = 0;  // 0 bezczynny, 1 w toku, 2 sukces, 3 błąd
+static char g_ota_message[120] = {};
+static char g_ota_url[200] = {};
+
+static void ota_set(int state, const char* message) {
+  g_ota_state = state;
+  snprintf(g_ota_message, sizeof(g_ota_message), "%s", message);
+}
+
+static void ota_task(void*) {
+  esp_http_client_config_t http = {};
+  http.url = g_ota_url;
+  http.crt_bundle_attach = esp_crt_bundle_attach;
+  http.timeout_ms = 20000;
+  esp_https_ota_config_t config = {};
+  config.http_config = &http;
+  esp_https_ota_handle_t handle = nullptr;
+  esp_err_t err = esp_https_ota_begin(&config, &handle);
+  if (err != ESP_OK) {
+    char msg[120];
+    snprintf(msg, sizeof(msg), "Nie można pobrać firmware (%s). Sprawdź adres i połączenie.", esp_err_to_name(err));
+    ota_set(3, msg);
+    vTaskDelete(nullptr);
+    return;
+  }
+  const int total = esp_https_ota_get_image_size(handle);
+  while ((err = esp_https_ota_perform(handle)) == ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
+    char msg[120];
+    snprintf(msg, sizeof(msg), "Pobieranie: %d KB%s", esp_https_ota_get_image_len_read(handle) / 1024, total > 0 ? " z firmware" : "");
+    ota_set(1, msg);
+  }
+  if (err == ESP_OK && esp_https_ota_is_complete_data_received(handle)) {
+    err = esp_https_ota_finish(handle);
+    if (err == ESP_OK) {
+      ota_set(2, "Firmware zapisany. Bramka restartuje się za chwilę.");
+      schedule_restart(3000);
+      vTaskDelete(nullptr);
+      return;
+    }
+  } else {
+    esp_https_ota_abort(handle);
+  }
+  char msg[120];
+  snprintf(msg, sizeof(msg), "Aktualizacja nieudana (%s). Dotychczasowe firmware zostaje.", esp_err_to_name(err));
+  ota_set(3, msg);
+  vTaskDelete(nullptr);
+}
+
+static esp_err_t ota_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  send(req, kHead);
+  if (g_ota_state == 1) send(req, "<meta http-equiv=refresh content=2>");
+  send(req, "</head><body><main><h1>Aktualizacja firmware</h1><div class=box>");
+  const esp_app_desc_t* app = esp_app_get_description();
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
+  char info[300];
+  snprintf(info, sizeof(info), "<p>Projekt: %s<br>Zbudowano: %s %s<br>Działa z partycji: %s, następna: %s</p>", app->project_name,
+           app->date, app->time, running ? running->label : "?", next ? next->label : "?");
+  send(req, info);
+  if (g_ota_state != 0) {
+    send(req, g_ota_state == 2 ? "<p class=ok>" : (g_ota_state == 3 ? "<p class=err>" : "<p>"));
+    send_escaped(req, g_ota_message);
+    send(req, "</p>");
+  }
+  send(req,
+       "<form method=post>");
+  send_csrf(req);
+  send(req,
+       "<p>Adres pliku firmware (HTTPS)<input name=url maxlength=190 value=\"" OTA_DEFAULT_URL "\"></p>"
+       "<button>Aktualizuj</button></form>"
+       "<p class=muted>Pobierany jest plik aplikacji (bez bootloadera i ustawień). Po zapisaniu bramka restartuje się; "
+       "przy błędzie zostaje dotychczasowe firmware. Pobieranie trwa ok. minutę.</p></div>"
+       "<a class=b href=\"/matter\">Urządzenia Matter</a><a class=b href=\"/\">Ustawienia SUPLA i Wi-Fi</a></main></body></html>");
+  return httpd_resp_sendstr_chunk(req, nullptr);
+}
+
+static esp_err_t ota_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, void*) {
+  char url[200] = {};
+  post.getValue("url", url, sizeof(url));
+  if (url[0] == 0) snprintf(url, sizeof(url), "%s", OTA_DEFAULT_URL);
+  if (g_ota_state == 1) {
+    // trwa już pobieranie
+  } else if (strncmp(url, "https://", 8) != 0) {
+    ota_set(3, "Adres musi zaczynać się od https://");
+  } else {
+    snprintf(g_ota_url, sizeof(g_ota_url), "%s", url);
+    ota_set(1, "Rozpoczynam pobieranie...");
+    xTaskCreate(ota_task, "m2s_ota", 8192, nullptr, 5, nullptr);
+  }
+  httpd_resp_set_status(req, "303 See Other");
+  httpd_resp_set_hdr(req, "Location", "/ota");
+  return httpd_resp_send(req, nullptr, 0);
+}
+
+// -------------------------------------------------------------------------------------------------------------- /haslo
+
+static char g_pw_message[100] = {};
+
+static esp_err_t haslo_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  send(req, kHead);
+  send(req, "</head><body><main><h1>Hasło panelu</h1><div class=box>");
+  if (!auth_has_password()) {
+    send(req, "<p>Panel nie ma jeszcze hasła. Ustaw je, żeby z niego korzystać. Logowanie: użytkownik <b>admin</b> i to hasło.</p>");
+  } else {
+    send(req, "<p>Zmiana hasła panelu (użytkownik <b>admin</b>).</p>");
+  }
+  if (g_pw_message[0]) {
+    send(req, "<p class=err>");
+    send_escaped(req, g_pw_message);
+    send(req, "</p>");
+    g_pw_message[0] = 0;
+  }
+  send(req, "<form method=post>");
+  send_csrf(req);
+  send(req,
+       "<p>Nowe hasło (min. 8 znaków)<input type=password name=pw1 maxlength=64 autocomplete=new-password></p>"
+       "<p>Powtórz hasło<input type=password name=pw2 maxlength=64 autocomplete=new-password></p>"
+       "<button>Zapisz hasło</button></form>"
+       "<p class=muted>Panel działa po HTTP (bez szyfrowania), więc hasło chroni przed przypadkowym użyciem w sieci domowej, "
+       "ale nie przed podsłuchem. Zapomniane hasło kasuje konsola USB: <code>matter esp m2s passwd -</code>.</p></div>");
+  if (auth_has_password()) send(req, "<a class=b href=\"/matter\">Urządzenia Matter</a><a class=b href=\"/\">Ustawienia SUPLA i Wi-Fi</a>");
+  send(req, "</main></body></html>");
+  return httpd_resp_sendstr_chunk(req, nullptr);
+}
+
+static esp_err_t haslo_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, void*) {
+  char p1[72] = {}, p2[72] = {};
+  post.getValue("pw1", p1, sizeof(p1));
+  post.getValue("pw2", p2, sizeof(p2));
+  const char* where = "/haslo";
+  if (strcmp(p1, p2) != 0) {
+    snprintf(g_pw_message, sizeof(g_pw_message), "Hasła się różnią.");
+  } else if (strlen(p1) < 8) {
+    snprintf(g_pw_message, sizeof(g_pw_message), "Hasło musi mieć co najmniej 8 znaków.");
+  } else if (!auth_set_password(p1)) {
+    snprintf(g_pw_message, sizeof(g_pw_message), "Nie udało się zapisać hasła.");
+  } else {
+    where = "/matter";
+  }
+  httpd_resp_set_status(req, "303 See Other");
+  httpd_resp_set_hdr(req, "Location", where);
+  return httpd_resp_send(req, nullptr, 0);
+}
+
+// Odnośniki na stronie głównej panelu supla-device.
+class M2sLinks : public Supla::HtmlElement {
+ public:
+  M2sLinks() : Supla::HtmlElement(Supla::HTML_SECTION_BUTTON_BEFORE) {}
+  void send(Supla::WebSender* sender) override {
+    sender->send("<a class=\"wide-link\" href=\"/matter\">Matter: urządzenia i parowanie</a>"
+                 "<a class=\"wide-link\" href=\"/ota\">Aktualizacja firmware</a>"
+                 "<a class=\"wide-link\" href=\"/haslo\">Hasło panelu</a>");
+  }
+};
+
+static Supla::EspIdfWebServer::CustomPage g_page_matter;
+static Supla::EspIdfWebServer::CustomPage g_page_ota;
+static Supla::EspIdfWebServer::CustomPage g_page_jsqr;
+static Supla::EspIdfWebServer::CustomPage g_page_haslo;
+
+void web_register(Supla::EspIdfWebServer* server) {
+  g_server = server;
+  g_page_matter.uri = "/matter";
+  g_page_matter.getHandler = matter_get;
+  g_page_matter.postHandler = matter_post;
+  g_page_matter.factoryDefaultPolicy = Supla::EspIdfWebServer::CustomPageFactoryDefaultPolicy::AllowWithoutPassword;
+  g_page_ota.uri = "/ota";
+  g_page_ota.getHandler = ota_get;
+  g_page_ota.postHandler = ota_post;
+  g_page_ota.factoryDefaultPolicy = Supla::EspIdfWebServer::CustomPageFactoryDefaultPolicy::AllowWithoutPassword;
+  g_page_jsqr.uri = "/jsqr.js";
+  g_page_jsqr.getHandler = jsqr_get;
+  g_page_jsqr.factoryDefaultPolicy = Supla::EspIdfWebServer::CustomPageFactoryDefaultPolicy::AllowWithoutPassword;
+  g_page_haslo.uri = "/haslo";
+  g_page_haslo.getHandler = haslo_get;
+  g_page_haslo.postHandler = haslo_post;
+  g_page_haslo.factoryDefaultPolicy = Supla::EspIdfWebServer::CustomPageFactoryDefaultPolicy::AllowWithoutPassword;
+  if (!server->registerCustomPage(&g_page_haslo)) ESP_LOGW(TAG, "nie zarejestrowano /haslo");
+  if (!server->registerCustomPage(&g_page_jsqr)) ESP_LOGW(TAG, "nie zarejestrowano /jsqr.js");
+  if (!server->registerCustomPage(&g_page_matter)) ESP_LOGW(TAG, "nie zarejestrowano /matter");
+  if (!server->registerCustomPage(&g_page_ota)) ESP_LOGW(TAG, "nie zarejestrowano /ota");
+  new M2sLinks;
+}
+
+}  // namespace m2s

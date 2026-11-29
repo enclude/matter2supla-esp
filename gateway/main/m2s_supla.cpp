@@ -1,0 +1,699 @@
+// SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "m2s_auth.h"
+#include "m2s_supla.h"
+
+#include <SuplaDevice.h>
+#include <esp_log.h>
+#include <esp_system.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <nvs.h>
+#include <string.h>
+#include <supla/control/lighting_pwm_base.h>
+#include <supla/control/virtual_relay.h>
+#include <supla/sensor/electricity_meter.h>
+#include <supla/sensor/binary_base.h>
+#include <supla/sensor/general_purpose_measurement.h>
+#include <supla/sensor/therm_hygro_meter.h>
+#include <supla/sensor/thermometer.h>
+#include <math.h>
+#include <supla/device/sw_update.h>
+#include <supla/storage/storage.h>
+#include <supla/time.h>
+#include <esp_idf_web_server.h>
+#include <supla/actions.h>
+#include <supla/network/html/device_info.h>
+#include <supla/network/html/protocol_parameters.h>
+#include <supla/network/html/wifi_parameters.h>
+
+#include <atomic>
+
+#include "m2s_config.h"
+#include "m2s_matter.h"
+#include "m2s_network.h"
+#include "m2s_web.h"
+
+extern const uint8_t suplaOrgCertPemStart[] asm("_binary_supla_org_cert_pem_start");
+
+// Aktualizacje oprogramowania przez SUPLA są wyłączone (OTA bramki będzie osobnym mechanizmem).
+Supla::Device::SwUpdate* Supla::Device::SwUpdate::Create(SuplaDeviceClass*, const char*, Supla::SwUpdateMode) {
+  return nullptr;
+}
+
+namespace m2s {
+
+static const char* TAG = "m2s_supla";
+static const char kNs[] = "m2s";
+static const char kKey[] = "devs";
+
+static Entry g_entries[kMaxEntries];
+static int g_count = 0;
+static M2sConfig* g_config = nullptr;
+
+// ---- rejestr -------------------------------------------------------------------------------------------------------
+
+static void registry_load() {
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READONLY, &h) != ESP_OK) return;
+  size_t len = sizeof(g_entries);
+  if (nvs_get_blob(h, kKey, g_entries, &len) == ESP_OK) g_count = static_cast<int>(len / sizeof(Entry));
+  nvs_close(h);
+}
+
+int registry_count() { return g_count; }
+const Entry* registry_get(int index) { return (index >= 0 && index < g_count) ? &g_entries[index] : nullptr; }
+
+bool registry_add(uint64_t node, uint16_t endpoint, uint8_t kind) {
+  for (int i = 0; i < g_count; i++) {
+    if (g_entries[i].node == node && g_entries[i].endpoint == endpoint && g_entries[i].kind == kind) return false;
+  }
+  if (g_count >= kMaxEntries) return false;
+  g_entries[g_count] = Entry{node, endpoint, kind, 0, 0};
+  g_count++;
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return false;
+  bool ok = nvs_set_blob(h, kKey, g_entries, g_count * sizeof(Entry)) == ESP_OK && nvs_commit(h) == ESP_OK;
+  nvs_close(h);
+  return ok;
+}
+
+// ---- kanał przekaźnika sterowany przez Matter ----------------------------------------------------------------------
+
+// Stan zgłoszony przez Matter trafia do kanału wyłącznie w wątku supla-device (flagi atomowe), a polecenia z serwera SUPLA
+// są wysyłane do urządzenia tylko wtedy, gdy faktycznie przyszły z serwera. Dzięki temu start supla-device (który
+// domyślnie ustawia stan początkowy przekaźnika) nie wyłącza gniazdka.
+class MatterRelay : public Supla::Control::VirtualRelay {
+ public:
+  MatterRelay(uint64_t node, uint16_t endpoint) : node_(node), endpoint_(endpoint) {}
+
+  uint64_t node() const { return node_; }
+  uint16_t endpoint() const { return endpoint_; }
+  void setFromMatter(bool on) {
+    pendingState_.store(on ? 1 : 0);
+    lastReported_.store(on ? 1 : 0);
+  }
+  int lastReported() const { return lastReported_.load(); }
+  bool online() const { return online_.load(); }
+  void setOnline(bool online) {
+    pendingOnline_.store(online ? 1 : 0);
+    online_.store(online);
+  }
+
+  void turnOn(_supla_int_t duration = 0) override {
+    Supla::Control::VirtualRelay::turnOn(duration);
+    if (fromServer_) matter_set_onoff(node_, endpoint_, true);
+  }
+  void turnOff(_supla_int_t duration = 0) override {
+    Supla::Control::VirtualRelay::turnOff(duration);
+    if (fromServer_) matter_set_onoff(node_, endpoint_, false);
+  }
+
+  int32_t handleNewValueFromServer(TSD_SuplaChannelNewValue* newValue) override {
+    fromServer_ = true;
+    int32_t result = Supla::Control::VirtualRelay::handleNewValueFromServer(newValue);
+    fromServer_ = false;
+    return result;
+  }
+
+  void iterateAlways() override {
+    Supla::Control::VirtualRelay::iterateAlways();
+    int8_t online = pendingOnline_.exchange(-1);
+    if (online == 0) {
+      getChannel()->setStateOffline();
+    } else if (online == 1) {
+      getChannel()->setStateOnline();
+    }
+    int8_t reported = pendingState_.exchange(-1);
+    if (reported >= 0) {
+      // Stan z urządzenia: ustawiamy wartość kanału bezpośrednio, bez wysyłania polecenia z powrotem do Matter.
+      state = (reported == 1);
+      channel.setNewValue(state);
+      channel.setStateOnline();
+    }
+  }
+
+ private:
+  uint64_t node_;
+  uint16_t endpoint_;
+  bool fromServer_ = false;
+  std::atomic<int8_t> pendingState_{-1};
+  std::atomic<int8_t> pendingOnline_{-1};
+  std::atomic<int8_t> lastReported_{-1};
+  std::atomic<bool> online_{false};
+};
+
+// Licznik jednofazowy: napięcie, prąd, moc czynna i energia pobrana z gniazdka. Wartości wpadają z wątku Matter do zmiennych
+// atomowych, a do kanału trafiają w wątku supla-device (readValuesFromDevice). Brak świeżych danych albo węzła = kanał offline.
+class MatterMeter : public Supla::Sensor::ElectricityMeter {
+ public:
+  MatterMeter(uint64_t node, uint16_t endpoint) : node_(node), endpoint_(endpoint) {
+    extChannel.setFlag(SUPLA_CHANNEL_FLAG_PHASE2_UNSUPPORTED);
+    extChannel.setFlag(SUPLA_CHANNEL_FLAG_PHASE3_UNSUPPORTED);
+  }
+
+  uint64_t node() const { return node_; }
+  uint16_t endpoint() const { return endpoint_; }
+  void setOnline(bool online) { online_.store(online); }
+  bool online() const { return online_.load(); }
+  void describe(char* buf, size_t size) const {
+    snprintf(buf, size, "%.1f V, %.3f A, %.1f W, %.3f kWh", voltage_mV_.load() / 1000.0, current_mA_.load() / 1000.0,
+             power_mW_.load() / 1000.0, energy_mWh_.load() / 1000000.0);
+  }
+
+  void setValue(int what, int64_t value) {
+    switch (what) {
+      case kMeterVoltage: voltage_mV_.store(value); break;
+      case kMeterCurrent: current_mA_.store(value); break;
+      case kMeterPower: power_mW_.store(value); break;
+      case kMeterEnergy: energy_mWh_.store(value); break;
+      default: return;
+    }
+    seen_.fetch_or(1u << what);
+    lastUpdateMs_.store(millis());
+  }
+
+  void readValuesFromDevice() override {
+    const uint32_t all = (1u << kMeterVoltage) | (1u << kMeterCurrent) | (1u << kMeterPower) | (1u << kMeterEnergy);
+    // Gniazdko zgłasza tylko zmiany wartości, więc wieku danych nie wolno traktować jak utraty łączności; o offline decyduje subskrypcja.
+    const bool fresh = online_.load() && (seen_.load() & all) == all;
+    if (!fresh) {
+      getChannel()->setStateOffline();
+      return;
+    }
+    int64_t v = voltage_mV_.load() / 10;  // mV -> 0,01 V
+    if (v < 0) v = 0;
+    if (v > 65535) v = 65535;
+    int64_t a = current_mA_.load();  // mA -> 0,001 A
+    if (a < 0) a = -a;
+    int64_t e = energy_mWh_.load() / 10;  // mWh -> 0,00001 kWh
+    if (e < 0) e = 0;
+    setVoltage(0, static_cast<unsigned _supla_int16_t>(v));
+    setCurrent(0, static_cast<unsigned _supla_int_t>(a));
+    setPowerActive(0, power_mW_.load() * 100);  // mW -> 0,00001 W
+    setFwdActEnergy(0, static_cast<unsigned _supla_int64_t>(e));
+    getChannel()->setStateOnline();
+  }
+
+ private:
+  static constexpr uint32_t kStaleMs = 180000;
+  uint64_t node_;
+  uint16_t endpoint_;
+  std::atomic<bool> online_{false};
+  std::atomic<int64_t> voltage_mV_{0}, current_mA_{0}, power_mW_{0}, energy_mWh_{0};
+  std::atomic<uint32_t> seen_{0};
+  std::atomic<uint32_t> lastUpdateMs_{0};
+};
+
+// Światło z regulacją bieli (KAJPLATS WS): kanał ściemniacza z temperaturą barwową (DIMMER_CCT). Do światła trafiają tylko polecenia
+// z serwera SUPLA; stan z urządzenia wraca do kanału, ale nie jest odsyłany z powrotem (wartości pośrednie podczas płynnego przejścia
+// są ignorowane przez chwilę po poleceniu, żeby suwak w aplikacji nie skakał).
+class MatterLight : public Supla::Control::LightingPwmBase {
+ public:
+  static constexpr int kMiredsWarm = 454;  // 2200 K, biel ciepła (SUPLA 0)
+  static constexpr int kMiredsCold = 153;  // 6500 K, biel zimna (SUPLA 100)
+  static constexpr uint32_t kHoldOffMs = 3000;
+
+  MatterLight(uint64_t node, uint16_t endpoint, bool rgb = false) : node_(node), endpoint_(endpoint), rgb_(rgb) {
+    if (rgb) {
+      channel.setFuncList(SUPLA_RGBW_BIT_FUNC_DIMMER | SUPLA_RGBW_BIT_FUNC_RGB_LIGHTING | SUPLA_RGBW_BIT_FUNC_DIMMER_AND_RGB_LIGHTING |
+                          SUPLA_RGBW_BIT_FUNC_DIMMER_CCT | SUPLA_RGBW_BIT_FUNC_DIMMER_CCT_AND_RGB);
+      channel.setDefault(SUPLA_CHANNELFNC_DIMMER_CCT_AND_RGB);
+    } else {
+      channel.setFuncList(SUPLA_RGBW_BIT_FUNC_DIMMER | SUPLA_RGBW_BIT_FUNC_DIMMER_CCT);
+      channel.setDefault(SUPLA_CHANNELFNC_DIMMER_CCT);
+    }
+    channel.setStateOffline();
+  }
+
+  uint64_t node() const { return node_; }
+  uint16_t endpoint() const { return endpoint_; }
+  bool online() const { return online_.load(); }
+  void setOnline(bool online) { online_.store(online); onlineChanged_.store(true); }
+  void setOnOff(bool on) { on_.store(on ? 1 : 0); touch(kSeenOnOff); }
+  void setLevel(int level) { level_.store(level); touch(kSeenLevel); }
+  void setMireds(int mireds) { mireds_.store(mireds); touch(kSeenMireds); }
+  void setHue(int hue) { hue_.store(hue); touch(kSeenHue); }
+  void setSaturation(int sat) { sat_.store(sat); touch(kSeenSat); }
+  void setColorMode(int mode) { colorMode_.store(mode); touch(kSeenMode); }
+  void describe(char* buf, size_t size) const {
+    if (!online_.load()) { snprintf(buf, size, "offline"); return; }
+    if ((seen_.load() & (kSeenOnOff | kSeenLevel)) != (kSeenOnOff | kSeenLevel)) { snprintf(buf, size, "brak danych"); return; }
+    snprintf(buf, size, on_.load() ? "świeci %d%%, biel %d%%" : "zgaszone (%d%%, biel %d%%)", brightness(), temperature());
+  }
+
+  void setRGBCCTValueOnDevice(uint32_t[5], int) override {}
+
+  int32_t handleNewValueFromServer(TSD_SuplaChannelNewValue* newValue) override {
+    before_ = requested;
+    int32_t result = LightingPwmBase::handleNewValueFromServer(newValue);
+    commandPending_ = true;
+    return result;
+  }
+
+  void iterateAlways() override {
+    LightingPwmBase::iterateAlways();
+    const uint32_t now = millis();
+    if (onlineChanged_.exchange(false) && !online_.load()) getChannel()->setStateOffline();
+    if (commandPending_) {
+      commandPending_ = false;
+      if (online_.load()) sendCommand(now);
+    }
+    if (!online_.load() || (seen_.load() & (kSeenOnOff | kSeenLevel)) != (kSeenOnOff | kSeenLevel)) return;
+    getChannel()->setStateOnline();
+    const uint32_t rev = revision_.load();
+    if (holdOff_) {
+      if (static_cast<int32_t>(now - holdOffUntilMs_) < 0) return;
+      holdOff_ = false;
+    } else if (rev == appliedRevision_) {
+      return;
+    }
+    appliedRevision_ = rev;
+    if (rgb_ && (seen_.load() & kSeenMode) && colorMode_.load() != 2) {
+      // Tryb koloru (HS/XY): jasność należy do koloru, biel zgaszona.
+      const int cb = on_.load() ? brightness() : 0;
+      int r, g, b;
+      hsToRgb(hue_.load(), sat_.load(), r, g, b);
+      if (cb == requested.colorBrightness && r == requested.red && g == requested.green && b == requested.blue && requested.whiteBrightness == 0) return;
+      deviceMode_ = 2;
+      LightingPwmBase::setRGBCCT(r, g, b, cb, 0, requested.whiteTemperature, false, true);
+      return;
+    }
+    deviceMode_ = 1;
+    const int wb = on_.load() ? brightness() : 0;
+    const int wt = temperature();
+    if (rgb_ && requested.colorBrightness != 0 && wb == requested.whiteBrightness && wt == requested.whiteTemperature) {
+      LightingPwmBase::setRGBCCT(-1, -1, -1, 0, wb, wt, false, true);
+      return;
+    }
+    if (wb == requested.whiteBrightness && (wt == requested.whiteTemperature || (seen_.load() & kSeenMireds) == 0)) return;
+    LightingPwmBase::setRGBCCT(-1, -1, -1, -1, wb, (seen_.load() & kSeenMireds) ? wt : requested.whiteTemperature, false, true);
+  }
+
+ private:
+  static constexpr uint32_t kSeenOnOff = 1, kSeenLevel = 2, kSeenMireds = 4, kSeenHue = 8, kSeenSat = 16, kSeenMode = 32;
+
+  // Odcień/nasycenie Matter (0-254) <-> RGB (kolor pełnej jasności; jasność przenosi osobno colorBrightness).
+  static void hsToRgb(int hue254, int sat254, int& r, int& g, int& b) {
+    const float h = hue254 * 360.0f / 254.0f / 60.0f, s = sat254 / 254.0f;
+    const int i = static_cast<int>(h) % 6;
+    const float f = h - static_cast<int>(h), p = 1 - s, q = 1 - s * f, t = 1 - s * (1 - f);
+    float rf, gf, bf;
+    switch (i) {
+      case 0: rf = 1; gf = t; bf = p; break;
+      case 1: rf = q; gf = 1; bf = p; break;
+      case 2: rf = p; gf = 1; bf = t; break;
+      case 3: rf = p; gf = q; bf = 1; break;
+      case 4: rf = t; gf = p; bf = 1; break;
+      default: rf = 1; gf = p; bf = q; break;
+    }
+    r = static_cast<int>(rf * 255 + 0.5f); g = static_cast<int>(gf * 255 + 0.5f); b = static_cast<int>(bf * 255 + 0.5f);
+  }
+  static void rgbToHs(int r, int g, int b, int& hue254, int& sat254) {
+    const int mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    const float d = static_cast<float>(mx - mn);
+    float h = 0;
+    if (d > 0) {
+      if (mx == r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (mx == g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+    }
+    hue254 = static_cast<int>(h * 60.0f / 360.0f * 254.0f + 0.5f) % 255;
+    sat254 = mx == 0 ? 0 : static_cast<int>(d / mx * 254.0f + 0.5f);
+  }
+  // 0 = zgaś, 1 = biel, 2 = kolor. Gdy serwer ustawił obie części, wygrywa ta, którą właśnie zmieniono.
+  int commandedMode() const {
+    const bool white = requested.whiteBrightness > 0, color = requested.colorBrightness > 0;
+    if (!white && !color) return 0;
+    if (white && color) {
+      const bool colorChanged = requested.colorBrightness != before_.colorBrightness || requested.red != before_.red ||
+                                requested.green != before_.green || requested.blue != before_.blue;
+      const bool whiteChanged = requested.whiteBrightness != before_.whiteBrightness || requested.whiteTemperature != before_.whiteTemperature;
+      if (colorChanged != whiteChanged) return colorChanged ? 2 : 1;
+      return deviceMode_ == 2 ? 2 : 1;
+    }
+    return color ? 2 : 1;
+  }
+
+  void touch(uint32_t what) {
+    seen_.fetch_or(what);
+    revision_.fetch_add(1);
+  }
+  int brightness() const {
+    int b = (level_.load() * 100 + 127) / 254;
+    return b < 1 ? 1 : (b > 100 ? 100 : b);
+  }
+  int temperature() const {
+    int t = ((kMiredsWarm - mireds_.load()) * 100 + (kMiredsWarm - kMiredsCold) / 2) / (kMiredsWarm - kMiredsCold);
+    return t < 0 ? 0 : (t > 100 ? 100 : t);
+  }
+  void sendCommand(uint32_t now) {
+    const int mode = rgb_ ? commandedMode() : 1;
+    if (mode == 2) {
+      int level = (requested.colorBrightness * 254 + 50) / 100;
+      if (level < 1) level = 1;
+      int h, s;
+      rgbToHs(requested.red, requested.green, requested.blue, h, s);
+      matter_set_color(node_, endpoint_, static_cast<uint8_t>(level), static_cast<uint8_t>(h), static_cast<uint8_t>(s));
+      deviceMode_ = 2;
+      holdOff_ = true;
+      holdOffUntilMs_ = now + kHoldOffMs;
+      return;
+    }
+    if (mode == 1) deviceMode_ = 1;
+    const int b = mode == 0 ? 0 : requested.whiteBrightness;
+    if (b <= 0) {
+      matter_set_onoff(node_, endpoint_, false);
+    } else {
+      int level = (b * 254 + 50) / 100;
+      if (level < 1) level = 1;
+      uint16_t mireds = static_cast<uint16_t>(kMiredsWarm - (requested.whiteTemperature * (kMiredsWarm - kMiredsCold) + 50) / 100);
+      matter_set_light(node_, endpoint_, static_cast<uint8_t>(level), mireds);
+    }
+    holdOff_ = true;
+    holdOffUntilMs_ = now + kHoldOffMs;
+  }
+
+  uint64_t node_;
+  uint16_t endpoint_;
+  const bool rgb_;
+  RequestedState before_;
+  int deviceMode_ = 1;
+  std::atomic<bool> online_{false};
+  std::atomic<bool> onlineChanged_{false};
+  std::atomic<int> on_{0}, level_{1}, mireds_{kMiredsWarm}, hue_{0}, sat_{0}, colorMode_{2};
+  std::atomic<uint32_t> seen_{0}, revision_{0};
+  uint32_t appliedRevision_ = 0;
+  uint32_t holdOffUntilMs_ = 0;
+  bool holdOff_ = false;
+  bool commandPending_ = false;
+};
+
+// ---- czujniki środowiskowe --------------------------------------------------------------------------------------------
+// Wspólna część: stan online węzła i ostatnie pomiary (atomowo, bo raporty przychodzą z wątku stosu Matter). Kanał jest offline, dopóki
+// węzeł nie odpowiada albo nie przyszedł żaden pomiar; wiek danych nie ma znaczenia, bo czujniki zgłaszają tylko zmiany.
+struct SensorBase {
+  virtual ~SensorBase() {}
+  uint64_t node_ = 0;
+  uint16_t endpoint_ = 0;
+  std::atomic<bool> online_{false};
+  std::atomic<uint32_t> seen_{0};
+  std::atomic<int> battery_{-1};  // procent 0-100, -1 = brak (urządzenie zasilane z sieci)
+  std::atomic<int32_t> temp_{INT32_MIN}, humi_{INT32_MIN}, value_{INT32_MIN};  // setne części jednostki; INT32_MIN = brak
+  void setOnline(bool o) { online_.store(o); }
+  void setSensor(int what, double v, bool valid) {
+    const int32_t x = valid ? static_cast<int32_t>(lround(v * 100.0)) : INT32_MIN;
+    if (what == kSensorTemperature) temp_.store(x);
+    else if (what == kSensorHumidity) humi_.store(x);
+    else value_.store(x);
+    seen_.fetch_or(1u << what);
+  }
+  virtual bool hasData() const = 0;
+  void describe(char* buf, size_t size) const {
+    if (!online_.load()) { snprintf(buf, size, "offline"); return; }
+    if (!hasData()) { snprintf(buf, size, "brak danych"); return; }
+    describeValues(buf, size);
+    const int b = battery_.load();
+    const size_t len = strlen(buf);
+    if (b >= 0 && len + 16 < size) snprintf(buf + len, size - len, ", bateria %d%%", b);
+  }
+  virtual void describeValues(char* buf, size_t size) const = 0;
+  void applyOnline(Supla::Channel* ch) {
+    const int b = battery_.load();
+    if (b >= 0) {
+      ch->setBatteryPowered(true);
+      ch->setBatteryLevel(b);
+    }
+    if (online_.load() && hasData()) ch->setStateOnline(); else ch->setStateOffline();
+  }
+};
+
+class MatterClimate : public Supla::Sensor::ThermHygroMeter, public SensorBase {
+ public:
+  MatterClimate(uint64_t node, uint16_t endpoint) { node_ = node; endpoint_ = endpoint; }
+  bool hasData() const override { return temp_.load() != INT32_MIN; }
+  double getTemp() override { return hasData() ? temp_.load() / 100.0 : TEMPERATURE_NOT_AVAILABLE; }
+  double getHumi() override { return humi_.load() != INT32_MIN ? humi_.load() / 100.0 : HUMIDITY_NOT_AVAILABLE; }
+  void iterateAlways() override { applyOnline(getChannel()); ThermHygroMeter::iterateAlways(); }
+  void describeValues(char* buf, size_t size) const override {
+    if (humi_.load() != INT32_MIN) snprintf(buf, size, "%.1f °C, %.0f %%", temp_.load() / 100.0, humi_.load() / 100.0);
+    else snprintf(buf, size, "%.1f °C", temp_.load() / 100.0);
+  }
+};
+
+class MatterThermo : public Supla::Sensor::Thermometer, public SensorBase {
+ public:
+  MatterThermo(uint64_t node, uint16_t endpoint) { node_ = node; endpoint_ = endpoint; }
+  bool hasData() const override { return temp_.load() != INT32_MIN; }
+  double getValue() override { return hasData() ? temp_.load() / 100.0 : TEMPERATURE_NOT_AVAILABLE; }
+  void iterateAlways() override { applyOnline(getChannel()); Thermometer::iterateAlways(); }
+  void describeValues(char* buf, size_t size) const override { snprintf(buf, size, "%.1f °C", temp_.load() / 100.0); }
+};
+
+// CO2 (ppm) i PM2.5 (ug/m3) jako kanał pomiarowy ogólnego przeznaczenia.
+class MatterGpm : public Supla::Sensor::GeneralPurposeMeasurement, public SensorBase {
+ public:
+  MatterGpm(uint64_t node, uint16_t endpoint, bool co2) : GeneralPurposeMeasurement(nullptr, false), co2_(co2) {
+    node_ = node;
+    endpoint_ = endpoint;
+    setDefaultUnitAfterValue(co2 ? "ppm" : "µg/m³");
+    setDefaultValuePrecision(co2 ? 0 : 1);
+  }
+  bool hasData() const override { return value_.load() != INT32_MIN; }
+  double getValue() override { return hasData() ? value_.load() / 100.0 : NAN; }
+  void iterateAlways() override { applyOnline(getChannel()); GeneralPurposeMeasurement::iterateAlways(); }
+  void describeValues(char* buf, size_t size) const override { snprintf(buf, size, co2_ ? "%.0f ppm" : "%.1f µg/m³", value_.load() / 100.0); }
+
+ private:
+  const bool co2_;
+};
+
+// Czujnik zalania IKEA KLIPPBOK: kanał binarny SUPLA z funkcją "czujnik zalania".
+class MatterLeak : public Supla::Sensor::BinaryBase, public SensorBase {
+ public:
+  MatterLeak(uint64_t node, uint16_t endpoint) {
+    node_ = node;
+    endpoint_ = endpoint;
+    channel.setDefaultFunction(SUPLA_CHANNELFNC_FLOOD_SENSOR);
+  }
+  bool hasData() const override { return value_.load() != INT32_MIN; }
+  bool getValue() override { return hasData() && value_.load() > 0; }
+  void iterateAlways() override { applyOnline(getChannel()); BinaryBase::iterateAlways(); }
+  void describeValues(char* buf, size_t size) const override { snprintf(buf, size, value_.load() > 0 ? "WYKRYTO WODĘ" : "sucho"); }
+};
+
+static SensorBase* g_sensors[kMaxEntries] = {};
+
+static MatterRelay* g_relays[kMaxEntries] = {};
+static MatterLight* g_lights[kMaxEntries] = {};
+static MatterMeter* g_meters[kMaxEntries] = {};
+static std::atomic<uint32_t> g_subscribed_mask{0};
+
+static void OnOnOff(uint64_t node, uint16_t endpoint, bool on) {
+  for (int i = 0; i < g_count; i++) {
+    if (g_relays[i] && g_relays[i]->node() == node && g_relays[i]->endpoint() == endpoint) g_relays[i]->setFromMatter(on);
+    if (g_lights[i] && g_lights[i]->node() == node && g_lights[i]->endpoint() == endpoint) g_lights[i]->setOnOff(on);
+  }
+}
+
+static void OnLight(uint64_t node, uint16_t endpoint, int what, int64_t value) {
+  for (int i = 0; i < g_count; i++) {
+    if (!g_lights[i] || g_lights[i]->node() != node || g_lights[i]->endpoint() != endpoint) continue;
+    if (what == kLightLevel) g_lights[i]->setLevel(static_cast<int>(value));
+    if (what == kLightMireds) g_lights[i]->setMireds(static_cast<int>(value));
+    if (what == kLightHue) g_lights[i]->setHue(static_cast<int>(value));
+    if (what == kLightSaturation) g_lights[i]->setSaturation(static_cast<int>(value));
+    if (what == kLightColorMode) g_lights[i]->setColorMode(static_cast<int>(value));
+  }
+}
+
+static void OnSensor(uint64_t node, uint16_t endpoint, int what, double value, bool valid) {
+  for (int i = 0; i < g_count; i++) {
+    SensorBase* s = g_sensors[i];
+    if (!s || s->node_ != node) continue;
+    if (what == kSensorBattery) {
+      if (valid) s->battery_.store(static_cast<int>(value + 0.5));
+      continue;
+    }
+    // Każdy rodzaj czujnika bierze tylko swój pomiar. Temperaturę i wilgotność łączy jeden kanał, więc endpoint nie jest rozstrzygający.
+    const uint8_t kind = g_entries[i].kind;
+    const bool mine = (what == kSensorTemperature && (kind == kKindClimate || kind == kKindThermo)) || (what == kSensorHumidity && kind == kKindClimate) ||
+                      (what == kSensorBool && kind == kKindLeak) || (what == kSensorCo2 && kind == kKindCo2) || (what == kSensorPm25 && kind == kKindPm25);
+    if (mine) s->setSensor(what, value, valid);
+  }
+}
+
+static void OnMeter(uint64_t node, uint16_t endpoint, int what, int64_t value) {
+  for (int i = 0; i < g_count; i++) {
+    if (g_meters[i] && g_meters[i]->node() == node && g_meters[i]->endpoint() == endpoint) g_meters[i]->setValue(what, value);
+  }
+}
+
+static void OnOnline(uint64_t node, bool online) {
+  for (int i = 0; i < g_count; i++) {
+    if (g_entries[i].node != node) continue;
+    if (g_relays[i]) g_relays[i]->setOnline(online);
+    if (g_meters[i]) g_meters[i]->setOnline(online);
+    if (g_lights[i]) g_lights[i]->setOnline(online);
+    if (g_sensors[i]) g_sensors[i]->setOnline(online);
+    if (online) g_subscribed_mask.fetch_or(1u << i); else g_subscribed_mask.fetch_and(~(1u << i));
+  }
+  ESP_LOGI(TAG, "węzeł 0x%llx: %s", (unsigned long long)node, online ? "online" : "offline");
+}
+
+// ---- zadanie supla-device --------------------------------------------------------------------------------------------
+
+static void supla_task(void*) {
+  // supla-device uznaje urządzenie za nieskonfigurowane (i wyłącza sieć), jeśli nie zna SSID. Dane sieci mogły trafić do sterownika
+  // Wi-Fi inną drogą (ESP-Matter, wcześniejsza konfiguracja), więc przepisujemy je do konfiguracji supla-device.
+  {
+    char known[40] = {};
+    if (!g_config->getWiFiSSID(known) || known[0] == 0) {
+      char ssid[40] = {}, pass[70] = {};
+      if (M2sNetwork::ReadStationCredentials(ssid, sizeof(ssid), pass, sizeof(pass))) {
+        g_config->setWiFiSSID(ssid);
+        g_config->setWiFiPassword(pass);
+        ESP_LOGI(TAG, "przepisano dane Wi-Fi do konfiguracji supla-device (%s)", ssid);
+      }
+    }
+  }
+  new M2sNetwork();
+  // Panel WWW z supla-device (tryb konfiguracji): informacje o urządzeniu i parametry protokołu SUPLA.
+  new Supla::Html::DeviceInfo(&SuplaDevice);
+  new Supla::Html::WifiParameters;
+  new Supla::Html::ProtocolParameters;
+  auth_init();
+  auto* webServer = new Supla::EspIdfWebServer;
+  web_register(webServer);
+  SuplaDevice.setName("Matter2Supla");
+  SuplaDevice.setSwVersion("0.1.0-esp");
+  SuplaDevice.setSuplaCACert(reinterpret_cast<const char*>(suplaOrgCertPemStart));
+
+  for (int i = 0; i < g_count; i++) {
+    const Entry& e = g_entries[i];
+    char caption[48];
+    if (e.kind == kKindLight || e.kind == kKindRgbLight) {
+      g_lights[i] = new MatterLight(e.node, e.endpoint, e.kind == kKindRgbLight);
+      snprintf(caption, sizeof(caption), e.kind == kKindRgbLight ? "Matter %llu światło RGB" : "Matter %llu światło", (unsigned long long)e.node);
+      g_lights[i]->setInitialCaption(caption);
+    } else if (e.kind == kKindClimate || e.kind == kKindThermo || e.kind == kKindCo2 || e.kind == kKindPm25 || e.kind == kKindLeak) {
+      Supla::Element* el;
+      if (e.kind == kKindClimate) { auto* c = new MatterClimate(e.node, e.endpoint); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), "Matter %llu klimat", (unsigned long long)e.node); c->setInitialCaption(caption); }
+      else if (e.kind == kKindThermo) { auto* c = new MatterThermo(e.node, e.endpoint); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), "Matter %llu temperatura", (unsigned long long)e.node); c->setInitialCaption(caption); }
+      else if (e.kind == kKindLeak) { auto* c = new MatterLeak(e.node, e.endpoint); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), "Matter %llu zalanie", (unsigned long long)e.node); c->setInitialCaption(caption); }
+      else { auto* c = new MatterGpm(e.node, e.endpoint, e.kind == kKindCo2); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), e.kind == kKindCo2 ? "Matter %llu CO2" : "Matter %llu PM2.5", (unsigned long long)e.node); c->setInitialCaption(caption); }
+      (void)el;
+    } else if (e.kind == kKindMeter) {
+      g_meters[i] = new MatterMeter(e.node, e.endpoint);
+      snprintf(caption, sizeof(caption), "Matter %llu licznik", (unsigned long long)e.node);
+      g_meters[i]->setInitialCaption(caption);
+    } else {
+      g_relays[i] = new MatterRelay(e.node, e.endpoint);
+      snprintf(caption, sizeof(caption), "Matter %llu/%u", (unsigned long long)e.node, e.endpoint);
+      g_relays[i]->setInitialCaption(caption);
+    }
+  }
+
+  SuplaDevice.begin();
+  // Panel WWW dostępny także w trybie normalnej pracy (nie tylko w trybie konfiguracji).
+  SuplaDevice.handleAction(0, Supla::START_LOCAL_WEB_SERVER);
+  ESP_LOGI(TAG, "supla-device wystartowało, kanałów: %d", g_count);
+
+  uint32_t last_subscribe_try = 0;
+  bool cfg_requested = false;
+  while (true) {
+    SuplaDevice.iterate();
+    vTaskDelay(1);  // oddaj procesor (delay(1) przy 100 Hz to aktywne czekanie i głodzi IDLE0)
+    uint32_t now = millis();
+    if (!cfg_requested && now > 90000 && !M2sNetwork::StationConfigured()) {
+      cfg_requested = true;
+      ESP_LOGW(TAG, "brak danych Wi-Fi: tryb konfiguracji (punkt dostępowy)");
+      SuplaDevice.requestCfgMode();
+    }
+    // Subskrypcje: ponawiane co 30 s, dopóki węzeł nie odpowie.
+    if (now - last_subscribe_try > 30000 || last_subscribe_try == 0) {
+      last_subscribe_try = now ? now : 1;
+      uint32_t mask = g_subscribed_mask.load();
+      uint64_t sensor_nodes[kMaxEntries];
+      int sensor_node_count = 0;
+      for (int i = 0; i < g_count; i++) {
+        if (mask & (1u << i)) continue;
+        if (g_sensors[i]) {
+          // Subskrypcje do jednego węzła wysyłamy po kolei, z przerwą (równoległe gubiły raporty początkowe).
+          const uint8_t k = g_entries[i].kind;
+          if (k == kKindClimate || k == kKindThermo) matter_subscribe_sensor_cluster(g_entries[i].node, 0x0402);
+          if (k == kKindClimate) { vTaskDelay(pdMS_TO_TICKS(1000)); matter_subscribe_sensor_cluster(g_entries[i].node, 0x0405); }
+          if (k == kKindCo2) matter_subscribe_sensor_cluster(g_entries[i].node, 0x040D);
+          if (k == kKindPm25) matter_subscribe_sensor_cluster(g_entries[i].node, 0x042A);
+          if (k == kKindLeak) matter_subscribe_sensor_cluster(g_entries[i].node, 0x0045);
+          vTaskDelay(pdMS_TO_TICKS(1000));
+          bool done = false;
+          for (int j = 0; j < sensor_node_count; j++) done |= sensor_nodes[j] == g_entries[i].node;
+          if (!done) {  // bateria raz na węzeł
+            sensor_nodes[sensor_node_count++] = g_entries[i].node;
+            matter_subscribe_battery(g_entries[i].node);
+            vTaskDelay(pdMS_TO_TICKS(1000));
+          }
+          continue;
+        }
+        if (g_entries[i].kind == kKindLight || g_entries[i].kind == kKindRgbLight) {
+          matter_subscribe_light(g_entries[i].node, g_entries[i].endpoint, g_entries[i].kind == kKindRgbLight);
+        } else if (g_entries[i].kind == kKindMeter) {
+          matter_subscribe_meter(g_entries[i].node, g_entries[i].endpoint);
+        } else {
+          matter_subscribe_onoff(g_entries[i].node, g_entries[i].endpoint);
+        }
+      }
+    }
+  }
+}
+
+void supla_start() {
+  registry_load();
+  g_config = new M2sConfig();
+  g_config->init();
+  MatterCallbacks callbacks = {OnOnOff, OnOnline, OnMeter, OnLight, OnSensor};
+  matter_set_callbacks(callbacks);
+  xTaskCreate(supla_task, "supla", 10240, nullptr, 5, nullptr);
+}
+
+bool supla_set_server(const char* server) { return g_config && g_config->setSuplaServer(server); }
+bool supla_set_email(const char* email) { return g_config && g_config->setEmail(email); }
+
+void entry_describe(int index, char* buf, size_t size) {
+  if (index < 0 || index >= g_count) {
+    snprintf(buf, size, "-");
+    return;
+  }
+  if (g_relays[index]) {
+    int v = g_relays[index]->lastReported();
+    snprintf(buf, size, "%s%s", v < 0 ? "brak danych" : (v ? "włączone" : "wyłączone"), g_relays[index]->online() ? "" : " (offline)");
+  } else if (g_lights[index]) {
+    g_lights[index]->describe(buf, size);
+  } else if (g_sensors[index]) {
+    g_sensors[index]->describe(buf, size);
+  } else if (g_meters[index]) {
+    if (!g_meters[index]->online()) {
+      snprintf(buf, size, "offline");
+    } else {
+      g_meters[index]->describe(buf, size);
+    }
+  } else {
+    snprintf(buf, size, "-");
+  }
+}
+
+void supla_request_config_mode() { SuplaDevice.requestCfgMode(); }
+
+void supla_print_status() {
+  char buf[128] = {};
+  if (g_config) {
+    printf("serwer: %s\n", g_config->getSuplaServer(buf) ? buf : "(brak)");
+    memset(buf, 0, sizeof(buf));
+    printf("e-mail: %s\n", g_config->getEmail(buf) ? buf : "(brak)");
+  }
+  printf("kanalow: %d, status SUPLA: %d\n", g_count, static_cast<int>(SuplaDevice.getCurrentStatus()));
+}
+
+}  // namespace m2s

@@ -1,0 +1,18 @@
+# Matter2Supla - zmiany względem przykładu kontrolera Espressifa (ESP32-S3 N16R8: 16 MB flash, 8 MB PSRAM oktalny).
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=n
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+# Atestacja urządzeń: certyfikaty PAA z rejestru DCL (wymaga Internetu przy parowaniu), bo urządzenia IKEA nie mają certyfikatów testowych.
+CONFIG_TEST_ATTESTATION_TRUST_STORE=n
+CONFIG_DCL_ATTESTATION_TRUST_STORE=y
+# N16R8 ma oktalny PSRAM (overlay OTBR zakłada quad).
+CONFIG_SPIRAM_MODE_QUAD=n
+CONFIG_SPIRAM_MODE_OCT=y
+# Partycje: większe NVS i dwa sloty aplikacji (OTA w przyszłości).
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_m2s.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x8000
+# Więcej zestawów komend w konsoli (dodajemy własny).
+CONFIG_ESP_MATTER_CONSOLE_MAX_COMMANDS=24
+# Diagnostyka parowania BLE (do wyłączenia po ustaleniu przyczyny błędu wymiany MTU z żarówką KAJPLATS).
+CONFIG_BT_NIMBLE_LOG_LEVEL_DEBUG=y
+CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=n
+CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y
