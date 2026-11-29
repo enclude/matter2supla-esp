@@ -68,3 +68,7 @@ hardware/carrier/export.sh
 ```
 
 Wymaga Dockera (obraz `kicad/kicad:9.0`). Skrypt generuje schemat, uruchamia ERC, tworzy netlistę i PCB (`gen_pcb.py`, trasowanie w `route.py`), wypełnia strefy masy, uruchamia DRC oraz eksportuje Gerbery, wiercenia, BOM, CPL i PDF-y. Schemat jest generowany automatycznie (symbole ułożone siatką, połączenia przez etykiety sieci); dla czytelnego diagramu zob. [okablowanie](../docs/okablowanie.md).
+
+## Wariant minimalny (bez elementów)
+
+[minimal/](minimal/README.md): sama płytka z czterema listwami i ścieżkami (UART, reset i boot C5, wspólne 5V i GND), bez USB-C, diod i rezystorów, więc bez montażu w JLCPCB. Zasilanie z USB jednego z devkitów. Projekt niesprawdzony na sprzęcie.

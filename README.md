@@ -69,7 +69,7 @@ Układ pamięci flash: aplikacja `ota_0` od `0x30000` (4 MB) i `ota_1` od `0x430
 | [docs/panel.md](docs/panel.md) | panel WWW, hasło, OTA, komendy konsoli |
 | [docs/parowanie.md](docs/parowanie.md) | parowanie z panelu i z konsoli, reset urządzeń |
 | [docs/okablowanie.md](docs/okablowanie.md) | połączenie S3 i C5, zasilanie, schemat |
-| [hardware/README.md](hardware/README.md) | płytka-nośnik (KiCad, pliki do JLCPCB), niesprawdzona na sprzęcie |
+| [hardware/README.md](hardware/README.md) | płytka-nośnik z USB-C (KiCad, pliki do JLCPCB); [wariant minimalny](hardware/minimal/README.md) bez elementów; oba niesprawdzone na sprzęcie |
 | [docs/ble-lacki.md](docs/ble-lacki.md) | łatki ESP-Matter (BLE) i mechanizm budowania |
 | [docs/ram.md](docs/ram.md) | pomiary pamięci |
 | [docs/eksperyment-c5.md](docs/eksperyment-c5.md) | próba z jednym układem C5 |
