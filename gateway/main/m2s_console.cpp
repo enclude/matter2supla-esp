@@ -27,17 +27,19 @@ using namespace esp_matter;
 
 static esp_err_t cmd_pair(int argc, char** argv) {
   if (argc < 2) {
-    printf("uzycie: m2s pair <MT:kod|11 cyfr> [auto|grillplats|relay|light|rgb] [group <numer>]   (numer wezla nadawany automatycznie; group = do grupy swiatel)\n");
+    printf("uzycie: m2s pair <MT:kod|11 cyfr> [auto|grillplats|relay|light|rgb] [group <numer>] [replace <wezel>]   (group = do grupy swiatel; replace = zamiana urzadzenia)\n");
     return ESP_ERR_INVALID_ARG;
   }
-  // m2s pair <kod> [profil] [group <numer grupy>]
+  // m2s pair <kod> [profil] [group <numer grupy>] [replace <węzeł>]
   int group = -1;
+  uint64_t replace = 0;
   const char* profile = "auto";
   for (int i = 2; i < argc; i++) {
     if (strcmp(argv[i], "group") == 0 && i + 1 < argc) { group = atoi(argv[++i]); continue; }
+    if (strcmp(argv[i], "replace") == 0 && i + 1 < argc) { replace = strtoull(argv[++i], nullptr, 10); continue; }
     profile = argv[i];
   }
-  esp_err_t err = m2s::pair_start(argv[1], profile, group);
+  esp_err_t err = m2s::pair_start(argv[1], profile, group, replace);
   m2s::PairStatus st = m2s::pair_status();
   printf("m2s: %s (wezel %llu)\n", st.message, (unsigned long long)st.node);
   return err;
@@ -145,6 +147,11 @@ static esp_err_t cmd_group(int argc, char** argv) {
     printf(ok ? "m2s: dodano do grupy (restart bramki uwzgledni skład)\n" : "m2s: nie dodano (zly numer grupy, rodzaj nie pasuje, duplikat albo grupa pelna)\n");
     return ok ? ESP_OK : ESP_FAIL;
   }
+  if (argc >= 4 && strcmp(argv[1], "remove") == 0) {  // m2s group remove <grupa> <żarówka>: numeracja od 0 jak w "group list"
+    const bool ok = m2s::group_remove_member(atoi(argv[2]), atoi(argv[3]));
+    printf(ok ? "m2s: usunieto z grupy (restart bramki uwzgledni sklad: m2s supla restart)\n" : "m2s: nie usunieto (zly numer grupy albo zarowki)\n");
+    return ok ? ESP_OK : ESP_FAIL;
+  }
   if (argc >= 3 && strcmp(argv[1], "convert") == 0) {  // m2s group convert <kanal>: kanał pojedynczego światła -> grupa
     const int g = m2s::group_from_channel(atoi(argv[2]));
     if (g < 0) { printf("m2s: nie zamieniono (kanal nie jest pojedynczym swiatlem albo limit %d grup)\n", m2s::kMaxGroups); return ESP_FAIL; }
@@ -157,7 +164,7 @@ static esp_err_t cmd_group(int argc, char** argv) {
     for (int k = 0; k < grp->count; k++) printf(" %llu/%u", (unsigned long long)grp->m[k].node, grp->m[k].endpoint);
     printf("\n");
   }
-  printf("razem grup: %d\n(uzycie: m2s group new cct|rgb | add <grupa> <wezel> <endpoint> cct|rgb | convert <kanal> | list)\n", m2s::group_count());
+  printf("razem grup: %d\n(uzycie: m2s group new cct|rgb | add <grupa> <wezel> <endpoint> cct|rgb | remove <grupa> <zarowka> | convert <kanal> | list)\n", m2s::group_count());
   return ESP_OK;
 }
 static esp_err_t cmd_m2s(int argc, char** argv) {
@@ -172,6 +179,21 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     printf(m2s::entry_identify(atoi(argv[1]), argc >= 3 ? atoi(argv[2]) : -1) ? "identify wyslane\n" : "kanal nie jest sterowalny\n");
     return ESP_OK;
   }
+  if (argc >= 2 && strcmp(argv[0], "detach") == 0) {  // m2s detach <węzeł>: kanały zostają jako wolne, węzeł znika z grup
+    const int n = m2s::node_detach(strtoull(argv[1], nullptr, 10));
+    printf("m2s: odlaczono (kanaly i miejsca w grupach: %d); restart bramki: m2s supla restart\n", n);
+    return n > 0 ? ESP_OK : ESP_FAIL;
+  }
+  if (argc >= 3 && strcmp(argv[0], "replace") == 0) {  // m2s replace <stary> <nowy>: sparowany wcześniej węzeł przejmuje miejsca starego
+    const uint64_t old_node = strtoull(argv[1], nullptr, 10), new_node = strtoull(argv[2], nullptr, 10);
+    if (new_node == 0 || m2s::node_in_use(new_node)) {  // ten sam numer: ponowne podłączenie odłączonego węzła
+      printf("m2s: nowy wezel jest w uzyciu albo numer jest bledny\n");
+      return ESP_ERR_INVALID_ARG;
+    }
+    const esp_err_t err = m2s::detect_start(new_node, false, -1, old_node);
+    printf(err == ESP_OK ? "m2s: rozpoznaje typ wezla %s; wynik w logu i w panelu, potem restart\n" : "m2s: trwa inne parowanie (%s)\n", argv[2]);
+    return err;
+  }
   if (argc >= 1 && strcmp(argv[0], "addr") == 0) {  // zapamiętane adresy węzłów (zapas, gdy węzeł nie zarejestruje się w SRP)
     m2s::addr_dump();
     return ESP_OK;
@@ -180,7 +202,7 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     m2s::supla_request_config_mode();
     return ESP_OK;
   }
-  printf("m2s pair <MT:kod> [auto|grillplats|relay|light] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact | group new|add|convert|list | identify <kanal> [zarowka] | addr | passwd | list | supla server|email|status|restart\n");
+  printf("m2s pair <MT:kod> [auto|grillplats|relay|light] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | replace <stary> <nowy> | addr | passwd | list | supla server|email|status|restart\n");
   return ESP_OK;
 }
 

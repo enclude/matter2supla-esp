@@ -29,9 +29,10 @@ struct Entry {
   uint64_t node;
   uint16_t endpoint;
   uint8_t kind;  // 1 = przekaźnik OnOff, 2 = licznik energii (klastry 0x0090/0x0091), 3 = światło z regulacją bieli
-  uint8_t reserved;
+  uint8_t flags;  // kEntryDetached: urządzenie odłączone, kanał wolny (offline) do ponownego użycia
   uint32_t reserved2;
 };
+constexpr uint8_t kEntryDetached = 0x01;
 
 // Rejestr urządzeń (kolejność = numery kanałów SUPLA; wolno tylko dopisywać na końcu).
 int registry_count();
@@ -62,6 +63,29 @@ bool group_add_member(int group, uint64_t node, uint16_t endpoint, uint8_t membe
 // Zamienia kanał pojedynczego światła w kanał nowej grupy (ten sam numer i typ kanału SUPLA) z tą żarówką jako pierwszym członkiem.
 // Zwraca numer grupy (od 0) albo -1. Działa po restarcie bramki.
 int group_from_channel(int index);
+// Usuwa żarówkę z grupy (numer członka od 0); kanał grupy zostaje. Działa po restarcie bramki.
+bool group_remove_member(int group, int member);
+
+// ---- odłączanie i zamiana urządzeń (kanałów SUPLA nie wolno usuwać, ale można zmienić urządzenie za kanałem) ----
+// Odłącza węzeł: jego kanały zostają w SUPLA jako wolne (offline), a z grup jest usuwany. Urządzenia nie rozparowuje
+// (jego pamięć fabric zostaje; do ponownego użycia gdzie indziej trzeba je zresetować). Zwraca liczbę zmienionych kanałów i członkostw.
+int node_detach(uint64_t node);
+// Rodzaj kanału znaleziony na nowym urządzeniu (wynik rozpoznawania typu).
+struct FoundChannel {
+  uint16_t endpoint;
+  uint8_t kind;  // jak Entry::kind (dla żarówek kKindLight / kKindRgbLight)
+};
+// Podpina nowy węzeł pod kanały i członkostwa w grupach starego węzła (także odłączonego): każdemu kanałowi starego węzła musi
+// odpowiadać kanał tego samego rodzaju na nowym, inaczej nic się nie zmienia. Zwraca liczbę przepiętych pozycji albo -1 (opis w msg).
+// old_node == new_node: ponowne podłączenie odłączonego urządzenia.
+int node_replace(uint64_t old_node, uint64_t new_node, const FoundChannel* found, int found_count, char* msg, size_t msg_size);
+// Nazwa rodzaju kanału po polsku (np. „przekaźnik”, „licznik energii”).
+const char* kind_name(uint8_t kind);
+// Węzeł jest w użyciu: ma nieodłączony kanał albo należy do grupy.
+bool node_in_use(uint64_t node);
+// Najwyższy numer węzła, jaki kiedykolwiek nadano (także urządzeniom bez kanału); nowy węzeł dostaje następny.
+uint64_t node_id_next();
+void node_id_commit(uint64_t node);
 
 // Uruchamia zadanie supla-device. Wołać po starcie kontrolera Matter.
 void supla_start();

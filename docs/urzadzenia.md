@@ -28,6 +28,17 @@ Grupa to **jeden kanał SUPLA** sterujący kilkoma żarówkami (do 8 w grupie, d
 - **Numeracja:** w panelu grupy są numerowane od 1, w konsoli od 0 (`group 0` to „Grupa 1”).
 - **Nie sprawdzone na sprzęcie z wieloma żarówkami** (testowano tylko pojedyncze światła); `m2s group list` pokazuje skład grup.
 
+## Zamiana i odłączanie urządzeń
+
+Kanałów SUPLA nie wolno usuwać ani zmieniać ich typu (patrz Zasady), ale **urządzenie za kanałem można zmienić**: wpis rejestru jest przepisywany w miejscu, a numer kanału, nazwa i historia w SUPLA zostają. Wszystko jest w zakładce **Zaawansowane** (`/zaawansowane`); każda zmiana kończy się restartem bramki.
+
+- **Zamień** (np. gniazdko po awarii): przycisk przy węźle otwiera formularz parowania w trybie zamiany. Nowe urządzenie jest parowane, bramka rozpoznaje jego typ i podpina je pod wszystkie kanały i miejsca w grupach starego węzła (gniazdko: przekaźnik i licznik). Rodzaje muszą się zgadzać (przekaźnik za przekaźnik, światło z bielą za takie samo, RGB za RGB, czujnik za taki sam czujnik), inaczej nic się nie zmienia, a nowe urządzenie zostaje sparowane bez kanału. Dodatkowe funkcje nowego urządzenia są pomijane. Konsola: `m2s pair <kod> auto replace <stary węzeł>`.
+- **Odłącz**: kanały węzła zostają w SUPLA jako wolne (stale offline, bez subskrypcji i bez poleceń), a żarówka znika z grup („Usuń z grupy” dla żarówek tylko w grupie). Wolne kanały przejmuje potem nowe urządzenie przez „Podłącz nowe”, a to samo urządzenie wraca przez „Podłącz ponownie”. Konsola: `m2s detach <węzeł>`, `m2s group remove <grupa> <żarówka>`.
+- **Przypisz sparowane urządzenie**: gdy nowe urządzenie zostało sparowane, ale nie przejęło kanałów (np. nie udało się odczytać typu), wpisz jego numer węzła i wybierz zastępowany węzeł. Konsola: `m2s replace <stary> <nowy>`.
+- **Bramka nie rozparowuje urządzeń** (nie wysyła RemoveFabric). Odłączone urządzenie, jeśli działa, zachowuje wpis fabric bramki; przed parowaniem gdzie indziej zresetuj je do ustawień fabrycznych.
+- Numery węzłów nie są używane ponownie: bramka zapisuje ostatni nadany numer, więc urządzenie sparowane bez kanału nie zderzy się z kolejnym.
+- **Sprawdzone na bramce (2026-11-30):** odłączenie światła (kanał wolny, offline), odrzucenie zamiany światła na czujnik (niezgodny rodzaj, bez zmian), ponowne podłączenie (kanał wraca online), usunięcie żarówki z grupy i dodanie jej z powrotem. **Niesprawdzone:** zamiana na fizycznie nowe urządzenie (parowanie w trybie zamiany).
+
 ## Zasady
 
 - **Kolejność kanałów SUPLA jest trwała.** Kanał można tylko dopisać na końcu; usunięcie lub zmiana typu powoduje konflikt i wymaga usunięcia urządzenia w SUPLA Cloud razem z historią.

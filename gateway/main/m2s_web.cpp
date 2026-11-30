@@ -158,7 +158,9 @@ static const char kHead[] =
     "tr.sub td{background:#fafafa;font-size:13px}tr.sub td:nth-child(2){padding-left:22px}"
     "td form{margin:0}button.s{display:inline-block;width:auto;margin:0;padding:4px 8px;font-size:12px;border-radius:6px}"
     ".row{display:flex;gap:8px}.row button,.row a.b{margin:6px 0}"
-    "nav.row a.b{font-size:13px;padding:7px 4px;background:rgba(0,0,0,.25)}"
+    "nav.row{flex-wrap:wrap}nav.row a.b{flex:1 1 0;min-width:80px;font-size:13px;padding:7px 4px;background:rgba(0,0,0,.25)}"
+    "a.s{display:inline-block;background:#000;color:#fff;text-decoration:none;padding:4px 8px;font-size:12px;border-radius:6px;white-space:nowrap}"
+    "a.s.s2{background:#fff;color:#000;border:1px solid #000}"
     "small{color:#777;font-size:11px}.off{color:#a30000}.warn{color:#b36b00}tr.dead td{color:#999}"
     "details summary{cursor:pointer;padding:6px 0}button:disabled{opacity:.6}"
     // Przyciski akcji w jednej linii; "Zamień w grupę" (zmiana nieodwracalna) jako przycisk drugorzędny z obrysem.
@@ -166,7 +168,7 @@ static const char kHead[] =
     "button.s2{background:#fff;color:#000;border:1px solid #000}p.foot{color:rgba(255,255,255,.9);font-size:12px;text-align:center}"
     // Telefon: wiersz tabeli kanałów jako karta (numer | nazwa nad stanem | przyciski).
     "@media(max-width:600px){body{padding:12px 6px}.box{padding:8px 10px}table.ch,table.ch tbody{display:block}table.ch tr.h{display:none}"
-    "table.ch tr{display:grid;grid-template-columns:22px 1fr auto;column-gap:8px;padding:6px 0;border-bottom:1px solid #eee}"
+    "table.ch tr{display:grid;grid-template-columns:minmax(22px,auto) 1fr auto;column-gap:8px;padding:6px 0;border-bottom:1px solid #eee}"
     "table.ch td{border:0;padding:1px 0}table.ch td:nth-child(1){grid-row:1/3}table.ch td:nth-child(3){grid-column:2;grid-row:2}"
     "table.ch td:nth-child(4){grid-column:3;grid-row:1/3;align-self:center}table.ch td:only-child{grid-column:1/-1}"
     "table.ch tr.sub{background:#fafafa}table.ch tr.sub td{background:none}table.ch tr.sub td:nth-child(3){padding-left:22px}"
@@ -211,23 +213,6 @@ static esp_err_t jsqr_get(httpd_req_t* req, void*) {
 // Dopisek przy węźle, który nie zarejestrował się w SRP i jest osiągany z zapamiętanego adresu.
 static const char* fallback_note(uint64_t node) { return addr_is_fallback(node) ? ", adres zapamiętany (brak rejestracji SRP)" : ""; }
 
-static const char* kind_label(uint8_t kind) {
-  switch (kind) {
-    case kKindMeter: return "licznik energii";
-    case kKindLightGroup: return "grupa świateł (biel)";
-    case kKindRgbLightGroup: return "grupa świateł (RGB)";
-    case kKindLight: return "światło (biel)";
-    case kKindRgbLight: return "światło RGB";
-    case kKindClimate: return "temperatura i wilgotność";
-    case kKindThermo: return "temperatura";
-    case kKindCo2: return "CO2";
-    case kKindPm25: return "pył PM2.5";
-    case kKindLeak: return "czujnik zalania";
-    case kKindMotion: return "czujnik ruchu";
-    case kKindContact: return "czujnik otwarcia";
-    default: return "przekaźnik";
-  }
-}
 
 // Kółko w kolorze, jaki świeci żarówka (color < 0: nic).
 static void send_swatch(httpd_req_t* req, int32_t color) {
@@ -341,6 +326,35 @@ static bool controllable(const Entry* e) {
                                    e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup);
 }
 
+// Opis miejsc węzła: kanały SUPLA (z rodzajem) i grupy świateł; false, gdy węzeł nigdzie nie występuje.
+static bool node_summary(uint64_t node, char* buf, size_t size) {
+  size_t len = 0;
+  buf[0] = 0;
+  bool any = false;
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (!e || e->node != node || e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup) continue;
+    len += snprintf(buf + len, len < size ? size - len : 0, "%skanał %d: %s", any ? ", " : "", i, kind_name(e->kind));
+    any = true;
+  }
+  for (int g = 0; g < group_count(); g++) {
+    const Group* grp = group_get(g);
+    for (int k = 0; grp && k < grp->count; k++) {
+      if (grp->m[k].node != node) continue;
+      len += snprintf(buf + len, len < size ? size - len : 0, "%sgrupa %d, żarówka %d", any ? ", " : "", g + 1, k + 1);
+      any = true;
+    }
+  }
+  return any;
+}
+
+// Numer węzła z zapytania strony (np. /matter?replace=1238); 0, gdy brak.
+static uint64_t query_node(httpd_req_t* req, const char* key) {
+  char q[64] = {}, v[24] = {};
+  if (httpd_req_get_url_query_str(req, q, sizeof(q)) != ESP_OK || httpd_query_key_value(q, key, v, sizeof(v)) != ESP_OK) return 0;
+  return strtoull(v, nullptr, 10);
+}
+
 static esp_err_t matter_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   const PairStatus st = pair_status();
@@ -348,7 +362,8 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
   send(req, kHead);
   if (st.state == PairState::Running) send(req, "<meta http-equiv=refresh content=3>");
   send(req, "</head><body><main><h1>Matter2Supla: urządzenia</h1>"
-            "<nav class=row><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a><a class=b href=\"/haslo\">Hasło</a></nav>");
+            "<nav class=row><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a><a class=b href=\"/haslo\">Hasło</a>"
+            "<a class=b href=\"/zaawansowane\">Zaawansowane</a></nav>");
 
   if (update_available()) {
     char banner[200];
@@ -390,14 +405,14 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
       snprintf(row, sizeof(row), "<tr class=sub><td>%d</td><td>&#8627; licznik energii<br><small>węzeł %llu, ep %u%s</small></td>", i,
                (unsigned long long)e->node, (unsigned)e->endpoint, fallback_note(e->node));
     } else {
-      snprintf(row, sizeof(row), "<tr><td>%d</td><td>%s<br><small>węzeł %llu, ep %u%s</small></td>", i, kind_label(e->kind),
+      snprintf(row, sizeof(row), "<tr><td>%d</td><td>%s<br><small>węzeł %llu, ep %u%s</small></td>", i, kind_name(e->kind),
                (unsigned long long)e->node, (unsigned)e->endpoint, fallback_note(e->node));
     }
     send(req, row);
     send_state(req, desc, entry_color(i), level);
     send(req, "<td><div class=act>");
-    if (controllable(e)) send_locate(req, i, -1, level != 2);
-    if ((e->kind == kKindLight || e->kind == kKindRgbLight) && group_count() < kMaxGroups) send_to_group(req, i);
+    if (controllable(e) && !(e->flags & kEntryDetached)) send_locate(req, i, -1, level != 2);
+    if ((e->kind == kKindLight || e->kind == kKindRgbLight) && !(e->flags & kEntryDetached) && group_count() < kMaxGroups) send_to_group(req, i);
     send(req, "</div></td></tr>");
     if (!is_group) continue;
     for (int m = 0; m < entry_member_count(i); m++) {
@@ -425,8 +440,23 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
   } else if (!thread) {
     send(req, "<p class=muted>Parowanie wymaga sieci Thread (przycisk wyżej).</p></div>");
   } else {
+    // Zamiana urządzenia (z zakładki Zaawansowane): nowe urządzenie przejmuje kanały starego węzła.
+    char places[200];
+    const uint64_t replace = query_node(req, "replace");
+    const bool replacing = replace != 0 && node_summary(replace, places, sizeof(places));
+    if (replacing) {
+      char b[400];
+      snprintf(b, sizeof(b), "<p class=warn id=rp><b>Zamiana urządzenia:</b> nowe urządzenie przejmie miejsca węzła %llu (%s). Typ zostanie rozpoznany "
+               "automatycznie; rodzaje kanałów muszą się zgadzać. <a href=\"/matter\">Anuluj</a></p>", (unsigned long long)replace, places);
+      send(req, b);
+    }
     send(req, "<form method=post id=pf>");
     send_csrf(req);
+    if (replacing) {
+      char b[64];
+      snprintf(b, sizeof(b), "<input type=hidden name=replace value=%llu>", (unsigned long long)replace);
+      send(req, b);
+    }
     send(req,
          "<input type=hidden name=action value=pair>"
          "<p class=muted>Urządzenie musi być w trybie parowania. Zrób zdjęcie kodu QR z naklejki albo wpisz kod ręcznie.</p>"
@@ -434,12 +464,13 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
          "<input type=file accept=\"image/*\" capture=environment id=pcam style=display:none>"
          "<input type=file accept=\"image/*\" id=pgal style=display:none>"
          "<p class=muted id=qrmsg>Kod najlepiej na środku kadru, z bliska i bez odblasków.</p>"
-         "<p>Kod parowania<input name=code id=code placeholder=\"MT:... albo 11 cyfr\" maxlength=40 autocomplete=off autocapitalize=characters spellcheck=false required></p>"
+         "<p>Kod parowania<input name=code id=code placeholder=\"MT:... albo 11 cyfr\" maxlength=40 autocomplete=off autocapitalize=characters spellcheck=false required></p>");
+    send(req, replacing ? "<p style=display:none><select name=profile id=prof><option value=auto>auto</option></select></p>" :
          "<p>Typ urządzenia<select name=profile id=prof><option value=auto>Rozpoznaj automatycznie (zalecane)</option>"
          "<option value=grillplats>GRILLPLATS (przekaźnik + licznik energii), wymuś</option>"
          "<option value=light>Żarówka z regulacją bieli (KAJPLATS WS)</option><option value=rgb>Żarówka kolorowa RGB (KAJPLATS CWS)</option>"
          "<option value=relay>Gniazdko / przełącznik (sam przekaźnik)</option></select></p>");
-    if (group_count() > 0) {
+    if (group_count() > 0 && !replacing) {
       send(req, "<p id=gp>Kanał SUPLA dla żarówki<select name=group id=grp><option value=-1>osobny kanał</option>");
       for (int g = 0; g < group_count(); g++) {
         const Group* grp = group_get(g);
@@ -450,14 +481,18 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
       }
       send(req, "</select></p>");
     }
-    send(req, "<button id=pb>Paruj</button></form>"
-              "<details><summary>Nowa grupa świateł</summary><p class=muted>Grupa to jeden kanał SUPLA dla wielu żarówek tego samego rodzaju "
-              "(same z regulacją bieli albo same RGB). Po utworzeniu wybierz ją przy parowaniu żarówki. Kanał grupy pojawia się w SUPLA "
-              "po restarcie bramki, który następuje po sparowaniu.</p><form method=post>");
-    send_csrf(req);
-    send(req, "<input type=hidden name=action value=newgroup><p>Rodzaj<select name=kind><option value=light>żarówki z regulacją bieli</option>"
-              "<option value=rgb>żarówki kolorowe RGB</option></select></p><button>Utwórz grupę</button></form></details></div>"
-              "<script src=\"/jsqr.js\"></script>");
+    if (replacing) {
+      send(req, "<button id=pb>Paruj i zamień</button></form></div><script src=\"/jsqr.js\"></script>");
+    } else {
+      send(req, "<button id=pb>Paruj</button></form>"
+                "<details><summary>Nowa grupa świateł</summary><p class=muted>Grupa to jeden kanał SUPLA dla wielu żarówek tego samego rodzaju "
+                "(same z regulacją bieli albo same RGB). Po utworzeniu wybierz ją przy parowaniu żarówki. Kanał grupy pojawia się w SUPLA "
+                "po restarcie bramki, który następuje po sparowaniu.</p><form method=post>");
+      send_csrf(req);
+      send(req, "<input type=hidden name=action value=newgroup><p>Rodzaj<select name=kind><option value=light>żarówki z regulacją bieli</option>"
+                "<option value=rgb>żarówki kolorowe RGB</option></select></p><button>Utwórz grupę</button></form></details></div>"
+                "<script src=\"/jsqr.js\"></script>");
+    }
     send(req, kPairScript);
   }
 
@@ -491,7 +526,9 @@ static esp_err_t matter_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
     }
     *w = 0;
     post.getValue("group", groupv, sizeof(groupv));
-    pair_start(code, profile, groupv[0] ? atoi(groupv) : -1);
+    char rep[24] = {};
+    post.getValue("replace", rep, sizeof(rep));
+    pair_start(code, profile, groupv[0] ? atoi(groupv) : -1, rep[0] ? strtoull(rep, nullptr, 10) : 0);
   } else if (strcmp(action, "identify") == 0) {
     char ch[8] = {}, mm[8] = {}, js[4] = {};
     post.getValue("ch", ch, sizeof(ch));
@@ -519,6 +556,167 @@ static esp_err_t matter_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
   }
   httpd_resp_set_status(req, "303 See Other");
   httpd_resp_set_hdr(req, "Location", "/matter");
+  return httpd_resp_send(req, nullptr, 0);
+}
+
+// ------------------------------------------------------------------------------------------------------------ /zaawansowane
+// Zamiana i odłączanie urządzeń. Kanałów SUPLA nie wolno usuwać, więc zmienia się tylko urządzenie za kanałem.
+
+// Węzły z rejestru (także odłączone) i z grup, bez powtórzeń.
+static int collect_nodes(uint64_t* out, int max) {
+  int n = 0;
+  auto add = [&](uint64_t node) {
+    if (node == 0) return;
+    for (int i = 0; i < n; i++)
+      if (out[i] == node) return;
+    if (n < max) out[n++] = node;
+  };
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (e && e->kind != kKindLightGroup && e->kind != kKindRgbLightGroup) add(e->node);
+  }
+  for (int g = 0; g < group_count(); g++) {
+    const Group* grp = group_get(g);
+    for (int k = 0; grp && k < grp->count; k++) add(grp->m[k].node);
+  }
+  return n;
+}
+
+// Stan węzła do listy: opis pierwszego nieodłączonego kanału albo miejsca w grupie; false, gdy węzeł jest tylko odłączony.
+static bool node_state(uint64_t node, char* desc, size_t size, bool* has_channel) {
+  *has_channel = false;
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (!e || e->node != node || e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup) continue;
+    if (e->flags & kEntryDetached) continue;
+    *has_channel = true;
+    entry_describe(i, desc, size);
+    return true;
+  }
+  for (int i = 0; i < registry_count(); i++) {
+    for (int m = 0; m < entry_member_count(i); m++) {
+      uint64_t mn = 0;
+      uint16_t me = 0;
+      int32_t color = -1;
+      if (entry_member_info(i, m, &mn, &me, desc, size, &color) && mn == node) return true;
+    }
+  }
+  if (node_in_use(node)) {  // w grupie od ostatniego restartu (skład grup działa po restarcie)
+    snprintf(desc, size, "w grupie (po restarcie)");
+    return true;
+  }
+  snprintf(desc, size, "odłączone, kanały wolne (offline)");
+  return false;
+}
+
+static void send_pair_banner(httpd_req_t* req) {
+  const PairStatus st = pair_status();
+  if (st.state == PairState::Idle) return;
+  send(req, st.state == PairState::Success ? "<div class=box><p class=ok>" : (st.state == PairState::Failed ? "<div class=box><p class=err>" : "<div class=box><p>"));
+  send_escaped(req, st.message);
+  send(req, "</p></div>");
+}
+
+static esp_err_t advanced_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  send(req, kHead);
+  if (pair_status().state == PairState::Running) send(req, "<meta http-equiv=refresh content=3>");
+  send(req, "</head><body><main><h1>Matter2Supla: zaawansowane</h1>"
+            "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a>"
+            "<a class=b href=\"/haslo\">Hasło</a></nav>");
+  if (g_web_msg[0]) {
+    send(req, strncmp(g_web_msg, "Nie ", 4) == 0 ? "<div class=box><p class=err>" : "<div class=box><p class=ok>");
+    send_escaped(req, g_web_msg);
+    send(req, "</p></div>");
+    g_web_msg[0] = 0;
+  }
+  send_pair_banner(req);
+
+  send(req, "<div class=box><h3>Zamiana i odłączanie urządzeń</h3><p class=muted>Kanałów SUPLA nie da się usunąć (konflikt kanałów), ale można zmienić "
+            "urządzenie za kanałem: numer kanału, nazwa i historia w SUPLA zostają. <b>Zamień</b>: sparuj nowe urządzenie tego samego rodzaju, które "
+            "przejmie kanały i miejsca w grupach starego (np. gniazdko po awarii). <b>Odłącz</b>: kanały zostają w SUPLA jako wolne (offline), "
+            "a żarówka znika z grupy; wolny kanał można potem przejąć przez Zamień. Urządzenia nie są rozparowywane: odłączone urządzenie, jeśli "
+            "działa, trzeba zresetować, zanim sparujesz je gdzie indziej. Każda zmiana kończy się restartem bramki.</p>"
+            "<table class=ch><tr class=h><th>Węzeł</th><th>Miejsca</th><th>Stan</th><th></th></tr>");
+  static uint64_t nodes[kMaxEntries + kMaxGroups * kMaxMembers];
+  const int n = collect_nodes(nodes, sizeof(nodes) / sizeof(nodes[0]));
+  for (int i = 0; i < n; i++) {
+    char places[200], desc[128], b[700];
+    node_summary(nodes[i], places, sizeof(places));
+    bool has_channel = false;
+    const bool in_use = node_state(nodes[i], desc, sizeof(desc), &has_channel);
+    snprintf(b, sizeof(b), "<tr%s><td>%llu</td><td><small>%s</small></td>", in_use ? "" : " class=dead", (unsigned long long)nodes[i], places[0] ? places : "-");
+    send(req, b);
+    send_state(req, desc, -1, in_use ? state_level(desc) : 2);
+    snprintf(b, sizeof(b), "<td><div class=act><a class=s href=\"/matter?replace=%llu#rp\">%s</a>", (unsigned long long)nodes[i], in_use ? "Zamień" : "Podłącz nowe");
+    send(req, b);
+    if (!in_use) {  // odłączony przez pomyłkę albo urządzenie wróciło: to samo urządzenie z powrotem na swoje kanały
+      snprintf(b, sizeof(b), "<form method=post onsubmit=\"return confirm('Podłączyć węzeł %llu z powrotem do jego kanałów? Bramka się zrestartuje.')\">",
+               (unsigned long long)nodes[i]);
+      send(req, b);
+      send_csrf(req);
+      snprintf(b, sizeof(b), "<input type=hidden name=action value=assign><input type=hidden name=old value=%llu><input type=hidden name=new value=%llu>"
+               "<button class=\"s s2\">Podłącz ponownie</button></form>", (unsigned long long)nodes[i], (unsigned long long)nodes[i]);
+      send(req, b);
+    }
+    if (in_use) {
+      snprintf(b, sizeof(b), "<form method=post onsubmit=\"return confirm('Odłączyć węzeł %llu? %s Bramka się zrestartuje.')\">",
+               (unsigned long long)nodes[i], has_channel ? "Jego kanały zostaną w SUPLA jako wolne (offline)." : "Żarówka zniknie z grupy.");
+      send(req, b);
+      send_csrf(req);
+      snprintf(b, sizeof(b), "<input type=hidden name=action value=detach><input type=hidden name=node value=%llu><button class=\"s s2\">%s</button></form>",
+               (unsigned long long)nodes[i], has_channel ? "Odłącz" : "Usuń z grupy");
+      send(req, b);
+    }
+    send(req, "</div></td></tr>");
+  }
+  if (n == 0) send(req, "<tr><td colspan=4>Brak urządzeń.</td></tr>");
+  send(req, "</table></div>");
+
+  // Urządzenie sparowane, ale bez kanału (np. zamiana nie przeszła, bo nie udało się rozpoznać typu): przypięcie po numerze węzła.
+  if (n > 0 && pair_status().state != PairState::Running) {
+    send(req, "<div class=box><h3>Przypisz sparowane urządzenie</h3><p class=muted>Gdy nowe urządzenie zostało sparowane, ale nie przejęło "
+              "kanałów (komunikat po parowaniu podaje jego numer węzła), wskaż je tutaj. Bramka odczyta jego typ i podepnie je pod miejsca wybranego węzła.</p>"
+              "<form method=post onsubmit=\"return confirm('Podpiąć nowy węzeł pod miejsca wybranego? Bramka się zrestartuje.')\">");
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=assign><p>Zastępowany węzeł<select name=old>");
+    for (int i = 0; i < n; i++) {
+      char places[200], b[300];
+      node_summary(nodes[i], places, sizeof(places));
+      snprintf(b, sizeof(b), "<option value=%llu>%llu (%s)</option>", (unsigned long long)nodes[i], (unsigned long long)nodes[i], places);
+      send(req, b);
+    }
+    send(req, "</select></p><p>Numer nowego węzła<input name=new type=number min=1 required></p><button>Przypisz</button></form></div>");
+  }
+  send(req, kMatterScript);
+  send(req, "</main></body></html>");
+  return httpd_resp_sendstr_chunk(req, nullptr);
+}
+
+static esp_err_t advanced_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, void*) {
+  char action[16] = {}, a[24] = {}, b[24] = {};
+  post.getValue("action", action, sizeof(action));
+  if (strcmp(action, "detach") == 0) {
+    post.getValue("node", a, sizeof(a));
+    const uint64_t node = strtoull(a, nullptr, 10);
+    if (node_detach(node) > 0) {
+      snprintf(g_web_msg, sizeof(g_web_msg), "Węzeł %llu odłączony. Bramka restartuje się.", (unsigned long long)node);
+      schedule_restart(3000);
+    } else {
+      snprintf(g_web_msg, sizeof(g_web_msg), "Nie odłączono węzła %llu (nie ma go w kanałach ani grupach).", (unsigned long long)node);
+    }
+  } else if (strcmp(action, "assign") == 0) {
+    post.getValue("old", a, sizeof(a));
+    post.getValue("new", b, sizeof(b));
+    const uint64_t old_node = strtoull(a, nullptr, 10), new_node = strtoull(b, nullptr, 10);
+    if (new_node == 0 || node_in_use(new_node)) {
+      snprintf(g_web_msg, sizeof(g_web_msg), "Nie przypisano: węzeł %llu jest już w użyciu albo numer jest błędny.", (unsigned long long)new_node);
+    } else if (detect_start(new_node, false, -1, old_node) != ESP_OK) {
+      snprintf(g_web_msg, sizeof(g_web_msg), "Nie przypisano: trwa inne parowanie.");
+    }
+  }
+  httpd_resp_set_status(req, "303 See Other");
+  httpd_resp_set_hdr(req, "Location", "/zaawansowane");
   return httpd_resp_send(req, nullptr, 0);
 }
 
@@ -716,6 +914,7 @@ static Supla::EspIdfWebServer::CustomPage g_page_matter;
 static Supla::EspIdfWebServer::CustomPage g_page_ota;
 static Supla::EspIdfWebServer::CustomPage g_page_jsqr;
 static Supla::EspIdfWebServer::CustomPage g_page_haslo;
+static Supla::EspIdfWebServer::CustomPage g_page_advanced;
 
 void web_register(Supla::EspIdfWebServer* server) {
   g_server = server;
@@ -734,6 +933,11 @@ void web_register(Supla::EspIdfWebServer* server) {
   g_page_haslo.getHandler = haslo_get;
   g_page_haslo.postHandler = haslo_post;
   g_page_haslo.factoryDefaultPolicy = Supla::EspIdfWebServer::CustomPageFactoryDefaultPolicy::AllowWithoutPassword;
+  g_page_advanced.uri = "/zaawansowane";
+  g_page_advanced.getHandler = advanced_get;
+  g_page_advanced.postHandler = advanced_post;
+  g_page_advanced.factoryDefaultPolicy = Supla::EspIdfWebServer::CustomPageFactoryDefaultPolicy::AllowWithoutPassword;
+  if (!server->registerCustomPage(&g_page_advanced)) ESP_LOGW(TAG, "nie zarejestrowano /zaawansowane");
   if (!server->registerCustomPage(&g_page_haslo)) ESP_LOGW(TAG, "nie zarejestrowano /haslo");
   if (!server->registerCustomPage(&g_page_jsqr)) ESP_LOGW(TAG, "nie zarejestrowano /jsqr.js");
   if (!server->registerCustomPage(&g_page_matter)) ESP_LOGW(TAG, "nie zarejestrowano /matter");

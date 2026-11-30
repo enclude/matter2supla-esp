@@ -93,12 +93,19 @@ EpInfo* ep_get(uint16_t endpoint) {
 
 bool g_detect_dry = false;
 int g_pair_group = -1;        // numer grupy, do której trafia nowa żarówka (-1: osobny kanał)
+uint64_t g_replace_node = 0;  // zamiana: nowe urządzenie przejmuje kanały tego węzła (0: zwykłe dodanie kanałów)
+FoundChannel g_found[16];     // zamiana: kanały rozpoznane na nowym urządzeniu
+int g_found_count = 0;
 bool g_group_mismatch = false;  // żarówka nie pasuje rodzajem (biel/RGB) do wybranej grupy
 
 // Dodaje żarówkę: jako osobny kanał albo, gdy wybrano grupę, jako jej członka (rodzaj musi pasować do grupy).
 int add_light(uint64_t node, uint16_t endpoint, uint8_t kind);
 // Dodaje kanał, a w trybie próbnym tylko go loguje (zwraca 1, jakby został dodany).
 int add_kind(uint64_t node, uint16_t endpoint, uint8_t kind) {
+  if (g_replace_node != 0) {  // zamiana: tylko zbieramy rodzaje kanałów, przypisanie robi node_replace
+    if (g_found_count < 16) g_found[g_found_count++] = FoundChannel{endpoint, kind};
+    return 1;
+  }
   if (g_detect_dry) {
     ESP_LOGI(TAG, "  (próba) węzeł %llu ep %u rodzaj %u", (unsigned long long)node, endpoint, kind);
     return 1;
@@ -107,7 +114,7 @@ int add_kind(uint64_t node, uint16_t endpoint, uint8_t kind) {
 }
 
 int add_light(uint64_t node, uint16_t endpoint, uint8_t kind) {
-  if (g_pair_group < 0) return add_kind(node, endpoint, kind);
+  if (g_pair_group < 0 || g_replace_node != 0) return add_kind(node, endpoint, kind);
   const Group* g = group_get(g_pair_group);
   if (g == nullptr || g->kind != kind) {
     g_group_mismatch = true;
@@ -123,6 +130,7 @@ int add_light(uint64_t node, uint16_t endpoint, uint8_t kind) {
 void detect_finish(bool ok) {
   const uint64_t node = g_detect_node;
   int added = 0;
+  g_found_count = 0;
   bool color_only = false;
   // Węzeł z czujnikami środowiskowymi nie dostaje przekaźnika z samego klastra OnOff (np. ALPSTUGA ma go na endpoincie z pomiarami).
   bool has_sensor = false;
@@ -164,6 +172,32 @@ void detect_finish(bool ok) {
     g_group_mismatch = false;
     g_pair_group = -1;
     set_status(PairState::Failed, node, "Ta żarówka nie pasuje rodzajem (biel albo kolor RGB) do wybranej grupy. Grupa musi być jednorodna.");
+    return;
+  }
+  if (g_replace_node != 0) {
+    const uint64_t old_node = g_replace_node;
+    g_replace_node = 0;
+    char msg[160];
+    if (!ok || g_found_count == 0) {
+      snprintf(msg, sizeof(msg), "Sparowano jako węzeł %llu, ale nie rozpoznano typu, więc nie zastąpiono węzła %llu. Spróbuj w Zaawansowanych: przypisz węzeł %llu.",
+               (unsigned long long)node, (unsigned long long)old_node, (unsigned long long)node);
+      set_status(PairState::Failed, node, msg);
+      return;
+    }
+    if (g_detect_dry) {
+      for (int k = 0; k < g_found_count; k++) ESP_LOGI(TAG, "  (próba zamiany) ep %u rodzaj %u", g_found[k].endpoint, g_found[k].kind);
+      set_status(PairState::Idle, node, "Próba rozpoznawania zakończona (patrz log).");
+      return;
+    }
+    char why[120];
+    if (node_replace(old_node, node, g_found, g_found_count, why, sizeof(why)) < 0) {
+      snprintf(msg, sizeof(msg), "Węzeł %llu nie zastąpił %llu: %s", (unsigned long long)node, (unsigned long long)old_node, why);
+      set_status(PairState::Failed, node, msg);
+      return;
+    }
+    snprintf(msg, sizeof(msg), "%s Bramka restartuje się.", why);
+    set_status(PairState::Success, node, msg);
+    schedule_restart(6000);
     return;
   }
   if (g_detect_dry) {   // tryb próbny: tylko zgłasza, co zostałoby dodane (kanały SUPLA są trwałe, nic nie zapisujemy)
@@ -288,7 +322,8 @@ void detect_task(void*) {
 static void on_success(chip::ScopedNodeId peer) {
   const uint64_t node = peer.GetNodeId();
   bool added = false;
-  if (g_profile[0] == 0 || strcmp(g_profile, "auto") == 0) {
+  // Zamiana zawsze rozpoznaje typ (rodzaje kanałów muszą się zgadzać ze starym urządzeniem).
+  if (g_profile[0] == 0 || strcmp(g_profile, "auto") == 0 || g_replace_node != 0) {
     g_detect_dry = false;   // parowanie zawsze zapisuje kanały (tryb próbny dotyczy tylko komendy detect)
     g_detect_node = node;
     set_status(PairState::Running, node, "Sparowano. Rozpoznaję typ urządzenia...");
@@ -317,10 +352,11 @@ static void on_success(chip::ScopedNodeId peer) {
   schedule_restart(6000);
 }
 
-esp_err_t detect_start(uint64_t node, bool dry, int group) {
+esp_err_t detect_start(uint64_t node, bool dry, int group, uint64_t replace_node) {
   if (pair_status().state == PairState::Running) return ESP_ERR_INVALID_STATE;
   g_detect_dry = dry;
   g_pair_group = group;
+  g_replace_node = replace_node;
   g_detect_node = node;
   set_status(PairState::Running, node, "Rozpoznaję typ urządzenia...");
   return xTaskCreate(detect_task, "m2s_detect", 6144, nullptr, 5, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
@@ -334,20 +370,6 @@ static void on_failure(chip::ScopedNodeId peer, CHIP_ERROR error, chip::Controll
   set_status(PairState::Failed, peer.GetNodeId(), msg);
 }
 
-static uint64_t next_node_id() {
-  uint64_t max_node = 1233;
-  for (int i = 0; i < registry_count(); i++) {
-    const Entry* e = registry_get(i);
-    if (e && e->node > max_node) max_node = e->node;
-  }
-  // Żarówki w grupach nie mają własnych wpisów w rejestrze kanałów, a ich numery węzłów też są zajęte.
-  for (int g = 0; g < group_count(); g++) {
-    const Group* grp = group_get(g);
-    for (int k = 0; grp && k < grp->count; k++)
-      if (grp->m[k].node > max_node) max_node = grp->m[k].node;
-  }
-  return max_node + 1;
-}
 
 bool thread_active() {
   otOperationalDatasetTlvs tlvs = {};
@@ -369,9 +391,10 @@ esp_err_t thread_create() {
   return err == OT_ERROR_NONE ? ESP_OK : ESP_FAIL;
 }
 
-esp_err_t pair_start(const char* payload, const char* profile, int group) {
-  g_pair_group = group;
+esp_err_t pair_start(const char* payload, const char* profile, int group, uint64_t replace_node) {
   if (pair_status().state == PairState::Running) return ESP_ERR_INVALID_STATE;
+  g_pair_group = replace_node ? -1 : group;
+  g_replace_node = replace_node;
   bool digits = payload != nullptr && payload[0] != 0;
   for (const char* c = payload; digits && *c; c++) digits = (*c >= '0' && *c <= '9');
   if (payload == nullptr || (strncmp(payload, "MT:", 3) != 0 && !(digits && (strlen(payload) == 11 || strlen(payload) == 21)))) {
@@ -387,7 +410,9 @@ esp_err_t pair_start(const char* payload, const char* profile, int group) {
     return ESP_FAIL;
   }
   snprintf(g_profile, sizeof(g_profile), "%s", profile ? profile : "auto");
-  const uint64_t node = next_node_id();
+  // Numer zapisany od razu: urządzenie może skończyć sparowane, ale bez kanału, a jego numer w fabric jest już zajęty.
+  const uint64_t node = node_id_next();
+  node_id_commit(node);
   controller::pairing_command_callbacks_t callbacks = {};
   callbacks.commissioning_success_callback = on_success;
   callbacks.commissioning_failure_callback = on_failure;

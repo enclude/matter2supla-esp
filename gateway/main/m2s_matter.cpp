@@ -43,6 +43,7 @@ void matter_set_callbacks(const MatterCallbacks& callbacks) {
 }
 
 esp_err_t matter_subscribe_onoff(uint64_t node, uint16_t endpoint) {
+  if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
   esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
   attribute_report_cb_t on_attr = [](uint64_t n, const chip::app::ConcreteDataAttributePath& path,
                                      chip::TLV::TLVReader* data, const chip::app::StatusIB& status) {
@@ -118,6 +119,7 @@ static esp_err_t SubscribeCluster(uint64_t node, uint16_t endpoint, uint32_t clu
 }
 
 esp_err_t matter_subscribe_meter(uint64_t node, uint16_t endpoint) {
+  if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
   esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
   esp_err_t a = SubscribeCluster(node, endpoint, kClusterPower);
   esp_err_t b = SubscribeCluster(node, endpoint, kClusterEnergy);
@@ -235,6 +237,7 @@ static void OnNodeAttr(uint64_t n, const chip::app::ConcreteDataAttributePath& p
 }
 
 esp_err_t matter_subscribe_node(uint64_t node) {
+  if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
   esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
   auto* cmd = chip::Platform::New<subscribe_command>(
       node, static_cast<uint16_t>(0xFFFF), kAnyAttribute, kAnyAttribute, SUBSCRIBE_ATTRIBUTE,
@@ -249,6 +252,7 @@ esp_err_t matter_subscribe_node(uint64_t node) {
 }
 
 esp_err_t matter_subscribe_light(uint64_t node, uint16_t endpoint, bool) {
+  if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
   // Jedna subskrypcja całego endpointu (wszystkie klastry i atrybuty) zamiast osobnej na każdy atrybut: kilka równoległych subskrypcji
   // do jednego węzła gubiło część raportów początkowych. OnLightAttr wybiera OnOff, poziom i barwę; zmiany zgłaszane są tylko przy zmianie.
   esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
@@ -256,6 +260,7 @@ esp_err_t matter_subscribe_light(uint64_t node, uint16_t endpoint, bool) {
 }
 
 esp_err_t matter_set_color(uint64_t node, uint16_t endpoint, uint8_t level, uint8_t hue, uint8_t saturation) {
+  if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
   esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
   char json[112];
   snprintf(json, sizeof(json), "{\"0:U8\": %u, \"1:U8\": %u, \"2:U16\": 0, \"3:U8\": 1, \"4:U8\": 1}", (unsigned)hue, (unsigned)saturation);
@@ -265,6 +270,7 @@ esp_err_t matter_set_color(uint64_t node, uint16_t endpoint, uint8_t level, uint
 }
 
 esp_err_t matter_set_light(uint64_t node, uint16_t endpoint, uint8_t level, uint16_t mireds) {
+  if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
   esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
   char json[96];
   // OptionsMask/OptionsOverride = 1: wykonaj polecenie także przy zgaszonym świetle (wymagane przez żarówki IKEA).
@@ -277,12 +283,14 @@ esp_err_t matter_set_light(uint64_t node, uint16_t endpoint, uint8_t level, uint
 }
 
 esp_err_t matter_set_onoff(uint64_t node, uint16_t endpoint, bool on) {
+  if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
   esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
   return send_invoke_cluster_command(node, endpoint, kClusterOnOff, on ? kCmdOn : kCmdOff, nullptr);
 }
 
 // Identify (klaster 0x0003, komenda 0): urządzenie miga/sygnalizuje się przez podaną liczbę sekund.
 esp_err_t matter_identify(uint64_t node, uint16_t endpoint, uint16_t seconds) {
+  if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
   esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
   char json[32];
   snprintf(json, sizeof(json), "{\"0:U16\": %u}", (unsigned)seconds);

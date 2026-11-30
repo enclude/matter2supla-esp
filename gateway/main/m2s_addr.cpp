@@ -56,21 +56,8 @@ static int g_count = 0;
 static SemaphoreHandle_t g_mutex = nullptr;
 static uint64_t g_own_cfid = 0;  // skrócony identyfikator fabric bramki (0 = jeszcze nieznany)
 
-// Węzeł ma kanał SUPLA albo należy do grupy świateł. Tylko takie węzły zapamiętujemy: po ponownym parowaniu urządzenie dostaje nowy
-// numer węzła, a stary wpis przestaje być potrzebny.
-static bool node_in_use(uint64_t node) {
-  if (node == 0) return false;
-  for (int i = 0; i < registry_count(); i++) {
-    const Entry* e = registry_get(i);
-    if (e && e->node == node) return true;
-  }
-  for (int g = 0; g < group_count(); g++) {
-    const Group* grp = group_get(g);
-    for (int k = 0; grp && k < grp->count; k++)
-      if (grp->m[k].node == node) return true;
-  }
-  return false;
-}
+// node_in_use (m2s_supla): węzeł ma nieodłączony kanał SUPLA albo należy do grupy. Tylko takie węzły zapamiętujemy: po ponownym
+// parowaniu albo zamianie urządzenie dostaje nowy numer węzła, a stary wpis przestaje być potrzebny.
 
 static void load() {
   nvs_handle_t h;

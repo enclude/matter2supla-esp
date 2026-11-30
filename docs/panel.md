@@ -9,6 +9,7 @@ Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powin
 | `/` | ustawienia SUPLA i Wi-Fi (z portu `supla-device`) |
 | `/matter` | lista kanałów ze stanem (odświeżana co 30 s), przyciski „Lokalizuj” (urządzenie miga) i „Zamień w grupę” (pojedyncze światło -> grupa świateł), parowanie (zdjęcie kodu QR aparatem lub z galerii telefonu, kod `MT:...` albo 11-cyfrowy kod ręczny), wybór typu (domyślnie rozpoznawanie automatyczne) i kanału dla żarówki, nowa grupa świateł |
 | `/ota` | aktualizacja firmware: sprawdzenie najnowszej wersji w wydaniach GitHub i aktualizacja jednym przyciskiem; można też podać własny adres HTTPS pliku aplikacji. Bramka zapisuje obraz do drugiej partycji OTA i restartuje się; przy błędzie albo awarii zostaje poprzednie firmware. Szczegóły: [aktualizacje.md](aktualizacje.md) |
+| `/zaawansowane` | zamiana i odłączanie urządzeń (np. po awarii), usuwanie żarówek z grup, przypisanie sparowanego urządzenia do kanałów innego węzła; szczegóły w [urzadzenia.md](urzadzenia.md#zamiana-i-odłączanie-urządzeń) |
 | `/haslo` | hasło panelu |
 
 ### Zrzuty ekranu
@@ -22,6 +23,12 @@ Ta sama strona na telefonie (Pixel 9a, ekran 412 px CSS). Na ekranach węższych
 <img src="img/panel-matter-telefon.png" alt="Panel: urządzenia Matter na telefonie" width="360">
 
 W kolumnie stanu kolor pomarańczowy oznacza grupę, w której część żarówek nie odpowiada, a czerwony kanał offline. Dopisek przy węźle „adres zapamiętany (brak rejestracji SRP)” oznacza urządzenie osiągane z zapisanego adresu ([urzadzenia.md](urzadzenia.md)).
+
+Zamiana i odłączanie urządzeń (`/zaawansowane`), na komputerze i na telefonie:
+
+![Panel: zaawansowane](img/panel-zaawansowane.png)
+
+<img src="img/panel-zaawansowane-telefon.png" alt="Panel: zaawansowane na telefonie" width="360">
 
 Aktualizacja firmware (`/ota`) i hasło panelu (`/haslo`):
 
@@ -42,12 +49,14 @@ Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie komendy zaczynają 
 
 | Komenda | Działanie |
 | --- | --- |
-| `m2s pair <MT:kod lub 11 cyfr> [auto\|grillplats\|relay\|light\|rgb]` | parowanie; numer węzła nadawany automatycznie |
-| `m2s group new cct\|rgb`, `m2s group add <grupa> <węzeł> <endpoint> cct\|rgb`, `m2s group convert <kanał>`, `m2s group list` | grupy świateł (jeden kanał, wiele żarówek); parowanie do grupy: `m2s pair <kod> auto group <N>`; `convert` zamienia kanał pojedynczego światła w grupę (potem `m2s supla restart`) |
+| `m2s pair <MT:kod lub 11 cyfr> [auto\|grillplats\|relay\|light\|rgb] [replace <węzeł>]` | parowanie; numer węzła nadawany automatycznie; `replace` = nowe urządzenie przejmuje kanały i miejsca w grupach podanego węzła |
+| `m2s group new cct\|rgb`, `m2s group add <grupa> <węzeł> <endpoint> cct\|rgb`, `m2s group convert <kanał>`, `m2s group remove <grupa> <żarówka>`, `m2s group list` | grupy świateł (jeden kanał, wiele żarówek); parowanie do grupy: `m2s pair <kod> auto group <N>`; `convert` zamienia kanał pojedynczego światła w grupę (potem `m2s supla restart`) |
 | `m2s detect <węzeł> [dry]` | ponowne rozpoznanie typu już sparowanego urządzenia; `dry` tylko loguje wynik, bez dodawania kanałów |
 | `m2s add <węzeł> <endpoint> <typ>` lub `m2s add <węzeł> grillplats` | ręczne dodanie kanału |
 | `m2s list` | lista kanałów wraz ze stanem |
 | `m2s identify <kanał> [żarówka]` | lokalizacja (urządzenie miga 10 s); dla grupy bez numeru żarówki migają wszystkie |
+| `m2s detach <węzeł>` | odłącza urządzenie: kanały zostają jako wolne (offline), żarówka znika z grup; potem `m2s supla restart` |
+| `m2s replace <stary> <nowy>` | sparowany wcześniej węzeł przejmuje miejsca starego (ten sam numer = ponowne podłączenie odłączonego) |
 | `m2s addr` | zapamiętane adresy węzłów i to, czy są teraz zarejestrowane w SRP |
 | `m2s supla server <host>` / `email <adres>` / `status` / `restart` | konto SUPLA |
 | `m2s cfgmode` | tryb konfiguracji (punkt dostępowy) |

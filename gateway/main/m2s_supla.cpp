@@ -130,7 +130,7 @@ int group_create(uint8_t member_kind) {
 int group_from_channel(int index) {
   if (index < 0 || index >= g_count || g_group_count >= kMaxGroups) return -1;
   Entry& e = g_entries[index];
-  if (e.kind != kKindLight && e.kind != kKindRgbLight) return -1;
+  if ((e.kind != kKindLight && e.kind != kKindRgbLight) || (e.flags & kEntryDetached)) return -1;
   const int g = g_group_count;
   g_groups[g] = Group{e.kind, 1, {0, 0}, {}};
   g_groups[g].m[0] = GroupMember{e.node, e.endpoint, 0};
@@ -159,6 +159,185 @@ bool group_add_member(int group, uint64_t node, uint16_t endpoint, uint8_t membe
   if (g.count >= kMaxMembers) return false;
   g.m[g.count++] = GroupMember{node, endpoint, 0};
   return groups_save();
+}
+
+bool group_remove_member(int group, int member) {
+  if (group < 0 || group >= g_group_count) return false;
+  Group& g = g_groups[group];
+  if (member < 0 || member >= g.count) return false;
+  const Group old = g;
+  for (int k = member; k + 1 < g.count; k++) g.m[k] = g.m[k + 1];
+  g.count--;
+  g.m[g.count] = GroupMember{};
+  if (!groups_save()) {
+    g = old;
+    return false;
+  }
+  ESP_LOGI(TAG, "grupa %d: usunięto żarówkę %llu/%u", group + 1, (unsigned long long)old.m[member].node, (unsigned)old.m[member].endpoint);
+  return true;
+}
+
+const char* kind_name(uint8_t kind) {
+  switch (kind) {
+    case kKindMeter: return "licznik energii";
+    case kKindLightGroup: return "grupa świateł (biel)";
+    case kKindRgbLightGroup: return "grupa świateł (RGB)";
+    case kKindLight: return "światło (biel)";
+    case kKindRgbLight: return "światło RGB";
+    case kKindClimate: return "temperatura i wilgotność";
+    case kKindThermo: return "temperatura";
+    case kKindCo2: return "CO2";
+    case kKindPm25: return "pył PM2.5";
+    case kKindLeak: return "czujnik zalania";
+    case kKindMotion: return "czujnik ruchu";
+    case kKindContact: return "czujnik otwarcia";
+    default: return "przekaźnik";
+  }
+}
+
+// ---- odłączanie i zamiana urządzeń ------------------------------------------------------------------------------------
+// Kanałów SUPLA nie wolno usuwać ani zmieniać ich typu (konflikt kanałów), ale urządzenie za kanałem można zmienić: wpis rejestru
+// jest przepisywany w miejscu, a numer kanału, nazwa i historia w SUPLA zostają. Zmiany działają po restarcie bramki.
+
+static bool is_group_kind(uint8_t kind) { return kind == kKindLightGroup || kind == kKindRgbLightGroup; }
+
+bool node_in_use(uint64_t node) {
+  if (node == 0) return false;
+  for (int i = 0; i < g_count; i++)
+    if (!is_group_kind(g_entries[i].kind) && g_entries[i].node == node && !(g_entries[i].flags & kEntryDetached)) return true;
+  for (int g = 0; g < g_group_count; g++)
+    for (int k = 0; k < g_groups[g].count; k++)
+      if (g_groups[g].m[k].node == node) return true;
+  return false;
+}
+
+int node_detach(uint64_t node) {
+  if (node == 0) return 0;
+  int changed = 0;
+  bool entries_changed = false, groups_changed = false;
+  for (int i = 0; i < g_count; i++) {
+    Entry& e = g_entries[i];
+    if (is_group_kind(e.kind) || e.node != node || (e.flags & kEntryDetached)) continue;
+    e.flags |= kEntryDetached;
+    entries_changed = true;
+    changed++;
+  }
+  for (int g = 0; g < g_group_count; g++) {
+    Group& grp = g_groups[g];
+    for (int k = 0; k < grp.count;) {
+      if (grp.m[k].node != node) {
+        k++;
+        continue;
+      }
+      for (int j = k; j + 1 < grp.count; j++) grp.m[j] = grp.m[j + 1];
+      grp.count--;
+      grp.m[grp.count] = GroupMember{};
+      groups_changed = true;
+      changed++;
+    }
+  }
+  if (entries_changed) registry_save();
+  if (groups_changed) groups_save();
+  ESP_LOGI(TAG, "węzeł %llu odłączony (kanały i członkostwa: %d)", (unsigned long long)node, changed);
+  return changed;
+}
+
+int node_replace(uint64_t old_node, uint64_t new_node, const FoundChannel* found, int found_count, char* msg, size_t msg_size) {
+  // old_node == new_node: ponowne podłączenie odłączonego urządzenia do jego dawnych kanałów.
+  if (old_node == 0 || new_node == 0) {
+    snprintf(msg, msg_size, "Nieprawidłowe numery węzłów.");
+    return -1;
+  }
+  // Najpierw samo dopasowanie (bez zmian): każda pozycja starego węzła dostaje kanał tego samego rodzaju z nowego urządzenia,
+  // przy kilku kandydatach z tym samym numerem endpointu.
+  constexpr int kMax = kMaxEntries + kMaxGroups * kMaxMembers;
+  struct Target { int entry, group, member; uint8_t kind; uint16_t endpoint; int match; };
+  static Target t[kMax];
+  int n = 0;
+  for (int i = 0; i < g_count && n < kMax; i++)
+    if (!is_group_kind(g_entries[i].kind) && g_entries[i].node == old_node)
+      t[n++] = Target{i, -1, -1, g_entries[i].kind, g_entries[i].endpoint, -1};
+  for (int g = 0; g < g_group_count; g++)
+    for (int k = 0; k < g_groups[g].count && n < kMax; k++)
+      if (g_groups[g].m[k].node == old_node) t[n++] = Target{-1, g, k, g_groups[g].kind, g_groups[g].m[k].endpoint, -1};
+  if (n == 0) {
+    snprintf(msg, msg_size, "Węzeł %llu nie ma kanałów ani miejsca w grupie.", (unsigned long long)old_node);
+    return -1;
+  }
+  bool used[16] = {};
+  if (found_count > 16) found_count = 16;
+  for (int pass = 0; pass < 2; pass++)
+    for (int x = 0; x < n; x++) {
+      if (t[x].match >= 0) continue;
+      for (int f = 0; f < found_count; f++) {
+        if (used[f] || found[f].kind != t[x].kind || (pass == 0 && found[f].endpoint != t[x].endpoint)) continue;
+        t[x].match = f;
+        used[f] = true;
+        break;
+      }
+    }
+  for (int x = 0; x < n; x++) {
+    if (t[x].match >= 0) continue;
+    snprintf(msg, msg_size, "Nowe urządzenie nie ma kanału rodzaju „%s”, który miało stare (endpoint %u). Nic nie zmieniono.",
+             kind_name(t[x].kind), (unsigned)t[x].endpoint);
+    return -1;
+  }
+  const bool any_entry = [&] { for (int x = 0; x < n; x++) if (t[x].entry >= 0) return true; return false; }();
+  const bool any_group = [&] { for (int x = 0; x < n; x++) if (t[x].group >= 0) return true; return false; }();
+  for (int x = 0; x < n; x++) {
+    const FoundChannel& f = found[t[x].match];
+    if (t[x].entry >= 0) {
+      Entry& e = g_entries[t[x].entry];
+      e.node = new_node;
+      e.endpoint = f.endpoint;
+      e.flags &= ~kEntryDetached;
+    } else {
+      g_groups[t[x].group].m[t[x].member].node = new_node;
+      g_groups[t[x].group].m[t[x].member].endpoint = f.endpoint;
+    }
+  }
+  if ((any_entry && !registry_save()) || (any_group && !groups_save())) {
+    snprintf(msg, msg_size, "Nie udało się zapisać rejestru.");
+    return -1;
+  }
+  int unused = 0;
+  for (int f = 0; f < found_count; f++) unused += !used[f];
+  if (old_node == new_node)
+    snprintf(msg, msg_size, "Węzeł %llu podłączony ponownie (kanały: %d).", (unsigned long long)new_node, n);
+  else
+    snprintf(msg, msg_size, "Węzeł %llu zastąpił węzeł %llu (kanały i miejsca w grupach: %d%s).", (unsigned long long)new_node,
+             (unsigned long long)old_node, n, unused ? "; pozostałe funkcje nowego urządzenia pominięto" : "");
+  ESP_LOGI(TAG, "%s", msg);
+  return n;
+}
+
+// Licznik numerów węzłów w NVS: urządzenie sparowane bez kanału (nieudane rozpoznanie, odrzucona zamiana) zajmuje swój numer w fabric,
+// więc kolejny nie może dostać tego samego, choć w rejestrze go nie ma.
+static const char kNodeKey[] = "lastnode";
+
+uint64_t node_id_next() {
+  uint64_t max_node = 1233;
+  for (int i = 0; i < g_count; i++)
+    if (g_entries[i].node > max_node) max_node = g_entries[i].node;
+  for (int g = 0; g < g_group_count; g++)
+    for (int k = 0; k < g_groups[g].count; k++)
+      if (g_groups[g].m[k].node > max_node) max_node = g_groups[g].m[k].node;
+  nvs_handle_t h;
+  uint64_t last = 0;
+  if (nvs_open(kNs, NVS_READONLY, &h) == ESP_OK) {
+    nvs_get_u64(h, kNodeKey, &last);
+    nvs_close(h);
+  }
+  return (last > max_node ? last : max_node) + 1;
+}
+
+void node_id_commit(uint64_t node) {
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return;
+  uint64_t last = 0;
+  nvs_get_u64(h, kNodeKey, &last);
+  if (node > last && nvs_set_u64(h, kNodeKey, node) == ESP_OK) nvs_commit(h);
+  nvs_close(h);
 }
 
 // ---- kanał przekaźnika sterowany przez Matter ----------------------------------------------------------------------
@@ -839,7 +1018,7 @@ static void sensors_restore() {
       for (int i = 0; i < g_count; i++) {
         SensorBase* s = g_sensors[i];
         const Entry& e = g_entries[i];
-        if (!s || e.node != r[k].node || e.endpoint != r[k].endpoint || e.kind != r[k].kind) continue;
+        if (!s || (e.flags & kEntryDetached) || e.node != r[k].node || e.endpoint != r[k].endpoint || e.kind != r[k].kind) continue;
         s->temp_.store(r[k].temp);
         s->humi_.store(r[k].humi);
         s->value_.store(r[k].value);
@@ -974,7 +1153,9 @@ static void supla_task(void*) {
   SuplaDevice.setSuplaCACert(reinterpret_cast<const char*>(suplaOrgCertPemStart));
 
   for (int i = 0; i < g_count; i++) {
-    const Entry& e = g_entries[i];
+    // Kanał odłączony: element SUPLA powstaje jak zwykle (kanał musi zostać), ale z węzłem 0, więc bez subskrypcji i poleceń.
+    Entry e = g_entries[i];
+    if (e.flags & kEntryDetached) e.node = 0;
     char caption[48];
     if (e.kind == kKindLight || e.kind == kKindRgbLight || e.kind == kKindLightGroup || e.kind == kKindRgbLightGroup) {
       const bool rgb = e.kind == kKindRgbLight || e.kind == kKindRgbLightGroup;
@@ -984,7 +1165,7 @@ static void supla_task(void*) {
           for (int k = 0; k < grp->count; k++) light->addMember(grp->m[k].node, grp->m[k].endpoint);
         snprintf(caption, sizeof(caption), rgb ? "Grupa %u światło RGB" : "Grupa %u światło", (unsigned)e.endpoint + 1);
       } else {
-        light->addMember(e.node, e.endpoint);
+        if (e.node != 0) light->addMember(e.node, e.endpoint);
         snprintf(caption, sizeof(caption), rgb ? "Matter %llu światło RGB" : "Matter %llu światło", (unsigned long long)e.node);
       }
       g_lights[i] = light;
@@ -1047,10 +1228,10 @@ static void supla_task(void*) {
         if (g_lights[i]) {
           // Każdy członek ma własną subskrypcję; ponawiamy ją, dopóki członek nie zgłosi się jako online.
           for (int k = 0; k < g_lights[i]->memberCount(); k++)
-            if (!g_lights[i]->memberOnline(k)) matter_subscribe_light(g_lights[i]->memberNode(k), g_lights[i]->memberEndpoint(k), g_lights[i]->rgb());
+            if (!g_lights[i]->memberOnline(k) && g_lights[i]->memberNode(k) != 0) matter_subscribe_light(g_lights[i]->memberNode(k), g_lights[i]->memberEndpoint(k), g_lights[i]->rgb());
           continue;
         }
-        if (g_subscribed[i].load()) continue;
+        if (g_subscribed[i].load() || (g_entries[i].flags & kEntryDetached)) continue;
         bool node_has_sensor = false;
         for (int k = 0; k < g_count; k++) node_has_sensor |= g_sensors[k] && g_entries[k].node == g_entries[i].node;
         if (node_has_sensor) {
@@ -1091,6 +1272,10 @@ void entry_describe(int index, char* buf, size_t size) {
     snprintf(buf, size, "-");
     return;
   }
+  if (g_entries[index].flags & kEntryDetached) {
+    snprintf(buf, size, "urządzenie odłączone, kanał wolny (offline)");
+    return;
+  }
   if (g_relays[index]) {
     int v = g_relays[index]->lastReported();
     snprintf(buf, size, "%s%s", v < 0 ? "brak danych" : (v ? "włączone" : "wyłączone"), g_relays[index]->online() ? "" : " (offline)");
@@ -1123,7 +1308,7 @@ bool entry_member_info(int index, int member, uint64_t* node, uint16_t* endpoint
 int32_t entry_color(int index) { return (index >= 0 && index < g_count && g_lights[index]) ? g_lights[index]->color() : -1; }
 
 bool entry_identify(int index, int member) {
-  if (index < 0 || index >= g_count) return false;
+  if (index < 0 || index >= g_count || (g_entries[index].flags & kEntryDetached)) return false;
   if (g_lights[index]) return g_lights[index]->identifyAll(member);
   if (g_relays[index]) return matter_identify(g_entries[index].node, g_entries[index].endpoint, 10) == ESP_OK;
   return false;

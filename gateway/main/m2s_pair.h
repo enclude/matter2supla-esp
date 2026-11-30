@@ -23,14 +23,16 @@ PairStatus pair_status();
 // Węzłowi nadawany jest kolejny wolny numer. Po sukcesie kanały trafiają do rejestru, a bramka restartuje się, żeby je
 // zarejestrować w SUPLA.
 // group >= 0: nowa żarówka trafia do tej grupy świateł zamiast dostawać własny kanał.
-esp_err_t pair_start(const char* payload, const char* profile, int group = -1);
+// replace_node != 0: nowe urządzenie zastępuje ten węzeł (przejmuje jego kanały i miejsca w grupach; typ zawsze rozpoznawany).
+esp_err_t pair_start(const char* payload, const char* profile, int group = -1, uint64_t replace_node = 0);
 
 // Czy istnieje aktywna sieć Thread; tworzy nową (losowy kanał) i uruchamia ją.
 bool thread_active();
 esp_err_t thread_create();
 // Rozpoznaje typ już sparowanego urządzenia (odczyt klastrów) i dopisuje jego kanały; potem restart bramki.
 // dry = true: tylko loguje, jakie kanały zostałyby dodane (nic nie zapisuje).
-esp_err_t detect_start(uint64_t node, bool dry = false, int group = -1);
+// replace_node != 0: zamiast dopisywać kanały, podpina węzeł pod kanały węzła replace_node (np. urządzenie sparowane wcześniej bez kanału).
+esp_err_t detect_start(uint64_t node, bool dry = false, int group = -1, uint64_t replace_node = 0);
 
 // Planuje restart bramki za podaną liczbę milisekund.
 void schedule_restart(uint32_t delay_ms);
