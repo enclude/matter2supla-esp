@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "m2s_addr.h"
+#include "m2s_supla.h"
 
 #include <esp_log.h>
 #include <esp_matter.h>
@@ -53,6 +54,23 @@ static Saved g_saved[kMaxNodes];
 static State g_state[kMaxNodes];
 static int g_count = 0;
 static SemaphoreHandle_t g_mutex = nullptr;
+static uint64_t g_own_cfid = 0;  // skrócony identyfikator fabric bramki (0 = jeszcze nieznany)
+
+// Węzeł ma kanał SUPLA albo należy do grupy świateł. Tylko takie węzły zapamiętujemy: po ponownym parowaniu urządzenie dostaje nowy
+// numer węzła, a stary wpis przestaje być potrzebny.
+static bool node_in_use(uint64_t node) {
+  if (node == 0) return false;
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (e && e->node == node) return true;
+  }
+  for (int g = 0; g < group_count(); g++) {
+    const Group* grp = group_get(g);
+    for (int k = 0; grp && k < grp->count; k++)
+      if (grp->m[k].node == node) return true;
+  }
+  return false;
+}
 
 static void load() {
   nvs_handle_t h;
@@ -115,7 +133,8 @@ struct Seen {
 static uint8_t g_ml_prefix[8];  // prefiks mesh-local sieci Thread (z ostatniego odczytu)
 
 // Węzły zarejestrowane teraz w serwerze SRP (tylko usługi operacyjne _matter._tcp).
-static int scan_srp(Seen* out, int max) {
+// Tylko usługi fabric bramki i węzły w użyciu (usługi innych fabric, np. huba producenta, nie zajmują miejsca w tablicy).
+static int scan_srp(Seen* out, int max, uint64_t cfid) {
   int n = 0;
   esp_openthread_lock_acquire(portMAX_DELAY);
   otInstance* inst = esp_openthread_get_instance();
@@ -139,6 +158,7 @@ static int scan_srp(Seen* out, int max) {
       if (!name || strlen(name) < 33 || name[16] != '-' || strstr(name, "._matter._tcp.") != name + 33) continue;
       Seen& s = out[n];
       if (!parse_hex64(name, &s.cfid) || !parse_hex64(name + 17, &s.node)) continue;
+      if (s.cfid != cfid || !node_in_use(s.node)) continue;
       // Najpierw adresy routowalne (OMR), potem mesh-local; ml_only = urządzenie podało tylko adresy mesh-local (np. zaraz po starcie).
       s.count = 0;
       for (int pass = 0; pass < 2; pass++)
@@ -213,19 +233,36 @@ static void addr_task(void*) {
       cfid = own_cfid();
       if (cfid == chip::kUndefinedCompressedFabricId) continue;
     }
-    const int n = scan_srp(seen, kMaxNodes);
+    const int n = scan_srp(seen, kMaxNodes, cfid);
     if (n < 0) continue;
 
     xSemaphoreTake(g_mutex, portMAX_DELAY);
+    g_own_cfid = cfid;
     bool changed = false;
+    // Wpisy innego fabric albo węzłów bez kanału i spoza grup (ponowne parowanie, zmiana fabric) usuwamy.
+    for (int i = 0; i < g_count;) {
+      if (g_saved[i].cfid == cfid && node_in_use(g_saved[i].node)) {
+        i++;
+        continue;
+      }
+      ESP_LOGI(TAG, "węzeł %llu: usunięty zapamiętany adres (węzeł nie jest używany)", (unsigned long long)g_saved[i].node);
+      g_count--;
+      g_saved[i] = g_saved[g_count];
+      g_state[i] = g_state[g_count];
+      changed = true;
+    }
     for (int i = 0; i < g_count; i++) g_state[i].in_srp = false;
     for (int k = 0; k < n; k++) {
       const Seen& s = seen[k];
-      if (s.cfid != cfid) continue;  // usługa z innego fabric (np. huba producenta)
       int i = 0;
       while (i < g_count && !(g_saved[i].cfid == s.cfid && g_saved[i].node == s.node)) i++;
       if (i == g_count) {
-        if (g_count == kMaxNodes) continue;
+        if (g_count == kMaxNodes) {
+          static bool warned = false;
+          if (!warned) ESP_LOGW(TAG, "pełna tablica adresów (%d węzłów): kolejne węzły nie mają zapasowego adresu", kMaxNodes);
+          warned = true;
+          continue;
+        }
         g_count++;
         g_saved[i] = Saved{};
         g_state[i] = State{};
@@ -294,7 +331,7 @@ bool addr_is_fallback(uint64_t node) {
   if (!g_mutex) return false;
   bool result = false;
   xSemaphoreTake(g_mutex, portMAX_DELAY);
-  for (int i = 0; i < g_count; i++) result |= g_saved[i].node == node && g_state[i].fallback;
+  for (int i = 0; i < g_count; i++) result |= g_saved[i].cfid == g_own_cfid && g_saved[i].node == node && g_state[i].fallback;
   xSemaphoreGive(g_mutex);
   return result;
 }
