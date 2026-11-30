@@ -13,7 +13,9 @@
 #include <esp_ota_ops.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <ctype.h>
 #include <string.h>
+#include <strings.h>
 #include <supla/network/html_element.h>
 #include <supla/network/web_sender.h>
 
@@ -136,7 +138,10 @@ static const char kHead[] =
     ".sw{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid #888;vertical-align:middle;margin-right:6px}"
     "tr.sub td{background:#fafafa;font-size:13px}tr.sub td:nth-child(2){padding-left:22px}"
     "td form{margin:0}button.s{display:inline-block;width:auto;margin:0;padding:4px 8px;font-size:12px;border-radius:6px}"
-    ".row{display:flex;gap:8px}.row button{margin:6px 0}</style>";
+    ".row{display:flex;gap:8px}.row button,.row a.b{margin:6px 0}"
+    "nav.row a.b{font-size:13px;padding:7px 4px;background:rgba(0,0,0,.25)}"
+    "small{color:#777;font-size:11px}.off{color:#a30000}.warn{color:#b36b00}tr.dead td{color:#999}"
+    "details summary{cursor:pointer;padding:6px 0}button:disabled{opacity:.6}</style>";
 
 static Supla::EspIdfWebServer* g_server = nullptr;
 
@@ -200,148 +205,215 @@ static void send_swatch(httpd_req_t* req, int32_t color) {
   send(req, b);
 }
 
-// Przycisk „Lokalizuj”: urządzenie sygnalizuje się (Identify) przez 10 s.
-static void send_locate(httpd_req_t* req, int channel, int member) {
+// Przycisk „Lokalizuj”: urządzenie sygnalizuje się (Identify) przez 10 s. Skrypt strony wysyła formularz w tle (pole js=1,
+// odpowiedź 204 bez przeładowania strony); bez JavaScriptu działa zwykły POST z przekierowaniem.
+static void send_locate(httpd_req_t* req, int channel, int member, bool online) {
+  if (!online) {
+    send(req, "<button class=s disabled title=\"urządzenie jest offline\">Lokalizuj</button>");
+    return;
+  }
   char b[160];
-  send(req, "<form method=post>");
+  send(req, "<form method=post class=loc>");
   send_csrf(req);
   snprintf(b, sizeof(b), "<input type=hidden name=action value=identify><input type=hidden name=ch value=%d><input type=hidden name=m value=%d>", channel, member);
   send(req, b);
   send(req, "<button class=s>Lokalizuj</button></form>");
 }
 
+// 1 żarówka, 2-4 żarówki, 5 żarówek (także 12-14 żarówek).
+static const char* bulbs_word(unsigned n) {
+  if (n == 1) return "żarówka";
+  if (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) return "żarówki";
+  return "żarówek";
+}
+
+// 0 online, 1 część grupy offline, 2 offline (na podstawie opisu stanu z entry_describe / entry_member_info).
+static int state_level(const char* desc) {
+  const char* p = strstr(desc, " online)");  // grupa: "... (a/b online)"
+  if (p) {
+    while (p > desc && *p != '(') p--;
+    unsigned a = 0, b = 0;
+    if (sscanf(p, "(%u/%u", &a, &b) == 2 && a < b) return a == 0 ? 2 : 1;
+    return 0;
+  }
+  return strstr(desc, "offline") ? 2 : 0;
+}
+
+static void send_state(httpd_req_t* req, const char* desc, int32_t color, int level) {
+  send(req, level == 2 ? "<td class=off>" : (level == 1 ? "<td class=warn>" : "<td>"));
+  if (level != 2) send_swatch(req, color);
+  send_escaped(req, desc);
+  send(req, "</td>");
+}
+
 // ---------------------------------------------------------------------------------------------------------------- /matter
+
+// Wspólne skrypty strony: „Lokalizuj” w tle i odświeżanie stanów co 30 s (gdy nikt nie wypełnia formularza).
+static const char kMatterScript[] =
+    "<script>window.mb=0;(function(){"
+    "document.querySelectorAll('form.loc').forEach(function(f){f.onsubmit=function(e){e.preventDefault();"
+    "var b=f.querySelector('button'),d=new URLSearchParams(new FormData(f));d.append('js','1');b.disabled=true;b.textContent='...';mb++;"
+    "fetch('/matter',{method:'POST',body:d}).then(function(r){b.textContent=r.status==204?'Miga (10 s)':'Bez odpowiedzi';})"
+    ".catch(function(){b.textContent='Błąd połączenia';}).then(function(){setTimeout(function(){b.disabled=false;b.textContent='Lokalizuj';mb--;},10000);});};});"
+    "setInterval(function(){var c=document.getElementById('code'),a=document.activeElement;"
+    "if(document.visibilityState=='visible'&&!mb&&!(c&&c.value)&&!(a&&a.form)&&!document.querySelector('details[open]'))location.reload();},30000);"
+    "})();</script>";
+
+// Formularz parowania: grupy tylko dla żarówek (i tylko pasującego rodzaju), sprawdzenie i ujednolicenie kodu przed wysłaniem.
+static const char kPairScript[] =
+    "<script>(function(){function $(i){return document.getElementById(i)}var f=$('pf'),p=$('prof'),g=$('grp'),c=$('code'),m=$('qrmsg');"
+    "function upd(){if(!g)return;var v=p.value,ok=v=='auto'||v=='light'||v=='rgb';$('gp').style.display=ok?'':'none';if(!ok)g.value='-1';"
+    "for(var i=0;i<g.options.length;i++){var o=g.options[i],k=o.getAttribute('data-k');o.hidden=o.disabled=!!k&&((v=='light'&&k!='w')||(v=='rgb'&&k!='c'));}"
+    "if(g.options[g.selectedIndex].disabled)g.value='-1';}p.onchange=upd;upd();"
+    "f.onsubmit=function(e){var v=c.value.trim();if(/^mt:/i.test(v))v=v.replace(/\\s/g,'').toUpperCase();else v=v.replace(/[\\s-]/g,'');c.value=v;"
+    "if(!/^MT:/.test(v)&&!/^(\\d{11}|\\d{21})$/.test(v)){e.preventDefault();m.className='err';"
+    "m.textContent='Kod musi zaczynać się od MT: albo mieć 11 cyfr (myślniki i spacje można wpisać, zostaną pominięte).';c.focus();return;}"
+    "var b=$('pb');b.disabled=true;b.textContent='Rozpoczynam parowanie...';};"
+    // Zdjęcie bez HTTPS: <input capture> otwiera aparat telefonu (getUserMedia wymaga HTTPS).
+    // jsQR słabo znajduje mały kod na dużym zdjęciu, więc przeglądamy całe zdjęcie, środek
+    // i 9 zachodzących na siebie ćwiartek w kilku rozdzielczościach, aż trafimy na kod MT:.
+    "$('bcam').onclick=function(){$('pcam').click()};$('bgal').onclick=function(){$('pgal').click()};"
+    "function done(cls,t){m.className=cls;m.textContent=t;mb--;}"
+    "function go(e){var f=e.target.files[0];e.target.value='';if(!f)return;mb++;m.className='muted';m.textContent='Odczytuję kod...';"
+    "var img=new Image();img.onload=function(){URL.revokeObjectURL(img.src);var W=img.naturalWidth,H=img.naturalHeight,"
+    "R=[[0,0,1],[.2,.2,.6],[.3,.3,.4]],J=[],i=0,other=0;for(var y=0;y<3;y++)for(var x=0;x<3;x++)R.push([x*.25,y*.25,.5]);"
+    "[800,500,1200].forEach(function(t){R.forEach(function(r){J.push([r,t])})});"
+    "function step(){if(i>=J.length){done('err',other?'Odczytano kod QR, ale to nie jest kod Matter (MT:...).':"
+    "'Nie znaleziono kodu QR. Zrób zdjęcie z bliższej odległości, prostopadle i bez odblasków, albo wpisz kod ręcznie.');return;}"
+    "var r=J[i][0],t=J[i][1];i++;m.textContent='Odczytuję kod... '+Math.round(100*i/J.length)+'%';"
+    "var sw=W*r[2],sh=H*r[2],s=Math.min(1,t/Math.max(sw,sh)),cv=document.createElement('canvas');"
+    "cv.width=Math.max(1,Math.round(sw*s));cv.height=Math.max(1,Math.round(sh*s));var x=cv.getContext('2d');"
+    "x.drawImage(img,W*r[0],H*r[1],sw,sh,0,0,cv.width,cv.height);"
+    "var q=jsQR(x.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height,{inversionAttempts:'attemptBoth'});"
+    "if(q&&q.data&&q.data.indexOf('MT:')===0){c.value=q.data;done('ok','Odczytano kod '+q.data.slice(0,5)+'... Sprawdź typ urządzenia i kliknij Paruj.');return;}"
+    "if(q&&q.data)other=1;setTimeout(step,0);}step();};"
+    "img.onerror=function(){done('err','Nie można otworzyć zdjęcia.');};img.src=URL.createObjectURL(f);}"
+    "$('pcam').onchange=go;$('pgal').onchange=go;})();</script>";
+
+static bool controllable(const Entry* e) {
+  return e->kind != kKindMeter && (e->kind <= kKindRelay || e->kind == kKindLight || e->kind == kKindRgbLight ||
+                                   e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup);
+}
 
 static esp_err_t matter_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   const PairStatus st = pair_status();
+  const bool thread = thread_active();
   send(req, kHead);
   if (st.state == PairState::Running) send(req, "<meta http-equiv=refresh content=3>");
-  send(req, "</head><body><main><h1>Matter2Supla: urządzenia</h1>");
+  send(req, "</head><body><main><h1>Matter2Supla: urządzenia</h1>"
+            "<nav class=row><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a><a class=b href=\"/haslo\">Hasło</a></nav>");
 
   if (update_available()) {
     char banner[200];
     snprintf(banner, sizeof(banner), "<div class=box><p class=ok>Dostępna aktualizacja firmware: <b>%s</b> (masz %s). <a href=\"/ota\">Przejdź do aktualizacji</a></p></div>", g_latest, current_version());
     send(req, banner);
   }
-  send(req, "<div class=box><h3>Kanały SUPLA</h3><table><tr><th>Nr</th><th>Węzeł</th><th>Rodzaj</th><th>Stan</th><th></th></tr>");
+  // Wynik parowania na górze strony: po wysłaniu formularza przeglądarka wraca na początek.
+  if (st.state != PairState::Idle) {
+    send(req, st.state == PairState::Success ? "<div class=box><p class=ok>" : (st.state == PairState::Failed ? "<div class=box><p class=err>" : "<div class=box><p>"));
+    send_escaped(req, st.message);
+    if (st.state == PairState::Running) send(req, " <small>Strona odświeża się sama.</small>");
+    send(req, "</p></div>");
+  }
+  if (!thread) {
+    send(req, "<div class=box><h3>Sieć Thread</h3><p class=err>Brak sieci Thread. Utwórz ją przed parowaniem pierwszego urządzenia.</p><form method=post>");
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=thread><button>Utwórz sieć Thread</button></form></div>");
+  }
+
+  send(req, "<div class=box><h3>Kanały SUPLA</h3><table><tr><th>Nr</th><th>Urządzenie</th><th>Stan</th><th></th></tr>");
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
-    char row[200], desc[128];
+    char row[240], desc[128];
     entry_describe(i, desc, sizeof(desc));
-    char who[40];
+    const int level = state_level(desc);
     const bool is_group = e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup;
-    if (is_group) snprintf(who, sizeof(who), "grupa %u", (unsigned)e->endpoint + 1);
-    else snprintf(who, sizeof(who), "%llu / %u", (unsigned long long)e->node, e->endpoint);
-    snprintf(row, sizeof(row), "<tr><td>%d</td><td>%s</td><td>%s</td><td>", i, who, kind_label(e->kind));
-    send(req, row);
-    send_swatch(req, entry_color(i));
-    send_escaped(req, desc);
-    send(req, "</td><td>");
-    if (e->kind != kKindMeter && (e->kind <= kKindRelay || e->kind == kKindLight || e->kind == kKindRgbLight || is_group)) send_locate(req, i, -1);
-    send(req, "</td></tr>");
     if (is_group) {
-      for (int m = 0; m < entry_member_count(i); m++) {
-        uint64_t mn = 0;
-        uint16_t me = 0;
-        int32_t color = -1;
-        char md[128];
-        if (!entry_member_info(i, m, &mn, &me, md, sizeof(md), &color)) break;
-        snprintf(row, sizeof(row), "<tr class=sub><td></td><td>&#8627; %llu / %u</td><td>żarówka</td><td>", (unsigned long long)mn, (unsigned)me);
-        send(req, row);
-        send_swatch(req, color);
-        send_escaped(req, md);
-        send(req, "</td><td>");
-        send_locate(req, i, m);
-        send(req, "</td></tr>");
-      }
+      const unsigned n = (unsigned)entry_member_count(i);
+      snprintf(row, sizeof(row), "<tr><td>%d</td><td>grupa świateł %u<br><small>%s, %u %s</small></td>", i, (unsigned)e->endpoint + 1,
+               e->kind == kKindRgbLightGroup ? "RGB" : "biel", n, bulbs_word(n));
+    } else if (e->kind == kKindMeter && i > 0 && registry_get(i - 1)->node == e->node) {
+      // licznik gniazdka pod jego przekaźnikiem, jak w wersji na Linuksa
+      snprintf(row, sizeof(row), "<tr class=sub><td>%d</td><td>&#8627; licznik energii<br><small>węzeł %llu, ep %u</small></td>", i,
+               (unsigned long long)e->node, (unsigned)e->endpoint);
+    } else {
+      snprintf(row, sizeof(row), "<tr><td>%d</td><td>%s<br><small>węzeł %llu, ep %u</small></td>", i, kind_label(e->kind),
+               (unsigned long long)e->node, (unsigned)e->endpoint);
+    }
+    send(req, row);
+    send_state(req, desc, entry_color(i), level);
+    send(req, "<td>");
+    if (controllable(e)) send_locate(req, i, -1, level != 2);
+    send(req, "</td></tr>");
+    if (!is_group) continue;
+    for (int m = 0; m < entry_member_count(i); m++) {
+      uint64_t mn = 0;
+      uint16_t me = 0;
+      int32_t color = -1;
+      char md[128];
+      if (!entry_member_info(i, m, &mn, &me, md, sizeof(md), &color)) break;
+      const int ml = state_level(md);
+      snprintf(row, sizeof(row), "<tr class=sub><td></td><td>&#8627; żarówka<br><small>węzeł %llu, ep %u</small></td>", (unsigned long long)mn, (unsigned)me);
+      send(req, row);
+      send_state(req, md, color, ml);
+      send(req, "<td>");
+      send_locate(req, i, m, ml != 2);
+      send(req, "</td></tr>");
     }
   }
-  if (registry_count() == 0) send(req, "<tr><td colspan=5>Brak kanałów. Sparuj pierwsze urządzenie poniżej.</td></tr>");
-  send(req, "</table><p class=muted>Kolejność kanałów jest trwała (SUPLA): kanały można tylko dopisywać.</p></div>");
-
-  send(req, "<div class=box><h3>Sieć Thread</h3>");
-  if (thread_active()) {
-    send(req, "<p class=ok>Sieć Thread jest skonfigurowana.</p>");
-  } else {
-    send(req, "<p class=err>Brak sieci Thread.</p><form method=post>");
-    send_csrf(req);
-    send(req, "<input type=hidden name=action value=thread><button>Utwórz sieć Thread</button></form>");
-  }
-  send(req, "</div>");
-
-  send(req, "<div class=box><h3>Grupy świateł</h3><p class=muted>Grupa to jeden kanał SUPLA sterujący wieloma żarówkami (jednorodnymi: same z bielą albo same RGB). Utwórz grupę, a potem przy parowaniu wybierz ją w polu „Po sparowaniu”. Kanał grupy pojawia się w SUPLA po najbliższym restarcie bramki (następuje po sparowaniu).</p>");
-  for (int g = 0; g < group_count(); g++) {
-    const Group* grp = group_get(g);
-    char line[200];
-    snprintf(line, sizeof(line), "<p>Grupa %d (%s): %u żarówek", g + 1, grp->kind == kKindRgbLight ? "RGB" : "biel", (unsigned)grp->count);
-    send(req, line);
-    for (int k = 0; k < grp->count; k++) {
-      snprintf(line, sizeof(line), "%s %llu/%u", k ? "," : " -", (unsigned long long)grp->m[k].node, (unsigned)grp->m[k].endpoint);
-      send(req, line);
-    }
-    send(req, "</p>");
-  }
-  if (group_count() == 0) send(req, "<p>Brak grup.</p>");
-  send(req, "<form method=post>");
-  send_csrf(req);
-  send(req, "<input type=hidden name=action value=newgroup><p>Nowa grupa<select name=kind><option value=light>z regulacją bieli</option><option value=rgb>kolorowa RGB</option></select></p><button>Utwórz grupę</button></form></div>");
+  if (registry_count() == 0) send(req, "<tr><td colspan=4>Brak kanałów. Sparuj pierwsze urządzenie poniżej.</td></tr>");
+  send(req, "</table><p class=muted>Kolejność kanałów jest trwała (SUPLA): kanały można tylko dopisywać. Stany odświeżają się co 30 s.</p></div>");
 
   send(req, "<div class=box><h3>Parowanie urządzenia Matter</h3>");
-  if (st.state != PairState::Idle) {
-    send(req, st.state == PairState::Success ? "<p class=ok>" : (st.state == PairState::Failed ? "<p class=err>" : "<p>"));
-    send_escaped(req, st.message);
-    send(req, "</p>");
+  if (st.state == PairState::Running) {
+    send(req, "<p class=muted>Formularz wróci po zakończeniu parowania.</p></div>");
+  } else if (!thread) {
+    send(req, "<p class=muted>Parowanie wymaga sieci Thread (przycisk wyżej).</p></div>");
+  } else {
+    send(req, "<form method=post id=pf>");
+    send_csrf(req);
+    send(req,
+         "<input type=hidden name=action value=pair>"
+         "<p class=muted>Urządzenie musi być w trybie parowania. Zrób zdjęcie kodu QR z naklejki albo wpisz kod ręcznie.</p>"
+         "<div class=row><button type=button id=bcam>Zrób zdjęcie</button><button type=button id=bgal>Wybierz z galerii</button></div>"
+         "<input type=file accept=\"image/*\" capture=environment id=pcam style=display:none>"
+         "<input type=file accept=\"image/*\" id=pgal style=display:none>"
+         "<p class=muted id=qrmsg>Kod najlepiej na środku kadru, z bliska i bez odblasków.</p>"
+         "<p>Kod parowania<input name=code id=code placeholder=\"MT:... albo 11 cyfr\" maxlength=40 autocomplete=off autocapitalize=characters spellcheck=false required></p>"
+         "<p>Typ urządzenia<select name=profile id=prof><option value=auto>Rozpoznaj automatycznie (zalecane)</option>"
+         "<option value=grillplats>GRILLPLATS (przekaźnik + licznik energii), wymuś</option>"
+         "<option value=light>Żarówka z regulacją bieli (KAJPLATS WS)</option><option value=rgb>Żarówka kolorowa RGB (KAJPLATS CWS)</option>"
+         "<option value=relay>Gniazdko / przełącznik (sam przekaźnik)</option></select></p>");
+    if (group_count() > 0) {
+      send(req, "<p id=gp>Kanał SUPLA dla żarówki<select name=group id=grp><option value=-1>osobny kanał</option>");
+      for (int g = 0; g < group_count(); g++) {
+        const Group* grp = group_get(g);
+        char opt[140];
+        snprintf(opt, sizeof(opt), "<option value=%d data-k=%c>dołącz do grupy %d (%s, %u %s)</option>", g, grp->kind == kKindRgbLight ? 'c' : 'w', g + 1,
+                 grp->kind == kKindRgbLight ? "RGB" : "biel", (unsigned)grp->count, bulbs_word(grp->count));
+        send(req, opt);
+      }
+      send(req, "</select></p>");
+    }
+    send(req, "<button id=pb>Paruj</button></form>"
+              "<details><summary>Nowa grupa świateł</summary><p class=muted>Grupa to jeden kanał SUPLA dla wielu żarówek tego samego rodzaju "
+              "(same z regulacją bieli albo same RGB). Po utworzeniu wybierz ją przy parowaniu żarówki. Kanał grupy pojawia się w SUPLA "
+              "po restarcie bramki, który następuje po sparowaniu.</p><form method=post>");
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=newgroup><p>Rodzaj<select name=kind><option value=light>żarówki z regulacją bieli</option>"
+              "<option value=rgb>żarówki kolorowe RGB</option></select></p><button>Utwórz grupę</button></form></details></div>"
+              "<script src=\"/jsqr.js\"></script>");
+    send(req, kPairScript);
   }
-  send(req,
-       "<p class=muted>Urządzenie musi być w trybie parowania. Kod z naklejki lub z kodu QR, zaczyna się od MT:, albo 11-cyfrowy kod ręczny bez myślników.</p>"
-       "<form method=post>");
-  send_csrf(req);
-  send(req,
-       "<input type=hidden name=action value=pair>"
-       "<p>Kod QR z naklejki</p><div class=row><button type=button id=bcam>Zrób zdjęcie</button>"
-       "<button type=button id=bgal>Wybierz z galerii</button></div>"
-       "<input type=file accept=\"image/*\" capture=environment id=pcam style=display:none>"
-       "<input type=file accept=\"image/*\" id=pgal style=display:none>"
-       "<p class=muted id=qrmsg>Zrób zdjęcie kodu QR z bliska (kod na środku kadru, bez odblasków) albo wpisz kod ręcznie poniżej.</p>"
-       "<p>Kod parowania<input name=code id=code placeholder=\"MT:... lub 11 cyfr\" maxlength=40 autocomplete=off></p>"
-       "<p>Typ urządzenia<select name=profile><option value=auto>Rozpoznaj automatycznie (zalecane)</option><option value=grillplats>GRILLPLATS (przekaźnik + licznik energii), wymuś</option>"
-       "<option value=light>Żarówka z regulacją bieli (KAJPLATS WS)</option><option value=rgb>Żarówka kolorowa RGB (KAJPLATS CWS)</option><option value=relay>Gniazdko / przełącznik (sam przekaźnik)</option></select></p>"
-       "<p>Po sparowaniu (dotyczy żarówek)<select name=group><option value=-1>osobny kanał SUPLA</option>");
-  for (int g = 0; g < group_count(); g++) {
-    char opt[120];
-    snprintf(opt, sizeof(opt), "<option value=%d>dodaj do grupy %d (%s, %u żarówek)</option>", g, g + 1, group_get(g)->kind == kKindRgbLight ? "RGB" : "biel", (unsigned)group_get(g)->count);
-    send(req, opt);
-  }
-  send(req,
-       "</select></p><button>Paruj</button></form>"
-       "<script src=\"/jsqr.js\"></script>"
-       // Zdjęcie bez HTTPS: <input capture> otwiera aparat telefonu (getUserMedia wymaga HTTPS).
-       // jsQR słabo znajduje mały kod na dużym zdjęciu, więc przeglądamy całe zdjęcie, środek
-       // i 9 zachodzących na siebie ćwiartek w kilku rozdzielczościach, aż trafimy na kod MT:.
-       "<script>(function(){function $(i){return document.getElementById(i)}var m=$('qrmsg'),c=$('code');"
-       "$('bcam').onclick=function(){$('pcam').click()};$('bgal').onclick=function(){$('pgal').click()};"
-       "function go(e){var f=e.target.files[0];e.target.value='';if(!f)return;m.textContent='Odczytuję kod...';"
-       "var img=new Image();img.onload=function(){URL.revokeObjectURL(img.src);var W=img.naturalWidth,H=img.naturalHeight,"
-       "R=[[0,0,1],[.2,.2,.6],[.3,.3,.4]],J=[],i=0,other=0;for(var y=0;y<3;y++)for(var x=0;x<3;x++)R.push([x*.25,y*.25,.5]);"
-       "[800,500,1200].forEach(function(t){R.forEach(function(r){J.push([r,t])})});"
-       "function step(){if(i>=J.length){m.textContent=other?'Odczytano kod QR, ale to nie jest kod Matter (MT:...).':"
-       "'Nie znaleziono kodu QR. Zrób zdjęcie z bliższej odległości, prostopadle i bez odblasków, albo wpisz kod ręcznie.';return;}"
-       "var r=J[i][0],t=J[i][1];i++;m.textContent='Odczytuję kod... '+Math.round(100*i/J.length)+'%';"
-       "var sw=W*r[2],sh=H*r[2],s=Math.min(1,t/Math.max(sw,sh)),cv=document.createElement('canvas');"
-       "cv.width=Math.max(1,Math.round(sw*s));cv.height=Math.max(1,Math.round(sh*s));var x=cv.getContext('2d');"
-       "x.drawImage(img,W*r[0],H*r[1],sw,sh,0,0,cv.width,cv.height);"
-       "var q=jsQR(x.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height,{inversionAttempts:'attemptBoth'});"
-       "if(q&&q.data&&q.data.indexOf('MT:')===0){c.value=q.data;m.textContent='Odczytano kod '+q.data.slice(0,5)+'... Wybierz typ urządzenia i kliknij Paruj.';return;}"
-       "if(q&&q.data)other=1;setTimeout(step,0);}step();};"
-       "img.onerror=function(){m.textContent='Nie można otworzyć zdjęcia.';};img.src=URL.createObjectURL(f);}"
-       "$('pcam').onchange=go;$('pgal').onchange=go;})();</script></div>");
 
-  char mem[100];
-  snprintf(mem, sizeof(mem), "<p class=muted>Wolna pamięć: %u KB wewnętrznej, %u KB PSRAM</p>",
-           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
-  send(req, mem);
-  send(req, "<a class=b href=\"/\">Ustawienia SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja firmware</a><a class=b href=\"/haslo\">Hasło panelu</a></main></body></html>");
+  char foot[200];
+  snprintf(foot, sizeof(foot), "<p class=muted>Firmware %s · sieć Thread: %s · wolna pamięć: %u KB wewnętrznej, %u KB PSRAM</p>", current_version(),
+           thread ? "aktywna" : "brak", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+  send(req, foot);
+  send(req, kMatterScript);
+  send(req, "</main></body></html>");
   return httpd_resp_sendstr_chunk(req, nullptr);
 }
 
@@ -354,16 +426,28 @@ static esp_err_t matter_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
   } else if (strcmp(action, "pair") == 0) {
     post.getValue("code", code, sizeof(code));
     post.getValue("profile", profile, sizeof(profile));
-    // pierwsze znaki kodu zdarza się wkleić z odstępem lub dużymi/małymi literami
-    char* p = code;
-    while (*p == ' ') p++;
+    // Kod bywa wpisany z odstępami, małymi literami albo (kod ręczny) z myślnikami jak na naklejce: 0002-091-7621.
+    const char* r = code;
+    while (*r == ' ' || *r == '\t') r++;
+    const bool mt = strncasecmp(r, "MT:", 3) == 0;
+    char* w = code;
+    for (; *r; r++) {
+      if (*r == ' ' || *r == '\t' || (!mt && *r == '-')) continue;
+      *w++ = mt ? (char)toupper((unsigned char)*r) : *r;
+    }
+    *w = 0;
     post.getValue("group", groupv, sizeof(groupv));
-    pair_start(p, profile, groupv[0] ? atoi(groupv) : -1);
+    pair_start(code, profile, groupv[0] ? atoi(groupv) : -1);
   } else if (strcmp(action, "identify") == 0) {
-    char ch[8] = {}, mm[8] = {};
+    char ch[8] = {}, mm[8] = {}, js[4] = {};
     post.getValue("ch", ch, sizeof(ch));
     post.getValue("m", mm, sizeof(mm));
-    entry_identify(atoi(ch), mm[0] ? atoi(mm) : -1);
+    post.getValue("js", js, sizeof(js));
+    const bool sent = entry_identify(atoi(ch), mm[0] ? atoi(mm) : -1);
+    if (js[0]) {  // wywołanie z przycisku w tle: bez przekierowania i bez wysyłania całej strony
+      httpd_resp_set_status(req, sent ? "204 No Content" : "409 Conflict");
+      return httpd_resp_send(req, nullptr, 0);
+    }
   } else if (strcmp(action, "newgroup") == 0) {
     char kind[8] = {};
     post.getValue("kind", kind, sizeof(kind));
