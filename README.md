@@ -34,10 +34,12 @@ Poza kanałami bramka ma:
 
   ![Panel: urządzenia Matter](docs/img/panel-matter.png)
 
+  Na telefonie (widok Pixel 9a) wiersze kanałów zamieniają się w karty: [zrzut](docs/img/panel-matter-telefon.png).
+
 - **automatyczne rozpoznawanie typu urządzenia** przy parowaniu (klastry Matter -> rodzaje kanałów),
 - **konsolę szeregową** z komendami `matter esp m2s ...`.
 
-Nie ma jeszcze: pilotów (BILRESA), kopii zapasowych, grup świateł, podpisu OTA.
+Nie ma jeszcze: pilotów (BILRESA), kopii zapasowych, podpisu OTA. Grupy świateł (jeden kanał SUPLA dla kilku żarówek) już są: [docs/urzadzenia.md](docs/urzadzenia.md).
 
 ## Połączenie płytek
 

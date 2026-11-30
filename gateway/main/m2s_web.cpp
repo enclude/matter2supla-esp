@@ -147,7 +147,7 @@ static const char kHead[] =
     "<!doctype html><html lang=pl><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">"
     "<title>Matter2Supla</title><style>"
     "body{font-family:Helvetica,Arial,sans-serif;background:#00d151;color:#fff;margin:0;padding:20px 10px}"
-    "main{max-width:640px;margin:0 auto}h1{font-weight:300;font-size:26px}"
+    "main{max-width:820px;margin:0 auto}h1{font-weight:300;font-size:26px}"
     ".box{background:#fff;color:#000;border-radius:10px;padding:8px 14px;margin:12px 0;box-shadow:0 5px 6px rgba(0,0,0,.3)}"
     "table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;border-bottom:1px solid #eee;text-align:left}"
     "input,select{width:100%;padding:6px;border:1px solid #ccc;border-radius:6px;font:inherit;box-sizing:border-box}"
@@ -160,7 +160,17 @@ static const char kHead[] =
     ".row{display:flex;gap:8px}.row button,.row a.b{margin:6px 0}"
     "nav.row a.b{font-size:13px;padding:7px 4px;background:rgba(0,0,0,.25)}"
     "small{color:#777;font-size:11px}.off{color:#a30000}.warn{color:#b36b00}tr.dead td{color:#999}"
-    "details summary{cursor:pointer;padding:6px 0}button:disabled{opacity:.6}</style>";
+    "details summary{cursor:pointer;padding:6px 0}button:disabled{opacity:.6}"
+    // Przyciski akcji w jednej linii; "Zamień w grupę" (zmiana nieodwracalna) jako przycisk drugorzędny z obrysem.
+    ".act{display:flex;gap:6px;justify-content:flex-end;align-items:center}.act button{white-space:nowrap}"
+    "button.s2{background:#fff;color:#000;border:1px solid #000}p.foot{color:rgba(255,255,255,.9);font-size:12px;text-align:center}"
+    // Telefon: wiersz tabeli kanałów jako karta (numer | nazwa nad stanem | przyciski).
+    "@media(max-width:600px){body{padding:12px 6px}.box{padding:8px 10px}table.ch,table.ch tbody{display:block}table.ch tr.h{display:none}"
+    "table.ch tr{display:grid;grid-template-columns:22px 1fr auto;column-gap:8px;padding:6px 0;border-bottom:1px solid #eee}"
+    "table.ch td{border:0;padding:1px 0}table.ch td:nth-child(1){grid-row:1/3}table.ch td:nth-child(3){grid-column:2;grid-row:2}"
+    "table.ch td:nth-child(4){grid-column:3;grid-row:1/3;align-self:center}table.ch td:only-child{grid-column:1/-1}"
+    "table.ch tr.sub{background:#fafafa}table.ch tr.sub td{background:none}table.ch tr.sub td:nth-child(3){padding-left:22px}"
+    ".act{flex-direction:column;align-items:stretch;gap:4px}.act button{width:100%}}</style>";
 
 static Supla::EspIdfWebServer* g_server = nullptr;
 
@@ -322,7 +332,7 @@ static void send_to_group(httpd_req_t* req, int channel) {
            "bramka się zrestartuje. Tego nie da się cofnąć.')\">", channel);
   send(req, b);
   send_csrf(req);
-  snprintf(b, sizeof(b), "<input type=hidden name=action value=togroup><input type=hidden name=ch value=%d><button class=s>Zamień w grupę</button></form>", channel);
+  snprintf(b, sizeof(b), "<input type=hidden name=action value=togroup><input type=hidden name=ch value=%d><button class=\"s s2\">Zamień w grupę</button></form>", channel);
   send(req, b);
 }
 
@@ -364,7 +374,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     send(req, "<input type=hidden name=action value=thread><button>Utwórz sieć Thread</button></form></div>");
   }
 
-  send(req, "<div class=box><h3>Kanały SUPLA</h3><table><tr><th>Nr</th><th>Urządzenie</th><th>Stan</th><th></th></tr>");
+  send(req, "<div class=box><h3>Kanały SUPLA</h3><table class=ch><tr class=h><th>Nr</th><th>Urządzenie</th><th>Stan</th><th></th></tr>");
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
     char row[320], desc[128];
@@ -385,10 +395,10 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     }
     send(req, row);
     send_state(req, desc, entry_color(i), level);
-    send(req, "<td>");
+    send(req, "<td><div class=act>");
     if (controllable(e)) send_locate(req, i, -1, level != 2);
     if ((e->kind == kKindLight || e->kind == kKindRgbLight) && group_count() < kMaxGroups) send_to_group(req, i);
-    send(req, "</td></tr>");
+    send(req, "</div></td></tr>");
     if (!is_group) continue;
     for (int m = 0; m < entry_member_count(i); m++) {
       uint64_t mn = 0;
@@ -401,9 +411,9 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
                fallback_note(mn));
       send(req, row);
       send_state(req, md, color, ml);
-      send(req, "<td>");
+      send(req, "<td><div class=act>");
       send_locate(req, i, m, ml != 2);
-      send(req, "</td></tr>");
+      send(req, "</div></td></tr>");
     }
   }
   if (registry_count() == 0) send(req, "<tr><td colspan=4>Brak kanałów. Sparuj pierwsze urządzenie poniżej.</td></tr>");
@@ -452,7 +462,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
   }
 
   char foot[200];
-  snprintf(foot, sizeof(foot), "<p class=muted>Firmware %s · sieć Thread: %s · wolna pamięć: %u KB wewnętrznej, %u KB PSRAM</p>", current_version(),
+  snprintf(foot, sizeof(foot), "<p class=foot>Firmware %s · sieć Thread: %s · wolna pamięć: %u KB wewnętrznej, %u KB PSRAM</p>", current_version(),
            thread ? "aktywna" : "brak", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
            (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
   send(req, foot);
