@@ -44,17 +44,20 @@ static volatile bool g_check_busy = false;
 
 static const char* current_version() { return esp_app_get_description()->version; }
 
-// Wersje X.Y.Z (z opcjonalnym "v"); wersja bez cyfr (budowa rozwojowa) jest uznawana za starszą od każdej wydanej.
+// Wersje X.Y.Z (z opcjonalnym "v"); budowa rozwojowa (skrót commita, np. "1fdb3db-grp") jest uznawana za starszą od każdej wydanej.
+// Skrót zaczynający się cyfrą nie może być brany za wersję 1.x, więc wymagamy pełnego X.Y.Z, po którym jest koniec napisu albo "-".
 static bool parse_version(const char* s, int v[3]) {
   if (*s == 'v') s++;
-  if (*s < '0' || *s > '9') return false;
-  v[0] = v[1] = v[2] = 0;
-  for (int i = 0; i < 3 && *s; i++) {
+  for (int i = 0; i < 3; i++) {
+    if (*s < '0' || *s > '9') return false;
     v[i] = atoi(s);
     while (*s >= '0' && *s <= '9') s++;
-    if (*s == '.') s++; else break;
+    if (i < 2) {
+      if (*s != '.') return false;
+      s++;
+    }
   }
-  return true;
+  return *s == 0 || *s == '-';
 }
 static bool version_newer(const char* latest, const char* current) {
   int a[3], b[3];
