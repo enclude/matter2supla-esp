@@ -161,11 +161,15 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
   if (argc >= 1 && strcmp(argv[0], "detect") == 0) return cmd_detect(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "group") == 0) return cmd_group(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "passwd") == 0) return cmd_passwd(argc, argv);
+  if (argc >= 2 && strcmp(argv[0], "identify") == 0) {  // m2s identify <kanal> [numer żarówki w grupie]
+    printf(m2s::entry_identify(atoi(argv[1]), argc >= 3 ? atoi(argv[2]) : -1) ? "identify wyslane\n" : "kanal nie jest sterowalny\n");
+    return ESP_OK;
+  }
   if (argc >= 1 && strcmp(argv[0], "cfgmode") == 0) {
     m2s::supla_request_config_mode();
     return ESP_OK;
   }
-  printf("m2s pair <MT:kod> [auto|grillplats|relay|light] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact | group new|add|list | passwd | list | supla server|email|status|restart\n");
+  printf("m2s pair <MT:kod> [auto|grillplats|relay|light] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact | group new|add|list | identify <kanal> [zarowka] | passwd | list | supla server|email|status|restart\n");
   return ESP_OK;
 }
 

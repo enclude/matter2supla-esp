@@ -132,7 +132,10 @@ static const char kHead[] =
     "input,select{width:100%;padding:6px;border:1px solid #ccc;border-radius:6px;font:inherit;box-sizing:border-box}"
     "button,a.b{display:block;background:#000;color:#fff;text-align:center;border:0;border-radius:10px;padding:10px;margin:10px 0;"
     "text-decoration:none;cursor:pointer;font-size:16px;width:100%;box-sizing:border-box}"
-    ".ok{color:#0a7a2f}.err{color:#a30000}.muted{color:#666;font-size:12px}</style>";
+    ".ok{color:#0a7a2f}.err{color:#a30000}.muted{color:#666;font-size:12px}"
+    ".sw{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid #888;vertical-align:middle;margin-right:6px}"
+    "tr.sub td{background:#fafafa;font-size:13px}tr.sub td:nth-child(2){padding-left:22px}"
+    "td form{margin:0}button.s{display:inline-block;width:auto;margin:0;padding:4px 8px;font-size:12px;border-radius:6px}</style>";
 
 static Supla::EspIdfWebServer* g_server = nullptr;
 
@@ -169,6 +172,43 @@ static esp_err_t jsqr_get(httpd_req_t* req, void*) {
   return httpd_resp_send(req, reinterpret_cast<const char*>(jsqr_gz_start), jsqr_gz_end - jsqr_gz_start);
 }
 
+
+static const char* kind_label(uint8_t kind) {
+  switch (kind) {
+    case kKindMeter: return "licznik energii";
+    case kKindLightGroup: return "grupa świateł (biel)";
+    case kKindRgbLightGroup: return "grupa świateł (RGB)";
+    case kKindLight: return "światło (biel)";
+    case kKindRgbLight: return "światło RGB";
+    case kKindClimate: return "temperatura i wilgotność";
+    case kKindThermo: return "temperatura";
+    case kKindCo2: return "CO2";
+    case kKindPm25: return "pył PM2.5";
+    case kKindLeak: return "czujnik zalania";
+    case kKindMotion: return "czujnik ruchu";
+    case kKindContact: return "czujnik otwarcia";
+    default: return "przekaźnik";
+  }
+}
+
+// Kółko w kolorze, jaki świeci żarówka (color < 0: nic).
+static void send_swatch(httpd_req_t* req, int32_t color) {
+  if (color < 0) return;
+  char b[64];
+  snprintf(b, sizeof(b), "<span class=sw style=\"background:#%06X\"></span>", (unsigned)color & 0xFFFFFF);
+  send(req, b);
+}
+
+// Przycisk „Lokalizuj”: urządzenie sygnalizuje się (Identify) przez 10 s.
+static void send_locate(httpd_req_t* req, int channel, int member) {
+  char b[160];
+  send(req, "<form method=post>");
+  send_csrf(req);
+  snprintf(b, sizeof(b), "<input type=hidden name=action value=identify><input type=hidden name=ch value=%d><input type=hidden name=m value=%d>", channel, member);
+  send(req, b);
+  send(req, "<button class=s>Lokalizuj</button></form>");
+}
+
 // ---------------------------------------------------------------------------------------------------------------- /matter
 
 static esp_err_t matter_get(httpd_req_t* req, void*) {
@@ -183,21 +223,40 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     snprintf(banner, sizeof(banner), "<div class=box><p class=ok>Dostępna aktualizacja firmware: <b>%s</b> (masz %s). <a href=\"/ota\">Przejdź do aktualizacji</a></p></div>", g_latest, current_version());
     send(req, banner);
   }
-  send(req, "<div class=box><h3>Kanały SUPLA</h3><table><tr><th>Nr</th><th>Węzeł</th><th>Rodzaj</th><th>Stan</th></tr>");
+  send(req, "<div class=box><h3>Kanały SUPLA</h3><table><tr><th>Nr</th><th>Węzeł</th><th>Rodzaj</th><th>Stan</th><th></th></tr>");
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
-    char row[200], desc[96];
+    char row[200], desc[128];
     entry_describe(i, desc, sizeof(desc));
     char who[40];
-    if (e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup) snprintf(who, sizeof(who), "grupa %u", (unsigned)e->endpoint + 1);
+    const bool is_group = e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup;
+    if (is_group) snprintf(who, sizeof(who), "grupa %u", (unsigned)e->endpoint + 1);
     else snprintf(who, sizeof(who), "%llu / %u", (unsigned long long)e->node, e->endpoint);
-    snprintf(row, sizeof(row), "<tr><td>%d</td><td>%s</td><td>%s</td><td>", i, who,
-             e->kind == kKindMeter ? "licznik energii" : (e->kind == kKindLightGroup ? "grupa świateł (biel)" : (e->kind == kKindRgbLightGroup ? "grupa świateł (RGB)" : (e->kind == kKindLight ? "światło (biel)" : (e->kind == kKindRgbLight ? "światło RGB" : (e->kind == kKindClimate ? "temperatura i wilgotność" : (e->kind == kKindThermo ? "temperatura" : (e->kind == kKindCo2 ? "CO2" : (e->kind == kKindPm25 ? "pył PM2.5" : (e->kind == kKindLeak ? "czujnik zalania" : (e->kind == kKindMotion ? "czujnik ruchu" : (e->kind == kKindContact ? "czujnik otwarcia" : "przekaźnik"))))))))))));
+    snprintf(row, sizeof(row), "<tr><td>%d</td><td>%s</td><td>%s</td><td>", i, who, kind_label(e->kind));
     send(req, row);
+    send_swatch(req, entry_color(i));
     send_escaped(req, desc);
+    send(req, "</td><td>");
+    if (e->kind != kKindMeter && (e->kind <= kKindRelay || e->kind == kKindLight || e->kind == kKindRgbLight || is_group)) send_locate(req, i, -1);
     send(req, "</td></tr>");
+    if (is_group) {
+      for (int m = 0; m < entry_member_count(i); m++) {
+        uint64_t mn = 0;
+        uint16_t me = 0;
+        int32_t color = -1;
+        char md[128];
+        if (!entry_member_info(i, m, &mn, &me, md, sizeof(md), &color)) break;
+        snprintf(row, sizeof(row), "<tr class=sub><td></td><td>&#8627; %llu / %u</td><td>żarówka</td><td>", (unsigned long long)mn, (unsigned)me);
+        send(req, row);
+        send_swatch(req, color);
+        send_escaped(req, md);
+        send(req, "</td><td>");
+        send_locate(req, i, m);
+        send(req, "</td></tr>");
+      }
+    }
   }
-  if (registry_count() == 0) send(req, "<tr><td colspan=4>Brak kanałów. Sparuj pierwsze urządzenie poniżej.</td></tr>");
+  if (registry_count() == 0) send(req, "<tr><td colspan=5>Brak kanałów. Sparuj pierwsze urządzenie poniżej.</td></tr>");
   send(req, "</table><p class=muted>Kolejność kanałów jest trwała (SUPLA): kanały można tylko dopisywać.</p></div>");
 
   send(req, "<div class=box><h3>Sieć Thread</h3>");
@@ -277,7 +336,8 @@ static esp_err_t matter_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
   char action[16] = {}, code[64] = {}, profile[16] = {}, groupv[8] = {};
   post.getValue("action", action, sizeof(action));
   if (strcmp(action, "thread") == 0) {
-    thread_create();
+    // Generowanie zestawu danych Thread (PBKDF2, losowanie kluczy) zużywa dużo stosu: z wątku httpd przepełniało go i restartowało bramkę.
+    xTaskCreate([](void*) { thread_create(); vTaskDelete(nullptr); }, "thread_create", 8192, nullptr, 5, nullptr);
   } else if (strcmp(action, "pair") == 0) {
     post.getValue("code", code, sizeof(code));
     post.getValue("profile", profile, sizeof(profile));
@@ -286,6 +346,11 @@ static esp_err_t matter_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
     while (*p == ' ') p++;
     post.getValue("group", groupv, sizeof(groupv));
     pair_start(p, profile, groupv[0] ? atoi(groupv) : -1);
+  } else if (strcmp(action, "identify") == 0) {
+    char ch[8] = {}, mm[8] = {};
+    post.getValue("ch", ch, sizeof(ch));
+    post.getValue("m", mm, sizeof(mm));
+    entry_identify(atoi(ch), mm[0] ? atoi(mm) : -1);
   } else if (strcmp(action, "newgroup") == 0) {
     char kind[8] = {};
     post.getValue("kind", kind, sizeof(kind));

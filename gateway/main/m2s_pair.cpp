@@ -3,6 +3,8 @@
 
 #include "m2s_pair.h"
 
+#include <esp_timer.h>
+
 #include <esp_log.h>
 #include <esp_matter.h>
 #include <esp_matter_controller_pairing_command.h>
@@ -30,8 +32,10 @@ static PairStatus g_status;
 static portMUX_TYPE g_lock = portMUX_INITIALIZER_UNLOCKED;
 static char g_profile[16] = {};
 
+static int64_t g_status_since_us = 0;  // kiedy ustawiono bieżący stan (limit czasu dla „w toku”)
 static void set_status(PairState state, uint64_t node, const char* message) {
   portENTER_CRITICAL(&g_lock);
+  g_status_since_us = esp_timer_get_time();
   g_status.state = state;
   g_status.node = node;
   snprintf(g_status.message, sizeof(g_status.message), "%s", message);
@@ -40,6 +44,11 @@ static void set_status(PairState state, uint64_t node, const char* message) {
 
 PairStatus pair_status() {
   portENTER_CRITICAL(&g_lock);
+  // Stos Matter bywa, że nigdy nie zgłasza wyniku (np. nie znalazł urządzenia przez Bluetooth); bez limitu czasu „w toku” blokowałoby kolejne próby.
+  if (g_status.state == PairState::Running && esp_timer_get_time() - g_status_since_us > 240LL * 1000000) {
+    g_status.state = PairState::Failed;
+    snprintf(g_status.message, sizeof(g_status.message), "Parowanie przekroczyło czas. Zresetuj urządzenie (tryb parowania) i spróbuj ponownie.");
+  }
   PairStatus copy = g_status;
   portEXIT_CRITICAL(&g_lock);
   return copy;
@@ -330,6 +339,12 @@ static uint64_t next_node_id() {
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
     if (e && e->node > max_node) max_node = e->node;
+  }
+  // Żarówki w grupach nie mają własnych wpisów w rejestrze kanałów, a ich numery węzłów też są zajęte.
+  for (int g = 0; g < group_count(); g++) {
+    const Group* grp = group_get(g);
+    for (int k = 0; grp && k < grp->count; k++)
+      if (grp->m[k].node > max_node) max_node = grp->m[k].node;
   }
   return max_node + 1;
 }

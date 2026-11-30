@@ -46,5 +46,7 @@ esp_err_t matter_subscribe_light(uint64_t node, uint16_t endpoint, bool color = 
 esp_err_t matter_set_light(uint64_t node, uint16_t endpoint, uint8_t level, uint16_t mireds);
 // Kolor: odcień i nasycenie w skali Matter 0-254, potem poziom (jasność koloru).
 esp_err_t matter_set_color(uint64_t node, uint16_t endpoint, uint8_t level, uint8_t hue, uint8_t saturation);
+// Lokalizacja urządzenia (klaster Identify): sygnalizuje się przez `seconds` sekund.
+esp_err_t matter_identify(uint64_t node, uint16_t endpoint, uint16_t seconds);
 
 }  // namespace m2s

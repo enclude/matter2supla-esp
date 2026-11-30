@@ -120,6 +120,21 @@ void M2sNetwork::startAp() {
   esp_wifi_get_mode(&mode);
   esp_wifi_set_mode(WIFI_MODE_APSTA);
   esp_wifi_set_config(WIFI_IF_AP, &ap);
+  // Wyłączenie AP warstwy Matter zatrzymuje serwer DHCP interfejsu AP; bez jawnego uruchomienia telefon nie dostaje adresu IP.
+  esp_netif_t* apn = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+  if (apn == nullptr) apn = esp_netif_create_default_wifi_ap();
+  if (apn != nullptr) {
+    esp_netif_ip_info_t ipi = {};
+    esp_netif_dhcps_stop(apn);
+    ipi.ip.addr = esp_ip4addr_aton("192.168.4.1");
+    ipi.gw.addr = ipi.ip.addr;
+    ipi.netmask.addr = esp_ip4addr_aton("255.255.255.0");
+    esp_netif_set_ip_info(apn, &ipi);
+    const esp_err_t dr = esp_netif_dhcps_start(apn);
+    ESP_LOGI(TAG, "serwer DHCP punktu dostępowego: %s", esp_err_to_name(dr));
+  } else {
+    ESP_LOGE(TAG, "brak interfejsu AP: telefon nie dostanie adresu IP");
+  }
   apActive_ = true;
   ESP_LOGI(TAG, "punkt dostępowy: %s (panel pod 192.168.4.1)", ap.ap.ssid);
 }

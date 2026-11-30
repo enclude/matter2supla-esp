@@ -312,8 +312,41 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     for (int i = 0; i < count_; i++) online += m_[i].online.load() ? 1 : 0;
     if (online == 0) { snprintf(buf, size, "offline"); return; }
     if ((seen_.load() & (kSeenOnOff | kSeenLevel)) != (kSeenOnOff | kSeenLevel)) { snprintf(buf, size, "brak danych"); return; }
-    int n = snprintf(buf, size, on_.load() ? "świeci %d%%, biel %d%%" : "zgaszone (%d%%, biel %d%%)", brightness(), temperature());
+    const bool color = rgb_ && (seen_.load() & kSeenMode) && colorMode_.load() != 2;
+    int n = text(buf, size, on_.load(), brightness(), temperature(), color, hue_.load(), sat_.load());
     if (count_ > 1 && n > 0 && static_cast<size_t>(n) < size) snprintf(buf + n, size - n, " (%d/%d online)", online, count_);
+  }
+  // Kolor wskaźnika (0xRRGGBB): barwa koloru albo odcień bieli; -1 gdy zgaszone albo bez danych.
+  int32_t color() const {
+    if (!online_.load() || !on_.load() || (seen_.load() & (kSeenOnOff | kSeenLevel)) != (kSeenOnOff | kSeenLevel)) return -1;
+    const bool color = rgb_ && (seen_.load() & kSeenMode) && colorMode_.load() != 2;
+    return swatch(color, hue_.load(), sat_.load(), mireds_.load());
+  }
+  // Opis i kolor pojedynczej żarówki (członka) kanału.
+  bool memberInfo(int i, char* buf, size_t size, int32_t* rgbOut) const {
+    if (i < 0 || i >= count_) return false;
+    const Member& m = m_[i];
+    *rgbOut = -1;
+    if (!m.online.load()) { snprintf(buf, size, "offline"); return true; }
+    const uint32_t s = m.seen.load();
+    if ((s & (kSeenOnOff | kSeenLevel)) != (kSeenOnOff | kSeenLevel)) { snprintf(buf, size, "brak danych"); return true; }
+    const bool color = rgb_ && (s & kSeenMode) && m.mode.load() != 2;
+    int b = (m.level.load() * 100 + 127) / 254;
+    b = b < 1 ? 1 : (b > 100 ? 100 : b);
+    int t = ((kMiredsWarm - m.mireds.load()) * 100 + (kMiredsWarm - kMiredsCold) / 2) / (kMiredsWarm - kMiredsCold);
+    t = t < 0 ? 0 : (t > 100 ? 100 : t);
+    text(buf, size, m.on.load() != 0, b, t, color, m.hue.load(), m.sat.load());
+    if (m.on.load()) *rgbOut = swatch(color, m.hue.load(), m.sat.load(), m.mireds.load());
+    return true;
+  }
+  bool identifyAll(int member) {
+    bool any = false;
+    for (int i = 0; i < count_; i++) {
+      if (member >= 0 && member != i) continue;
+      matter_identify(m_[i].node, m_[i].endpoint, 10);
+      any = true;
+    }
+    return any;
   }
 
   void setRGBCCTValueOnDevice(uint32_t[5], int) override {}
@@ -383,6 +416,30 @@ class MatterLight : public Supla::Control::LightingPwmBase {
       default: rf = 1; gf = p; bf = q; break;
     }
     r = static_cast<int>(rf * 255 + 0.5f); g = static_cast<int>(gf * 255 + 0.5f); b = static_cast<int>(bf * 255 + 0.5f);
+  }
+  static int text(char* buf, size_t size, bool on, int bright, int temp, bool color, int hue254, int sat254) {
+    if (!on) return snprintf(buf, size, "zgaszone");
+    if (color) {
+      int r, g, b;
+      hsToRgb(hue254, sat254, r, g, b);
+      return snprintf(buf, size, "świeci %d%%, kolor #%02X%02X%02X (odcień %d°, nasycenie %d%%)", bright, r, g, b, hue254 * 360 / 254, sat254 * 100 / 254);
+    }
+    return snprintf(buf, size, "świeci %d%%, biel %d%% (%d K)", bright, temp, 1000000 / (kMiredsWarm - temp * (kMiredsWarm - kMiredsCold) / 100));
+  }
+  // Kolor wskaźnika: w trybie koloru odcień pełnej jasności, w trybie bieli przybliżony odcień temperatury barwowej.
+  static int32_t swatch(bool color, int hue254, int sat254, int mireds) {
+    int r, g, b;
+    if (color) {
+      hsToRgb(hue254, sat254, r, g, b);
+    } else {
+      const float k = 10000.0f / (mireds > 0 ? mireds : 1);  // kelwiny / 100
+      float rf = k <= 66 ? 255 : 329.7f * powf(k - 60, -0.1332f);
+      float gf = k <= 66 ? 99.47f * logf(k) - 161.12f : 288.12f * powf(k - 60, -0.0755f);
+      float bf = k >= 66 ? 255 : (k <= 19 ? 0 : 138.52f * logf(k - 10) - 305.04f);
+      auto cl = [](float v) { return v < 0 ? 0 : (v > 255 ? 255 : static_cast<int>(v + 0.5f)); };
+      r = cl(rf); g = cl(gf); b = cl(bf);
+    }
+    return (r << 16) | (g << 8) | b;
   }
   static void rgbToHs(int r, int g, int b, int& hue254, int& sat254) {
     const int mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
@@ -842,6 +899,26 @@ void entry_describe(int index, char* buf, size_t size) {
   } else {
     snprintf(buf, size, "-");
   }
+}
+
+int entry_member_count(int index) {
+  return (index >= 0 && index < g_count && g_lights[index]) ? g_lights[index]->memberCount() : 0;
+}
+
+bool entry_member_info(int index, int member, uint64_t* node, uint16_t* endpoint, char* desc, size_t size, int32_t* color) {
+  if (index < 0 || index >= g_count || !g_lights[index] || member < 0 || member >= g_lights[index]->memberCount()) return false;
+  *node = g_lights[index]->memberNode(member);
+  *endpoint = g_lights[index]->memberEndpoint(member);
+  return g_lights[index]->memberInfo(member, desc, size, color);
+}
+
+int32_t entry_color(int index) { return (index >= 0 && index < g_count && g_lights[index]) ? g_lights[index]->color() : -1; }
+
+bool entry_identify(int index, int member) {
+  if (index < 0 || index >= g_count) return false;
+  if (g_lights[index]) return g_lights[index]->identifyAll(member);
+  if (g_relays[index]) return matter_identify(g_entries[index].node, g_entries[index].endpoint, 10) == ESP_OK;
+  return false;
 }
 
 void supla_request_config_mode() { SuplaDevice.requestCfgMode(); }

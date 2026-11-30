@@ -68,6 +68,14 @@ bool supla_set_server(const char* server);
 bool supla_set_email(const char* email);
 // Krótki opis stanu kanału (do panelu WWW).
 void entry_describe(int index, char* buf, size_t size);
+// Światła: liczba żarówek kanału (1 dla pojedynczej, wiele dla grupy), 0 dla pozostałych rodzajów.
+int entry_member_count(int index);
+// Opis i kolor wskaźnika (0xRRGGBB, -1 gdy brak) jednej żarówki kanału; zwraca false poza zakresem.
+bool entry_member_info(int index, int member, uint64_t* node, uint16_t* endpoint, char* desc, size_t size, int32_t* color);
+// Kolor wskaźnika całego kanału światła (0xRRGGBB), -1 gdy zgaszone, bez danych albo kanał nie jest światłem.
+int32_t entry_color(int index);
+// Lokalizacja: urządzenia kanału sygnalizują się przez 10 s (member -1 = wszystkie żarówki kanału). Zwraca false, gdy kanał nie jest sterowalny.
+bool entry_identify(int index, int member);
 void supla_print_status();
 // Wejście w tryb konfiguracji (punkt dostępowy i panel), jak po przytrzymaniu przycisku w supla-device.
 void supla_request_config_mode();

@@ -31,6 +31,8 @@ constexpr uint32_t kCmdMoveToHueAndSaturation = 0x06;
 constexpr uint32_t kAttrCurrentHue = 0x0000;
 constexpr uint32_t kAttrCurrentSaturation = 0x0001;
 constexpr uint32_t kAttrColorMode = 0x0008;
+constexpr uint32_t kClusterIdentify = 0x0003;
+constexpr uint32_t kCmdIdentify = 0x00;
 
 static void ReportOnline(uint64_t node, bool online) {
   if (g_callbacks.on_online) g_callbacks.on_online(node, online);
@@ -277,6 +279,14 @@ esp_err_t matter_set_light(uint64_t node, uint16_t endpoint, uint8_t level, uint
 esp_err_t matter_set_onoff(uint64_t node, uint16_t endpoint, bool on) {
   esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
   return send_invoke_cluster_command(node, endpoint, kClusterOnOff, on ? kCmdOn : kCmdOff, nullptr);
+}
+
+// Identify (klaster 0x0003, komenda 0): urządzenie miga/sygnalizuje się przez podaną liczbę sekund.
+esp_err_t matter_identify(uint64_t node, uint16_t endpoint, uint16_t seconds) {
+  esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
+  char json[32];
+  snprintf(json, sizeof(json), "{\"0:U16\": %u}", (unsigned)seconds);
+  return send_invoke_cluster_command(node, endpoint, kClusterIdentify, kCmdIdentify, json);
 }
 
 }  // namespace m2s
