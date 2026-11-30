@@ -18,6 +18,8 @@ CACHE_MOUNT="${M2S_CACHE_DIR:-m2s-esp-cache}"
 [ -n "${M2S_CACHE_DIR:-}" ] && mkdir -p "$M2S_CACHE_DIR"
 docker run --rm -v "$CACHE_MOUNT:/cache" -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/cache/ccache -e SUPLA_DEVICE_REF="$SUPLA_DEVICE_REF" -e M2S_VERSION="$M2S_VERSION" -v "$ROOT/gateway:/src:ro" -v "$ROOT/patches:/patches:ro" -v "$ROOT/out/gateway:/out" "$IMAGE" bash -c '
   set -euo pipefail
+  # Cache z poprzedniej budowy (GitHub Actions) należy do innego użytkownika niż root w kontenerze; bez tego git odmawia pracy.
+  git config --global --add safe.directory "*"
   if [ ! -d /cache/supla-device/.git ]; then git clone -q https://github.com/SUPLA/supla-device.git /cache/supla-device; fi
   git -C /cache/supla-device fetch -q origin 2>/dev/null || true
   git -C /cache/supla-device checkout -q -f "$SUPLA_DEVICE_REF"
