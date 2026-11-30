@@ -70,7 +70,7 @@ static esp_err_t cmd_add(int argc, char** argv) {
     return ESP_FAIL;
   }
   printf("m2s: dodano kanaly dla wezla %llu; restart za chwile, zeby zarejestrowac je w SUPLA\n", (unsigned long long)node);
-  xTaskCreate(restart_task, "restart", 2048, nullptr, 5, nullptr);
+  xTaskCreate(restart_task, "restart", 4096, nullptr, 5, nullptr);
   return ESP_OK;
 }
 

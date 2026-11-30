@@ -32,7 +32,8 @@ Grupa to **jeden kanał SUPLA** sterujący kilkoma żarówkami (do 8 w grupie, d
 - **Kolejność kanałów SUPLA jest trwała.** Kanał można tylko dopisać na końcu; usunięcie lub zmiana typu powoduje konflikt i wymaga usunięcia urządzenia w SUPLA Cloud razem z historią.
 - **Dostępność:** kanał jest offline, dopóki węzeł nie odpowiada albo nie przyszedł pierwszy pomiar. Czujniki zgłaszają tylko zmiany, więc wiek danych nie oznacza utraty łączności.
 - **Jedna subskrypcja na węzeł z czujnikami.** Urządzenia dopuszczają niewiele subskrypcji na fabric (specyfikacja gwarantuje 3), więc czujniki (pomiary, bateria, OnOff) korzystają z jednej subskrypcji całego węzła. Światła subskrybują cały endpoint.
-- Po restarcie Thread składa się 70-100 s; do tego czasu kanały są offline.
+- Po restarcie Thread składa się 70-100 s; do tego czasu gniazdka, światła i licznik są offline.
+- **Czujniki pokazują po restarcie ostatni stan.** Bramka zapisuje w NVS ostatnie wartości czujników (temperatura, wilgotność, CO2, PM2.5, zalanie, ruch, otwarcie, bateria): przy każdym restarcie programowym (po parowaniu, aktualizacji, z konsoli) i co 5 minut, jeśli coś się zmieniło (inaczej raz na godzinę). Po starcie kanały czujników są od razu online z zapisanym stanem (w panelu z dopiskiem „zapisany stan”), a pierwszy raport z urządzenia go zastępuje. Stan starszy niż doba nie jest odtwarzany (czas z NTP, `pool.ntp.org`); po zaniku zasilania zapisany stan pojawia się dopiero po synchronizacji zegara. Jeśli urządzenie nie odezwie się w ciągu 10 minut od startu, kanał przechodzi w offline. Gniazdek, świateł i licznika bramka nie odtwarza, bo ich stan mógł się zmienić w czasie przerwy.
 - Limit aktywnych węzłów kontrolera ustawiono na 64 (koszt pamięci ok. 45 B na slot); kanałów w rejestrze jest do 32.
 
 ## Znane ograniczenia

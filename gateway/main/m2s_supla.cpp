@@ -7,11 +7,16 @@
 #include <SuplaDevice.h>
 #include <esp_app_desc.h>
 #include <esp_log.h>
+#include <esp_netif_sntp.h>
+#include <esp_sntp.h>
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <nvs.h>
+#include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <supla/control/lighting_pwm_base.h>
 #include <supla/control/virtual_relay.h>
 #include <supla/sensor/electricity_meter.h>
@@ -588,7 +593,15 @@ struct SensorBase {
   std::atomic<uint32_t> seen_{0};
   std::atomic<int> battery_{-1};  // procent 0-100, -1 = brak (urządzenie zasilane z sieci)
   std::atomic<int32_t> temp_{INT32_MIN}, humi_{INT32_MIN}, value_{INT32_MIN};  // setne części jednostki; INT32_MIN = brak
-  void setOnline(bool o) { online_.store(o); }
+  // Stan odtworzony z zapisu po restarcie bramki: pokazywany jako aktualny, dopóki urządzenie nie odpowie (wtedy jego raport go
+  // nadpisuje), najwyżej przez kRestoreGraceMs i tylko gdy nie jest starszy niż doba (patrz sensors_tick).
+  std::atomic<bool> restored_{false};
+  std::atomic<bool> restoreVisible_{false};
+  bool online() const { return online_.load() || (restored_.load() && restoreVisible_.load()); }
+  void setOnline(bool o) {
+    online_.store(o);
+    if (o) restored_.store(false);
+  }
   void setSensor(int what, double v, bool valid) {
     const int32_t x = valid ? static_cast<int32_t>(lround(v * 100.0)) : INT32_MIN;
     if (what == kSensorTemperature) temp_.store(x);
@@ -598,12 +611,14 @@ struct SensorBase {
   }
   virtual bool hasData() const = 0;
   void describe(char* buf, size_t size) const {
-    if (!online_.load()) { snprintf(buf, size, "offline"); return; }
+    if (!online()) { snprintf(buf, size, "offline"); return; }
     if (!hasData()) { snprintf(buf, size, "brak danych"); return; }
     describeValues(buf, size);
     const int b = battery_.load();
-    const size_t len = strlen(buf);
+    size_t len = strlen(buf);
     if (b >= 0 && len + 16 < size) snprintf(buf + len, size - len, ", bateria %d%%", b);
+    len = strlen(buf);
+    if (!online_.load() && len + 24 < size) snprintf(buf + len, size - len, " (zapisany stan)");
   }
   virtual void describeValues(char* buf, size_t size) const = 0;
   void applyOnline(Supla::Channel* ch) {
@@ -612,7 +627,7 @@ struct SensorBase {
       ch->setBatteryPowered(true);
       ch->setBatteryLevel(b);
     }
-    if (online_.load() && hasData()) ch->setStateOnline(); else ch->setStateOffline();
+    if (online() && hasData()) ch->setStateOnline(); else ch->setStateOffline();
   }
 };
 
@@ -686,6 +701,159 @@ static MatterRelay* g_relays[kMaxEntries] = {};
 static MatterLight* g_lights[kMaxEntries] = {};
 static MatterMeter* g_meters[kMaxEntries] = {};
 static std::atomic<uint32_t> g_subscribed_mask{0};
+
+// ---- zapamiętany stan czujników ----------------------------------------------------------------------------------------
+// Po restarcie bramki subskrypcje wracają po ok. 1,5-2 min (Thread, SRP, sesje), a do tego czasu czujniki byłyby w SUPLA offline.
+// Ostatnie wartości czujników trzymamy więc w NVS i odtwarzamy przy starcie. Zapis: przy każdym esp_restart (procedura zamykania,
+// znacznik "planned") i okresowo co 5 min, jeśli coś się zmieniło (inaczej najwyżej raz na godzinę), żeby nie zużywać flasha.
+// Stan starszy niż doba nie jest pokazywany; bez zegara (NTP) pokazujemy od razu tylko stan zapisany tuż przed restartem.
+// Gniazdek, świateł i licznika świadomie nie odtwarzamy: ich stan mógł się zmienić (np. zanik prądu), a polecenia i tak nie dojdą.
+static constexpr uint32_t kStateMagic = 0x4D325353;  // "M2SS"
+static constexpr uint8_t kStateVersion = 1;
+static constexpr int64_t kStateMaxAgeS = 24 * 3600;
+static constexpr uint32_t kRestoreGraceMs = 10 * 60 * 1000;
+static constexpr uint32_t kSaveEveryMs = 5 * 60 * 1000;
+static constexpr uint32_t kSaveUnchangedMs = 60 * 60 * 1000;
+static const char kStateKey[] = "sstate";
+
+struct SavedHeader {
+  uint32_t magic;
+  uint8_t version;
+  uint8_t planned;  // zapis tuż przed restartem programowym
+  uint16_t count;
+};
+struct SavedSensor {
+  uint64_t node;
+  uint16_t endpoint;
+  uint8_t kind;
+  int8_t battery;
+  int32_t temp, humi, value;
+  int64_t valid_at;  // czas uniksowy, kiedy stan był ostatnio potwierdzony przez urządzenie (0 = nieznany)
+};
+
+static int64_t g_valid_at[kMaxEntries] = {};
+static uint32_t g_state_hash = 0;
+static uint32_t g_state_saved_ms = 0;
+static bool g_state_ready = false;  // czujniki utworzone, można zapisywać
+
+static bool clock_now(int64_t* now) {
+  const time_t t = time(nullptr);
+  if (t < 1700000000) return false;  // zegar jeszcze nie zsynchronizowany
+  *now = t;
+  return true;
+}
+
+static void sensors_save(bool planned) {
+  if (!g_state_ready) return;
+  const size_t max = sizeof(SavedHeader) + kMaxEntries * sizeof(SavedSensor);
+  uint8_t* buf = static_cast<uint8_t*>(calloc(1, max));
+  if (!buf) return;
+  auto* h = reinterpret_cast<SavedHeader*>(buf);
+  auto* r = reinterpret_cast<SavedSensor*>(buf + sizeof(SavedHeader));
+  uint32_t hash = 2166136261u;  // FNV-1a z samych wartości (bez czasów), żeby wykryć zmianę
+  int n = 0;
+  for (int i = 0; i < g_count; i++) {
+    SensorBase* s = g_sensors[i];
+    if (!s || !s->hasData()) continue;
+    SavedSensor& x = r[n++];
+    x.node = g_entries[i].node;
+    x.endpoint = g_entries[i].endpoint;
+    x.kind = g_entries[i].kind;
+    x.battery = static_cast<int8_t>(s->battery_.load());
+    x.temp = s->temp_.load();
+    x.humi = s->humi_.load();
+    x.value = s->value_.load();
+    for (size_t k = 0; k < offsetof(SavedSensor, valid_at); k++) hash = (hash ^ reinterpret_cast<uint8_t*>(&x)[k]) * 16777619u;
+    x.valid_at = g_valid_at[i];
+  }
+  const uint32_t now_ms = millis();
+  if (!planned && hash == g_state_hash && now_ms - g_state_saved_ms < kSaveUnchangedMs) {
+    free(buf);
+    return;
+  }
+  h->magic = kStateMagic;
+  h->version = kStateVersion;
+  h->planned = planned ? 1 : 0;
+  h->count = static_cast<uint16_t>(n);
+  nvs_handle_t nh;
+  if (nvs_open(kNs, NVS_READWRITE, &nh) == ESP_OK) {
+    if (nvs_set_blob(nh, kStateKey, buf, sizeof(SavedHeader) + n * sizeof(SavedSensor)) == ESP_OK && nvs_commit(nh) == ESP_OK) {
+      g_state_hash = hash;
+      g_state_saved_ms = now_ms;
+      ESP_LOGI(TAG, "zapisano stan %d czujników%s", n, planned ? " (przed restartem)" : "");
+    }
+    nvs_close(nh);
+  }
+  free(buf);
+}
+
+static void sensors_save_on_shutdown() { sensors_save(true); }
+
+static void sensors_restore() {
+  nvs_handle_t nh;
+  if (nvs_open(kNs, NVS_READONLY, &nh) != ESP_OK) return;
+  size_t len = 0;
+  uint8_t* buf = nullptr;
+  if (nvs_get_blob(nh, kStateKey, nullptr, &len) == ESP_OK && len >= sizeof(SavedHeader) && (buf = static_cast<uint8_t*>(malloc(len))) != nullptr &&
+      nvs_get_blob(nh, kStateKey, buf, &len) != ESP_OK) {
+    free(buf);
+    buf = nullptr;
+  }
+  nvs_close(nh);
+  if (!buf) return;
+  const auto* h = reinterpret_cast<const SavedHeader*>(buf);
+  const auto* r = reinterpret_cast<const SavedSensor*>(buf + sizeof(SavedHeader));
+  int restored = 0;
+  if (h->magic == kStateMagic && h->version == kStateVersion && len == sizeof(SavedHeader) + h->count * sizeof(SavedSensor)) {
+    for (int k = 0; k < h->count; k++) {
+      for (int i = 0; i < g_count; i++) {
+        SensorBase* s = g_sensors[i];
+        const Entry& e = g_entries[i];
+        if (!s || e.node != r[k].node || e.endpoint != r[k].endpoint || e.kind != r[k].kind) continue;
+        s->temp_.store(r[k].temp);
+        s->humi_.store(r[k].humi);
+        s->value_.store(r[k].value);
+        if (r[k].battery >= 0) s->battery_.store(r[k].battery);
+        g_valid_at[i] = r[k].valid_at;
+        s->restoreVisible_.store(h->planned != 0);  // bez zegara wiek znamy tylko dla zapisu tuż przed restartem
+        s->restored_.store(true);
+        restored++;
+      }
+    }
+  }
+  ESP_LOGI(TAG, "odtworzono stan %d czujników z zapisu%s", restored, h->planned ? " sprzed restartu" : "");
+  free(buf);
+}
+
+// Wywoływane w pętli supla-device: sprawdza wiek odtworzonych stanów, odnotowuje potwierdzone stany i zapisuje okresowo.
+static void sensors_tick(uint32_t now_ms) {
+  if (!g_state_ready) return;
+  int64_t now = 0;
+  const bool clock = clock_now(&now);
+  for (int i = 0; i < g_count; i++) {
+    SensorBase* s = g_sensors[i];
+    if (!s) continue;
+    if (s->restored_.load()) {
+      bool drop = now_ms > kRestoreGraceMs;  // urządzenie nie odezwało się po starcie: offline jak dawniej
+      if (clock && g_valid_at[i] != 0) {
+        if (now - g_valid_at[i] <= kStateMaxAgeS) s->restoreVisible_.store(true);
+        else drop = true;
+      }
+      if (drop) {
+        s->restoreVisible_.store(false);
+        s->restored_.store(false);
+        ESP_LOGI(TAG, "kanał %d: zapisany stan wygasł", i);
+      }
+    } else if (clock && s->online_.load() && s->hasData()) {
+      g_valid_at[i] = now;
+    }
+  }
+  static uint32_t last_check_ms = 0;
+  if (now_ms - last_check_ms >= kSaveEveryMs) {
+    last_check_ms = now_ms;
+    sensors_save(false);
+  }
+}
 
 static void OnOnOff(uint64_t node, uint16_t endpoint, bool on) {
   for (int i = 0; i < g_count; i++) {
@@ -813,6 +981,16 @@ static void supla_task(void*) {
     }
   }
 
+  sensors_restore();
+  g_state_ready = true;
+  esp_register_shutdown_handler(sensors_save_on_shutdown);
+  // Zegar z NTP: tylko do oceny wieku zapisanego stanu czujników.
+  if (!esp_sntp_enabled()) {
+    esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    sntp.start = true;
+    if (esp_netif_sntp_init(&sntp) != ESP_OK) ESP_LOGW(TAG, "nie uruchomiono SNTP");
+  }
+
   SuplaDevice.begin();
   // Panel WWW dostępny także w trybie normalnej pracy (nie tylko w trybie konfiguracji).
   SuplaDevice.handleAction(0, Supla::START_LOCAL_WEB_SERVER);
@@ -824,6 +1002,7 @@ static void supla_task(void*) {
     SuplaDevice.iterate();
     vTaskDelay(1);  // oddaj procesor (delay(1) przy 100 Hz to aktywne czekanie i głodzi IDLE0)
     uint32_t now = millis();
+    sensors_tick(now);
     if (!cfg_requested && now > 90000 && !M2sNetwork::StationConfigured()) {
       cfg_requested = true;
       ESP_LOGW(TAG, "brak danych Wi-Fi: tryb konfiguracji (punkt dostępowy)");

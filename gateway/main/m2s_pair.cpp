@@ -60,7 +60,7 @@ static void restart_task(void* arg) {
 }
 
 void schedule_restart(uint32_t delay_ms) {
-  xTaskCreate(restart_task, "m2s_restart", 2048, reinterpret_cast<void*>(delay_ms), 5, nullptr);
+  xTaskCreate(restart_task, "m2s_restart", 4096, reinterpret_cast<void*>(delay_ms), 5, nullptr);
 }
 
 
