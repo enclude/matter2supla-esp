@@ -19,7 +19,7 @@ Typ urządzenia bramka rozpoznaje sama po parowaniu: czyta listę klastrów każ
 
 ## Grupy świateł (wiele żarówek w jednym kanale)
 
-Grupa to **jeden kanał SUPLA** sterujący kilkoma żarówkami (do 8 w grupie, do 8 grup). Grupa jest **jednorodna**: same żarówki z regulacją bieli albo same RGB.
+Grupa to **jeden kanał SUPLA** sterujący kilkoma żarówkami (do 8 w grupie, do 16 grup). Grupa jest **jednorodna**: same żarówki z regulacją bieli albo same RGB.
 - **Sterowanie:** komenda z SUPLA (jasność, biel, kolor, wyłączenie) trafia do każdej żarówki z grupy, która odpowiada. Rozsyłanie idzie po kolei, więc przy kilku żarówkach zapalają się z niewielkim opóźnieniem jedna po drugiej.
 - **Stan:** kanał jest online, gdy odpowiada choć jedna żarówka. „Włączona” oznacza, że świeci choć jedna; jasność i biel to średnie z odpowiadających żarówek (jasność ze świecących). Tryb koloru wybiera większość. Po komendzie przez 3 s ignorujemy stany pośrednie, żeby suwak nie skakał.
 - **Tworzenie:** panel `/matter` (blok „Grupy świateł”, przycisk „Utwórz grupę”) albo konsola `m2s group new cct|rgb`. Kanał grupy jest dopisywany na końcu rejestru od razu, ale rejestruje się w SUPLA po restarcie bramki.
@@ -34,7 +34,8 @@ Grupa to **jeden kanał SUPLA** sterujący kilkoma żarówkami (do 8 w grupie, d
 - **Jedna subskrypcja na węzeł z czujnikami.** Urządzenia dopuszczają niewiele subskrypcji na fabric (specyfikacja gwarantuje 3), więc czujniki (pomiary, bateria, OnOff) korzystają z jednej subskrypcji całego węzła. Światła subskrybują cały endpoint.
 - Po restarcie Thread składa się 70-100 s; do tego czasu gniazdka, światła i licznik są offline.
 - **Czujniki pokazują po restarcie ostatni stan.** Bramka zapisuje w NVS ostatnie wartości czujników (temperatura, wilgotność, CO2, PM2.5, zalanie, ruch, otwarcie, bateria): przy każdym restarcie programowym (po parowaniu, aktualizacji, z konsoli) i co 5 minut, jeśli coś się zmieniło (inaczej raz na godzinę). Po starcie kanały czujników są od razu online z zapisanym stanem (w panelu z dopiskiem „zapisany stan”), a pierwszy raport z urządzenia go zastępuje. Stan starszy niż doba nie jest odtwarzany (czas z NTP, `pool.ntp.org`); po zaniku zasilania zapisany stan pojawia się dopiero po synchronizacji zegara. Jeśli urządzenie nie odezwie się w ciągu 10 minut od startu, kanał przechodzi w offline. Gniazdek, świateł i licznika bramka nie odtwarza, bo ich stan mógł się zmienić w czasie przerwy.
-- Limit aktywnych węzłów kontrolera ustawiono na 64 (koszt pamięci ok. 45 B na slot); kanałów w rejestrze jest do 32.
+- Limit aktywnych węzłów kontrolera ustawiono na 64 (koszt pamięci ok. 45 B na slot); kanałów w rejestrze jest do 64 (protokół SUPLA dopuszcza 128).
+- **Liczbę urządzeń ogranicza pula sesji Matter**, nie kanały: bramka trzyma stałą sesję z każdym urządzeniem (także gdy jego pakiety idą przez routery Thread). Pula ma 48 miejsc (domyślnie było 17), czyli ok. 45 urządzeń; grupa świateł nie zajmuje sesji, każda żarówka w niej tak.
 
 ## Znane ograniczenia
 

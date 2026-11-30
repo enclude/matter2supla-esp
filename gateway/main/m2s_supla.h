@@ -10,7 +10,7 @@
 
 namespace m2s {
 
-constexpr int kMaxEntries = 32;
+constexpr int kMaxEntries = 64;
 constexpr uint8_t kKindRelay = 1;
 constexpr uint8_t kKindMeter = 2;
 constexpr uint8_t kKindClimate = 5;  // temperatura + wilgotność (jeden kanał SUPLA)
@@ -40,7 +40,7 @@ bool registry_add(uint64_t node, uint16_t endpoint, uint8_t kind);
 
 // Grupy świateł: jednorodne (same żarówki z bielą albo same RGB), jedna grupa = jeden kanał SUPLA. Członkowie zapisani w NVS; zmiana składu
 // działa po restarcie bramki. Numeracja grup od 0; kanał grupy powstaje przy jej utworzeniu (kanałów SUPLA nie wolno usuwać).
-constexpr int kMaxGroups = 8;
+constexpr int kMaxGroups = 16;
 constexpr int kMaxMembers = 8;
 struct GroupMember {
   uint64_t node;

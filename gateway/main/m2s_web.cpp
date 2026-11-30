@@ -10,6 +10,7 @@
 #include <esp_http_client.h>
 #include <esp_https_ota.h>
 #include <esp_log.h>
+#include <esp_timer.h>
 #include <esp_ota_ops.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -37,7 +38,8 @@ static const char* TAG = "m2s_web";
 
 // ---- sprawdzanie dostępnej wersji (GitHub Releases) -------------------------------------------------------------------------
 static char g_latest[24] = {};         // najnowsza wersja z version.json ("" = nie sprawdzono)
-static volatile int g_check_state = 0; // 0 nie sprawdzano, 1 w toku, 2 sprawdzono, 3 błąd
+static volatile int g_check_state = 0; // 0 nie sprawdzano, 1 w toku, 2 sprawdzono, 3 błąd, 4 brak wydania (HTTP 404)
+static char g_check_error[80] = {};    // przyczyna błędu sprawdzania (dla panelu)
 static volatile bool g_check_busy = false;
 
 static const char* current_version() { return esp_app_get_description()->version; }
@@ -80,6 +82,7 @@ static void check_update_now() {
   if (g_check_busy) return;
   g_check_busy = true;
   g_check_state = 1;
+  g_check_error[0] = 0;
   char* body = static_cast<char*>(heap_caps_calloc(1, 512, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   bool ok = false;
   if (body) {
@@ -87,11 +90,22 @@ static void check_update_now() {
     cfg.url = VERSION_URL;
     cfg.crt_bundle_attach = esp_crt_bundle_attach;
     cfg.timeout_ms = 15000;
+    // GitHub wysyła długie nagłówki (np. Content-Security-Policy); domyślny bufor 512 B jest dla nich za mały.
+    cfg.buffer_size = 4096;
+    cfg.buffer_size_tx = 1024;
     cfg.event_handler = version_http_event;
     cfg.user_data = body;
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (c) {
-      if (esp_http_client_perform(c) == ESP_OK && esp_http_client_get_status_code(c) == 200) {
+      const int64_t t0 = esp_timer_get_time();
+      const esp_err_t err = esp_http_client_perform(c);
+      const int status = err == ESP_OK ? esp_http_client_get_status_code(c) : 0;
+      ESP_LOGI(TAG, "sprawdzanie wersji: %s, HTTP %d, %lld ms", esp_err_to_name(err), status, (long long)((esp_timer_get_time() - t0) / 1000));
+      if (err != ESP_OK) snprintf(g_check_error, sizeof(g_check_error), "błąd połączenia: %s", esp_err_to_name(err));
+      else if (status != 200) snprintf(g_check_error, sizeof(g_check_error), "GitHub odpowiedział HTTP %d", status);
+      if (status == 404) {
+        g_check_state = 4;
+      } else if (status == 200) {
         const char* k = strstr(body, "\"version\"");
         const char* q = k ? strchr(k + 9, '"') : nullptr;  // pierwszy cudzysłów po kluczu: początek wartości
         if (q) {
@@ -100,12 +114,13 @@ static void check_update_now() {
           while (q[n] && q[n] != '"' && n < sizeof(g_latest) - 1) n++;
           if (n > 0) { memcpy(g_latest, q, n); g_latest[n] = 0; ok = true; }
         }
+        if (!ok) snprintf(g_check_error, sizeof(g_check_error), "plik version.json bez pola version");
       }
       esp_http_client_cleanup(c);
     }
     heap_caps_free(body);
   }
-  g_check_state = ok ? 2 : 3;
+  if (g_check_state != 4) g_check_state = ok ? 2 : 3;
   g_check_busy = false;
 }
 
@@ -474,6 +489,8 @@ static void ota_task(void*) {
   http.url = g_ota_url;
   http.crt_bundle_attach = esp_crt_bundle_attach;
   http.timeout_ms = 20000;
+  http.buffer_size = 4096;  // długie nagłówki GitHuba
+  http.buffer_size_tx = 1024;
   esp_https_ota_config_t config = {};
   config.http_config = &http;
   esp_https_ota_handle_t handle = nullptr;
@@ -511,7 +528,7 @@ static void ota_task(void*) {
 static esp_err_t ota_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   send(req, kHead);
-  if (g_ota_state == 1) send(req, "<meta http-equiv=refresh content=2>");
+  if (g_ota_state == 1 || g_check_state == 1) send(req, "<meta http-equiv=refresh content=2>");
   send(req, "</head><body><main><h1>Aktualizacja firmware</h1><div class=box>");
   const esp_app_desc_t* app = esp_app_get_description();
   const esp_partition_t* running = esp_ota_get_running_partition();
@@ -531,7 +548,11 @@ static esp_err_t ota_get(httpd_req_t* req, void*) {
   if (g_check_state == 1) {
     send(req, "<p>Sprawdzam dostępną wersję...</p>");
   } else if (g_check_state == 3) {
-    send(req, "<p class=err>Nie udało się sprawdzić dostępnej wersji (brak połączenia z GitHubem albo brak wydania).</p>");
+    send(req, "<p class=err>Nie udało się sprawdzić dostępnej wersji (");
+    send_escaped(req, g_check_error);
+    send(req, ").</p>");
+  } else if (g_check_state == 4) {
+    send(req, "<p>Na GitHubie nie ma jeszcze opublikowanego wydania firmware.</p>");
   } else if (g_latest[0]) {
     snprintf(ver, sizeof(ver), update_available() ? "<p class=ok>Dostępna nowa wersja: <b>%s</b></p>" : "<p>Najnowsza wydana wersja: <b>%s</b> (masz aktualną lub nowszą).</p>", g_latest);
     send(req, ver);

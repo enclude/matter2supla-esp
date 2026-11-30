@@ -700,7 +700,7 @@ static SensorBase* g_sensors[kMaxEntries] = {};
 static MatterRelay* g_relays[kMaxEntries] = {};
 static MatterLight* g_lights[kMaxEntries] = {};
 static MatterMeter* g_meters[kMaxEntries] = {};
-static std::atomic<uint32_t> g_subscribed_mask{0};
+static std::atomic<bool> g_subscribed[kMaxEntries] = {};  // subskrypcja wpisu działa (węzeł odpowiada)
 
 // ---- zapamiętany stan czujników ----------------------------------------------------------------------------------------
 // Po restarcie bramki subskrypcje wracają po ok. 1,5-2 min (Thread, SRP, sesje), a do tego czasu czujniki byłyby w SUPLA offline.
@@ -905,7 +905,7 @@ static void OnOnline(uint64_t node, bool online) {
     if (g_relays[i]) g_relays[i]->setOnline(online);
     if (g_meters[i]) g_meters[i]->setOnline(online);
     if (g_sensors[i]) g_sensors[i]->setOnline(online);
-    if (online) g_subscribed_mask.fetch_or(1u << i); else g_subscribed_mask.fetch_and(~(1u << i));
+    g_subscribed[i].store(online);
   }
   ESP_LOGI(TAG, "węzeł 0x%llx: %s", (unsigned long long)node, online ? "online" : "offline");
 }
@@ -1011,7 +1011,6 @@ static void supla_task(void*) {
     // Subskrypcje: ponawiane co 30 s, dopóki węzeł nie odpowie.
     if (now - last_subscribe_try > 30000 || last_subscribe_try == 0) {
       last_subscribe_try = now ? now : 1;
-      uint32_t mask = g_subscribed_mask.load();
       uint64_t sensor_nodes[kMaxEntries];
       int sensor_node_count = 0;
       for (int i = 0; i < g_count; i++) {
@@ -1021,7 +1020,7 @@ static void supla_task(void*) {
             if (!g_lights[i]->memberOnline(k)) matter_subscribe_light(g_lights[i]->memberNode(k), g_lights[i]->memberEndpoint(k), g_lights[i]->rgb());
           continue;
         }
-        if (mask & (1u << i)) continue;
+        if (g_subscribed[i].load()) continue;
         bool node_has_sensor = false;
         for (int k = 0; k < g_count; k++) node_has_sensor |= g_sensors[k] && g_entries[k].node == g_entries[i].node;
         if (node_has_sensor) {
