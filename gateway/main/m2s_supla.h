@@ -86,6 +86,9 @@ bool node_in_use(uint64_t node);
 // Najwyższy numer węzła, jaki kiedykolwiek nadano (także urządzeniom bez kanału); nowy węzeł dostaje następny.
 uint64_t node_id_next();
 void node_id_commit(uint64_t node);
+// Urządzenia sparowane bez kanału (na zapas, do późniejszej zamiany). Lista w NVS; spare_list pomija węzły, które już są w użyciu.
+void spare_add(uint64_t node);
+int spare_list(uint64_t* out, int max);
 
 // Uruchamia zadanie supla-device. Wołać po starcie kontrolera Matter.
 void supla_start();

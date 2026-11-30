@@ -469,7 +469,8 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
          "<p>Typ urządzenia<select name=profile id=prof><option value=auto>Rozpoznaj automatycznie (zalecane)</option>"
          "<option value=grillplats>GRILLPLATS (przekaźnik + licznik energii), wymuś</option>"
          "<option value=light>Żarówka z regulacją bieli (KAJPLATS WS)</option><option value=rgb>Żarówka kolorowa RGB (KAJPLATS CWS)</option>"
-         "<option value=relay>Gniazdko / przełącznik (sam przekaźnik)</option></select></p>");
+         "<option value=relay>Gniazdko / przełącznik (sam przekaźnik)</option>"
+         "<option value=none>Bez kanału (na zapas, do późniejszej zamiany)</option></select></p>");
     if (group_count() > 0 && !replacing) {
       send(req, "<p id=gp>Kanał SUPLA dla żarówki<select name=group id=grp><option value=-1>osobny kanał</option>");
       for (int g = 0; g < group_count(); g++) {
@@ -675,8 +676,8 @@ static esp_err_t advanced_get(httpd_req_t* req, void*) {
 
   // Urządzenie sparowane, ale bez kanału (np. zamiana nie przeszła, bo nie udało się rozpoznać typu): przypięcie po numerze węzła.
   if (n > 0 && pair_status().state != PairState::Running) {
-    send(req, "<div class=box><h3>Przypisz sparowane urządzenie</h3><p class=muted>Gdy nowe urządzenie zostało sparowane, ale nie przejęło "
-              "kanałów (komunikat po parowaniu podaje jego numer węzła), wskaż je tutaj. Bramka odczyta jego typ i podepnie je pod miejsca wybranego węzła.</p>"
+    send(req, "<div class=box><h3>Przypisz sparowane urządzenie</h3><p class=muted>Urządzenie sparowane bez kanału (typ „Bez kanału” przy parowaniu, "
+              "np. zapasowe gniazdko) albo takie, które przy zamianie nie przejęło kanałów: wybierz zastępowany węzeł i numer nowego. Bramka odczyta jego typ i podepnie je pod miejsca wybranego węzła.</p>"
               "<form method=post onsubmit=\"return confirm('Podpiąć nowy węzeł pod miejsca wybranego? Bramka się zrestartuje.')\">");
     send_csrf(req);
     send(req, "<input type=hidden name=action value=assign><p>Zastępowany węzeł<select name=old>");
@@ -686,7 +687,24 @@ static esp_err_t advanced_get(httpd_req_t* req, void*) {
       snprintf(b, sizeof(b), "<option value=%llu>%llu (%s)</option>", (unsigned long long)nodes[i], (unsigned long long)nodes[i], places);
       send(req, b);
     }
-    send(req, "</select></p><p>Numer nowego węzła<input name=new type=number min=1 required></p><button>Przypisz</button></form></div>");
+    send(req, "</select></p><p>Numer nowego węzła<input name=new type=number min=1 required list=spare></p>");
+    uint64_t spare[8];
+    const int ns = spare_list(spare, 8);
+    if (ns > 0) {
+      send(req, "<datalist id=spare>");
+      char b[160];
+      for (int i = 0; i < ns; i++) {
+        snprintf(b, sizeof(b), "<option value=%llu>sparowane bez kanału</option>", (unsigned long long)spare[i]);
+        send(req, b);
+      }
+      send(req, "</datalist><p class=muted>Sparowane bez kanału:");
+      for (int i = 0; i < ns; i++) {
+        snprintf(b, sizeof(b), "%s%llu", i ? ", " : " ", (unsigned long long)spare[i]);
+        send(req, b);
+      }
+      send(req, "</p>");
+    }
+    send(req, "<button>Przypisz</button></form></div>");
   }
   send(req, kMatterScript);
   send(req, "</main></body></html>");

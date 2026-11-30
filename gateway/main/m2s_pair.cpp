@@ -181,6 +181,7 @@ void detect_finish(bool ok) {
     if (!ok || g_found_count == 0) {
       snprintf(msg, sizeof(msg), "Sparowano jako węzeł %llu, ale nie rozpoznano typu, więc nie zastąpiono węzła %llu. Spróbuj w Zaawansowanych: przypisz węzeł %llu.",
                (unsigned long long)node, (unsigned long long)old_node, (unsigned long long)node);
+      if (old_node != node) spare_add(node);
       set_status(PairState::Failed, node, msg);
       return;
     }
@@ -192,6 +193,7 @@ void detect_finish(bool ok) {
     char why[120];
     if (node_replace(old_node, node, g_found, g_found_count, why, sizeof(why)) < 0) {
       snprintf(msg, sizeof(msg), "Węzeł %llu nie zastąpił %llu: %s", (unsigned long long)node, (unsigned long long)old_node, why);
+      if (old_node != node) spare_add(node);
       set_status(PairState::Failed, node, msg);
       return;
     }
@@ -322,6 +324,15 @@ void detect_task(void*) {
 static void on_success(chip::ScopedNodeId peer) {
   const uint64_t node = peer.GetNodeId();
   bool added = false;
+  // Bez kanału: urządzenie na zapas (do późniejszej zamiany w Zaawansowanych); rejestr bez zmian, więc bez restartu.
+  if (strcmp(g_profile, "none") == 0 && g_replace_node == 0) {
+    spare_add(node);
+    char msg[120];
+    snprintf(msg, sizeof(msg), "Sparowano jako węzeł %llu bez kanału. Przypiszesz je w Zaawansowanych (Zamień albo Przypisz).", (unsigned long long)node);
+    ESP_LOGI(TAG, "%s", msg);
+    set_status(PairState::Success, node, msg);
+    return;
+  }
   // Zamiana zawsze rozpoznaje typ (rodzaje kanałów muszą się zgadzać ze starym urządzeniem).
   if (g_profile[0] == 0 || strcmp(g_profile, "auto") == 0 || g_replace_node != 0) {
     g_detect_dry = false;   // parowanie zawsze zapisuje kanały (tryb próbny dotyczy tylko komendy detect)

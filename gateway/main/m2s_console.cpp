@@ -27,7 +27,7 @@ using namespace esp_matter;
 
 static esp_err_t cmd_pair(int argc, char** argv) {
   if (argc < 2) {
-    printf("uzycie: m2s pair <MT:kod|11 cyfr> [auto|grillplats|relay|light|rgb] [group <numer>] [replace <wezel>]   (group = do grupy swiatel; replace = zamiana urzadzenia)\n");
+    printf("uzycie: m2s pair <MT:kod|11 cyfr> [auto|grillplats|relay|light|rgb|none] [group <numer>] [replace <wezel>]   (none = bez kanalu, na zapas; group = do grupy swiatel; replace = zamiana urzadzenia)\n");
     return ESP_ERR_INVALID_ARG;
   }
   // m2s pair <kod> [profil] [group <numer grupy>] [replace <węzeł>]

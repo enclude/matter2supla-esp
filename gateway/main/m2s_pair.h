@@ -19,7 +19,8 @@ struct PairStatus {
 
 PairStatus pair_status();
 
-// Rozpoczyna parowanie (asynchronicznie). profile: "grillplats" (przekaźnik + licznik) albo "relay" (przekaźnik, endpoint 1).
+// Rozpoczyna parowanie (asynchronicznie). profile: "auto" (rozpoznanie typu), "grillplats" (przekaźnik + licznik), "relay" (przekaźnik,
+// endpoint 1), "light"/"rgb" albo "none" (bez kanału: urządzenie na zapas do późniejszej zamiany, bez restartu).
 // Węzłowi nadawany jest kolejny wolny numer. Po sukcesie kanały trafiają do rejestru, a bramka restartuje się, żeby je
 // zarejestrować w SUPLA.
 // group >= 0: nowa żarówka trafia do tej grupy świateł zamiast dostawać własny kanał.

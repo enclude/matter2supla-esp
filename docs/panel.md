@@ -49,7 +49,7 @@ Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie komendy zaczynają 
 
 | Komenda | Działanie |
 | --- | --- |
-| `m2s pair <MT:kod lub 11 cyfr> [auto\|grillplats\|relay\|light\|rgb] [replace <węzeł>]` | parowanie; numer węzła nadawany automatycznie; `replace` = nowe urządzenie przejmuje kanały i miejsca w grupach podanego węzła |
+| `m2s pair <MT:kod lub 11 cyfr> [auto\|grillplats\|relay\|light\|rgb\|none] [replace <węzeł>]` | parowanie; numer węzła nadawany automatycznie; `none` = bez kanału (na zapas); `replace` = nowe urządzenie przejmuje kanały i miejsca w grupach podanego węzła |
 | `m2s group new cct\|rgb`, `m2s group add <grupa> <węzeł> <endpoint> cct\|rgb`, `m2s group convert <kanał>`, `m2s group remove <grupa> <żarówka>`, `m2s group list` | grupy świateł (jeden kanał, wiele żarówek); parowanie do grupy: `m2s pair <kod> auto group <N>`; `convert` zamienia kanał pojedynczego światła w grupę (potem `m2s supla restart`) |
 | `m2s detect <węzeł> [dry]` | ponowne rozpoznanie typu już sparowanego urządzenia; `dry` tylko loguje wynik, bez dodawania kanałów |
 | `m2s add <węzeł> <endpoint> <typ>` lub `m2s add <węzeł> grillplats` | ręczne dodanie kanału |

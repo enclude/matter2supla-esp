@@ -331,6 +331,38 @@ uint64_t node_id_next() {
   return (last > max_node ? last : max_node) + 1;
 }
 
+static const char kSpareKey[] = "spare";
+constexpr int kMaxSpare = 8;
+
+int spare_list(uint64_t* out, int max) {
+  uint64_t all[kMaxSpare] = {};
+  size_t len = sizeof(all);
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READONLY, &h) != ESP_OK) return 0;
+  if (nvs_get_blob(h, kSpareKey, all, &len) != ESP_OK) len = 0;
+  nvs_close(h);
+  int n = 0;
+  for (size_t i = 0; i < len / sizeof(uint64_t) && n < max; i++)
+    if (all[i] != 0 && !node_in_use(all[i])) out[n++] = all[i];
+  return n;
+}
+
+void spare_add(uint64_t node) {
+  uint64_t list[kMaxSpare] = {};
+  int n = spare_list(list, kMaxSpare);  // bez węzłów już w użyciu
+  for (int i = 0; i < n; i++)
+    if (list[i] == node) return;
+  if (n == kMaxSpare) {  // pełna lista: najstarszy wypada
+    memmove(list, list + 1, (kMaxSpare - 1) * sizeof(uint64_t));
+    n--;
+  }
+  list[n++] = node;
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return;
+  if (nvs_set_blob(h, kSpareKey, list, n * sizeof(uint64_t)) == ESP_OK) nvs_commit(h);
+  nvs_close(h);
+}
+
 void node_id_commit(uint64_t node) {
   nvs_handle_t h;
   if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return;
