@@ -10,6 +10,7 @@
 #include <esp_log.h>
 #include <nvs_flash.h>
 
+#include "m2s_addr.h"
 #include "m2s_console.h"
 #include "m2s_supla.h"
 
@@ -235,4 +236,6 @@ extern "C" void app_main()
     // Matter2Supla: komendy konsoli i klient SUPLA (kanały z rejestru urządzeń w NVS).
     m2s_console_register();
     m2s::supla_start();
+    // Zapasowe adresy węzłów, które po restarcie bramki nie zarejestrowały się ponownie w SRP.
+    m2s::addr_start();
 }

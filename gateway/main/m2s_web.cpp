@@ -20,6 +20,7 @@
 #include <supla/network/html_element.h>
 #include <supla/network/web_sender.h>
 
+#include "m2s_addr.h"
 #include "m2s_auth.h"
 #include "m2s_pair.h"
 #include "m2s_supla.h"
@@ -197,6 +198,9 @@ static esp_err_t jsqr_get(httpd_req_t* req, void*) {
 }
 
 
+// Dopisek przy węźle, który nie zarejestrował się w SRP i jest osiągany z zapamiętanego adresu.
+static const char* fallback_note(uint64_t node) { return addr_is_fallback(node) ? ", adres zapamiętany (brak rejestracji SRP)" : ""; }
+
 static const char* kind_label(uint8_t kind) {
   switch (kind) {
     case kKindMeter: return "licznik energii";
@@ -363,7 +367,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
   send(req, "<div class=box><h3>Kanały SUPLA</h3><table><tr><th>Nr</th><th>Urządzenie</th><th>Stan</th><th></th></tr>");
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
-    char row[240], desc[128];
+    char row[320], desc[128];
     entry_describe(i, desc, sizeof(desc));
     const int level = state_level(desc);
     const bool is_group = e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup;
@@ -373,11 +377,11 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
                e->kind == kKindRgbLightGroup ? "RGB" : "biel", n, bulbs_word(n));
     } else if (e->kind == kKindMeter && i > 0 && registry_get(i - 1)->node == e->node) {
       // licznik gniazdka pod jego przekaźnikiem, jak w wersji na Linuksa
-      snprintf(row, sizeof(row), "<tr class=sub><td>%d</td><td>&#8627; licznik energii<br><small>węzeł %llu, ep %u</small></td>", i,
-               (unsigned long long)e->node, (unsigned)e->endpoint);
+      snprintf(row, sizeof(row), "<tr class=sub><td>%d</td><td>&#8627; licznik energii<br><small>węzeł %llu, ep %u%s</small></td>", i,
+               (unsigned long long)e->node, (unsigned)e->endpoint, fallback_note(e->node));
     } else {
-      snprintf(row, sizeof(row), "<tr><td>%d</td><td>%s<br><small>węzeł %llu, ep %u</small></td>", i, kind_label(e->kind),
-               (unsigned long long)e->node, (unsigned)e->endpoint);
+      snprintf(row, sizeof(row), "<tr><td>%d</td><td>%s<br><small>węzeł %llu, ep %u%s</small></td>", i, kind_label(e->kind),
+               (unsigned long long)e->node, (unsigned)e->endpoint, fallback_note(e->node));
     }
     send(req, row);
     send_state(req, desc, entry_color(i), level);
@@ -393,7 +397,8 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
       char md[128];
       if (!entry_member_info(i, m, &mn, &me, md, sizeof(md), &color)) break;
       const int ml = state_level(md);
-      snprintf(row, sizeof(row), "<tr class=sub><td></td><td>&#8627; żarówka<br><small>węzeł %llu, ep %u</small></td>", (unsigned long long)mn, (unsigned)me);
+      snprintf(row, sizeof(row), "<tr class=sub><td></td><td>&#8627; żarówka<br><small>węzeł %llu, ep %u%s</small></td>", (unsigned long long)mn, (unsigned)me,
+               fallback_note(mn));
       send(req, row);
       send_state(req, md, color, ml);
       send(req, "<td>");
