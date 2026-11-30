@@ -129,7 +129,7 @@ static esp_err_t cmd_detect(int argc, char** argv) {
   return m2s::detect_start(strtoull(argv[1], nullptr, 10), dry, group);
 }
 
-// m2s group new cct|rgb | add <grupa> <wezel> <endpoint> cct|rgb | list
+// m2s group new cct|rgb | add <grupa> <wezel> <endpoint> cct|rgb | convert <kanal> | list
 static esp_err_t cmd_group(int argc, char** argv) {
   if (argc >= 3 && strcmp(argv[1], "new") == 0) {
     const uint8_t kind = strcmp(argv[2], "rgb") == 0 ? m2s::kKindRgbLight : m2s::kKindLight;
@@ -144,13 +144,19 @@ static esp_err_t cmd_group(int argc, char** argv) {
     printf(ok ? "m2s: dodano do grupy (restart bramki uwzgledni skład)\n" : "m2s: nie dodano (zly numer grupy, rodzaj nie pasuje, duplikat albo grupa pelna)\n");
     return ok ? ESP_OK : ESP_FAIL;
   }
+  if (argc >= 3 && strcmp(argv[1], "convert") == 0) {  // m2s group convert <kanal>: kanał pojedynczego światła -> grupa
+    const int g = m2s::group_from_channel(atoi(argv[2]));
+    if (g < 0) { printf("m2s: nie zamieniono (kanal nie jest pojedynczym swiatlem albo limit %d grup)\n", m2s::kMaxGroups); return ESP_FAIL; }
+    printf("m2s: kanal %s jest teraz grupa %d (numer grupy w poleceniach: %d); restart bramki: m2s supla restart\n", argv[2], g + 1, g);
+    return ESP_OK;
+  }
   for (int g = 0; g < m2s::group_count(); g++) {
     const m2s::Group* grp = m2s::group_get(g);
     printf("grupa %d (%s): %u zarowek:", g, grp->kind == m2s::kKindRgbLight ? "RGB" : "biel", grp->count);
     for (int k = 0; k < grp->count; k++) printf(" %llu/%u", (unsigned long long)grp->m[k].node, grp->m[k].endpoint);
     printf("\n");
   }
-  printf("razem grup: %d\n(uzycie: m2s group new cct|rgb | add <grupa> <wezel> <endpoint> cct|rgb | list)\n", m2s::group_count());
+  printf("razem grup: %d\n(uzycie: m2s group new cct|rgb | add <grupa> <wezel> <endpoint> cct|rgb | convert <kanal> | list)\n", m2s::group_count());
   return ESP_OK;
 }
 static esp_err_t cmd_m2s(int argc, char** argv) {
@@ -169,7 +175,7 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     m2s::supla_request_config_mode();
     return ESP_OK;
   }
-  printf("m2s pair <MT:kod> [auto|grillplats|relay|light] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact | group new|add|list | identify <kanal> [zarowka] | passwd | list | supla server|email|status|restart\n");
+  printf("m2s pair <MT:kod> [auto|grillplats|relay|light] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact | group new|add|convert|list | identify <kanal> [zarowka] | passwd | list | supla server|email|status|restart\n");
   return ESP_OK;
 }
 

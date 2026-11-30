@@ -68,6 +68,14 @@ static void registry_load() {
   nvs_close(h);
 }
 
+static bool registry_save() {
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return false;
+  const bool ok = nvs_set_blob(h, kKey, g_entries, g_count * sizeof(Entry)) == ESP_OK && nvs_commit(h) == ESP_OK;
+  nvs_close(h);
+  return ok;
+}
+
 int registry_count() { return g_count; }
 const Entry* registry_get(int index) { return (index >= 0 && index < g_count) ? &g_entries[index] : nullptr; }
 
@@ -78,11 +86,7 @@ bool registry_add(uint64_t node, uint16_t endpoint, uint8_t kind) {
   if (g_count >= kMaxEntries) return false;
   g_entries[g_count] = Entry{node, endpoint, kind, 0, 0};
   g_count++;
-  nvs_handle_t h;
-  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return false;
-  bool ok = nvs_set_blob(h, kKey, g_entries, g_count * sizeof(Entry)) == ESP_OK && nvs_commit(h) == ESP_OK;
-  nvs_close(h);
-  return ok;
+  return registry_save();
 }
 
 // ---- grupy świateł -------------------------------------------------------------------------------------------------------
@@ -119,6 +123,32 @@ int group_create(uint8_t member_kind) {
     return -1;
   }
   return index;
+}
+
+// Pojedyncze światło i grupa świateł mają w SUPLA kanał tego samego typu (MatterLight, biel albo RGB), więc wpis rejestru można
+// przepisać w miejscu: numer kanału, typ, nazwa i historia w SUPLA zostają, a za kanałem stoi teraz grupa z tą żarówką.
+int group_from_channel(int index) {
+  if (index < 0 || index >= g_count || g_group_count >= kMaxGroups) return -1;
+  Entry& e = g_entries[index];
+  if (e.kind != kKindLight && e.kind != kKindRgbLight) return -1;
+  const int g = g_group_count;
+  g_groups[g] = Group{e.kind, 1, {0, 0}, {}};
+  g_groups[g].m[0] = GroupMember{e.node, e.endpoint, 0};
+  g_group_count++;
+  if (!groups_save()) {
+    g_group_count--;
+    return -1;
+  }
+  const Entry old = e;
+  e = Entry{0, static_cast<uint16_t>(g), old.kind == kKindRgbLight ? kKindRgbLightGroup : kKindLightGroup, 0, 0};
+  if (!registry_save()) {
+    e = old;
+    g_group_count--;
+    groups_save();
+    return -1;
+  }
+  ESP_LOGI(TAG, "kanał %d (węzeł %llu/%u) zamieniony w grupę %d", index, (unsigned long long)old.node, (unsigned)old.endpoint, g + 1);
+  return g;
 }
 
 bool group_add_member(int group, uint64_t node, uint16_t endpoint, uint8_t member_kind) {

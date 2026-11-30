@@ -305,6 +305,20 @@ static const char kPairScript[] =
     "img.onerror=function(){done('err','Nie można otworzyć zdjęcia.');};img.src=URL.createObjectURL(f);}"
     "$('pcam').onchange=go;$('pgal').onchange=go;})();</script>";
 
+// Komunikat jednej akcji panelu (np. zamiana kanału w grupę), pokazywany na górze strony do restartu bramki.
+static char g_web_msg[160] = {};
+
+// Przycisk „Zamień w grupę” przy kanale pojedynczego światła (z potwierdzeniem, bo zmiana jest jednokierunkowa).
+static void send_to_group(httpd_req_t* req, int channel) {
+  char b[300];
+  snprintf(b, sizeof(b), "<form method=post onsubmit=\"return confirm('Zamienić kanał %d w grupę świateł? Numer kanału i historia w SUPLA zostają, "
+           "bramka się zrestartuje. Tego nie da się cofnąć.')\">", channel);
+  send(req, b);
+  send_csrf(req);
+  snprintf(b, sizeof(b), "<input type=hidden name=action value=togroup><input type=hidden name=ch value=%d><button class=s>Zamień w grupę</button></form>", channel);
+  send(req, b);
+}
+
 static bool controllable(const Entry* e) {
   return e->kind != kKindMeter && (e->kind <= kKindRelay || e->kind == kKindLight || e->kind == kKindRgbLight ||
                                    e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup);
@@ -323,6 +337,12 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     char banner[200];
     snprintf(banner, sizeof(banner), "<div class=box><p class=ok>Dostępna aktualizacja firmware: <b>%s</b> (masz %s). <a href=\"/ota\">Przejdź do aktualizacji</a></p></div>", g_latest, current_version());
     send(req, banner);
+  }
+  if (g_web_msg[0]) {
+    send(req, strncmp(g_web_msg, "Nie ", 4) == 0 ? "<div class=box><p class=err>" : "<div class=box><p class=ok>");
+    send_escaped(req, g_web_msg);
+    send(req, "</p></div>");
+    g_web_msg[0] = 0;  // komunikat pokazujemy raz
   }
   // Wynik parowania na górze strony: po wysłaniu formularza przeglądarka wraca na początek.
   if (st.state != PairState::Idle) {
@@ -360,6 +380,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     send_state(req, desc, entry_color(i), level);
     send(req, "<td>");
     if (controllable(e)) send_locate(req, i, -1, level != 2);
+    if ((e->kind == kKindLight || e->kind == kKindRgbLight) && group_count() < kMaxGroups) send_to_group(req, i);
     send(req, "</td></tr>");
     if (!is_group) continue;
     for (int m = 0; m < entry_member_count(i); m++) {
@@ -462,6 +483,16 @@ static esp_err_t matter_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
     if (js[0]) {  // wywołanie z przycisku w tle: bez przekierowania i bez wysyłania całej strony
       httpd_resp_set_status(req, sent ? "204 No Content" : "409 Conflict");
       return httpd_resp_send(req, nullptr, 0);
+    }
+  } else if (strcmp(action, "togroup") == 0) {
+    char ch[8] = {};
+    post.getValue("ch", ch, sizeof(ch));
+    const int g = group_from_channel(atoi(ch));
+    if (g >= 0) {
+      snprintf(g_web_msg, sizeof(g_web_msg), "Kanał %d jest teraz grupą świateł %d. Bramka restartuje się; potem sparuj kolejne żarówki, wybierając tę grupę.", atoi(ch), g + 1);
+      schedule_restart(3000);
+    } else {
+      snprintf(g_web_msg, sizeof(g_web_msg), "Nie udało się zamienić kanału %d w grupę.", atoi(ch));
     }
   } else if (strcmp(action, "newgroup") == 0) {
     char kind[8] = {};

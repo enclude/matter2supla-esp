@@ -59,6 +59,9 @@ const Group* group_get(int index);
 int group_create(uint8_t member_kind);
 // Dodaje żarówkę do grupy (rodzaj musi się zgadzać z rodzajem grupy). Zwraca true, gdy dodano (false: duplikat, pełna grupa, zły rodzaj).
 bool group_add_member(int group, uint64_t node, uint16_t endpoint, uint8_t member_kind);
+// Zamienia kanał pojedynczego światła w kanał nowej grupy (ten sam numer i typ kanału SUPLA) z tą żarówką jako pierwszym członkiem.
+// Zwraca numer grupy (od 0) albo -1. Działa po restarcie bramki.
+int group_from_channel(int index);
 
 // Uruchamia zadanie supla-device. Wołać po starcie kontrolera Matter.
 void supla_start();
