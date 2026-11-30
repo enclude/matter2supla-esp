@@ -135,7 +135,8 @@ static const char kHead[] =
     ".ok{color:#0a7a2f}.err{color:#a30000}.muted{color:#666;font-size:12px}"
     ".sw{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid #888;vertical-align:middle;margin-right:6px}"
     "tr.sub td{background:#fafafa;font-size:13px}tr.sub td:nth-child(2){padding-left:22px}"
-    "td form{margin:0}button.s{display:inline-block;width:auto;margin:0;padding:4px 8px;font-size:12px;border-radius:6px}</style>";
+    "td form{margin:0}button.s{display:inline-block;width:auto;margin:0;padding:4px 8px;font-size:12px;border-radius:6px}"
+    ".row{display:flex;gap:8px}.row button{margin:6px 0}</style>";
 
 static Supla::EspIdfWebServer* g_server = nullptr;
 
@@ -293,14 +294,16 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     send(req, "</p>");
   }
   send(req,
-       "<p class=muted>Urządzenie musi być w trybie parowania (np. GRILLPLATS: przytrzymaj ON/OFF ok. 10 s, potem włóż do prądu; "
-       "okno parowania trwa 15 minut). Kod z naklejki lub z kodu QR, zaczyna się od MT:, albo 11-cyfrowy kod ręczny bez myślników.</p>"
+       "<p class=muted>Urządzenie musi być w trybie parowania. Kod z naklejki lub z kodu QR, zaczyna się od MT:, albo 11-cyfrowy kod ręczny bez myślników.</p>"
        "<form method=post>");
   send_csrf(req);
   send(req,
        "<input type=hidden name=action value=pair>"
-       "<p>Zdjęcie kodu QR (z galerii lub aparatu)<input type=file accept=\"image/*\" id=photo></p>"
-       "<p class=muted id=qrmsg>Wybierz zdjęcie naklejki z kodem QR albo wpisz kod ręcznie poniżej.</p>"
+       "<p>Kod QR z naklejki</p><div class=row><button type=button id=bcam>Zrób zdjęcie</button>"
+       "<button type=button id=bgal>Wybierz z galerii</button></div>"
+       "<input type=file accept=\"image/*\" capture=environment id=pcam style=display:none>"
+       "<input type=file accept=\"image/*\" id=pgal style=display:none>"
+       "<p class=muted id=qrmsg>Zrób zdjęcie kodu QR z bliska (kod na środku kadru, bez odblasków) albo wpisz kod ręcznie poniżej.</p>"
        "<p>Kod parowania<input name=code id=code placeholder=\"MT:... lub 11 cyfr\" maxlength=40 autocomplete=off></p>"
        "<p>Typ urządzenia<select name=profile><option value=auto>Rozpoznaj automatycznie (zalecane)</option><option value=grillplats>GRILLPLATS (przekaźnik + licznik energii), wymuś</option>"
        "<option value=light>Żarówka z regulacją bieli (KAJPLATS WS)</option><option value=rgb>Żarówka kolorowa RGB (KAJPLATS CWS)</option><option value=relay>Gniazdko / przełącznik (sam przekaźnik)</option></select></p>"
@@ -313,16 +316,26 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
   send(req,
        "</select></p><button>Paruj</button></form>"
        "<script src=\"/jsqr.js\"></script>"
-       "<script>(function(){var p=document.getElementById('photo'),m=document.getElementById('qrmsg'),c=document.getElementById('code');"
-       "p.addEventListener('change',function(e){var f=e.target.files[0];if(!f)return;m.textContent='Odczytuję kod...';"
-       "var img=new Image();img.onload=function(){var found=null,k=[1,0.6,0.35];"
-       "for(var i=0;i<k.length&&!found;i++){var s=Math.min(1,2400/Math.max(img.width,img.height))*k[i];"
-       "var cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(img.width*s));cv.height=Math.max(1,Math.round(img.height*s));"
-       "var x=cv.getContext('2d');x.drawImage(img,0,0,cv.width,cv.height);var d=x.getImageData(0,0,cv.width,cv.height);"
-       "var r=jsQR(d.data,cv.width,cv.height,{inversionAttempts:'attemptBoth'});if(r&&r.data)found=r.data;}"
-       "if(found&&found.indexOf('MT:')===0){c.value=found;m.textContent='Odczytano kod '+found.slice(0,5)+'... Wybierz typ urządzenia i kliknij Paruj.';}"
-       "else{m.textContent=found?'Odczytano kod, ale to nie jest kod Matter (MT:...).':'Nie znaleziono kodu QR na zdjęciu. Zrób zdjęcie z bliska i prostopadle albo wpisz kod ręcznie.';}};"
-       "img.onerror=function(){m.textContent='Nie można otworzyć zdjęcia.';};img.src=URL.createObjectURL(f);});})();</script></div>");
+       // Zdjęcie bez HTTPS: <input capture> otwiera aparat telefonu (getUserMedia wymaga HTTPS).
+       // jsQR słabo znajduje mały kod na dużym zdjęciu, więc przeglądamy całe zdjęcie, środek
+       // i 9 zachodzących na siebie ćwiartek w kilku rozdzielczościach, aż trafimy na kod MT:.
+       "<script>(function(){function $(i){return document.getElementById(i)}var m=$('qrmsg'),c=$('code');"
+       "$('bcam').onclick=function(){$('pcam').click()};$('bgal').onclick=function(){$('pgal').click()};"
+       "function go(e){var f=e.target.files[0];e.target.value='';if(!f)return;m.textContent='Odczytuję kod...';"
+       "var img=new Image();img.onload=function(){URL.revokeObjectURL(img.src);var W=img.naturalWidth,H=img.naturalHeight,"
+       "R=[[0,0,1],[.2,.2,.6],[.3,.3,.4]],J=[],i=0,other=0;for(var y=0;y<3;y++)for(var x=0;x<3;x++)R.push([x*.25,y*.25,.5]);"
+       "[800,500,1200].forEach(function(t){R.forEach(function(r){J.push([r,t])})});"
+       "function step(){if(i>=J.length){m.textContent=other?'Odczytano kod QR, ale to nie jest kod Matter (MT:...).':"
+       "'Nie znaleziono kodu QR. Zrób zdjęcie z bliższej odległości, prostopadle i bez odblasków, albo wpisz kod ręcznie.';return;}"
+       "var r=J[i][0],t=J[i][1];i++;m.textContent='Odczytuję kod... '+Math.round(100*i/J.length)+'%';"
+       "var sw=W*r[2],sh=H*r[2],s=Math.min(1,t/Math.max(sw,sh)),cv=document.createElement('canvas');"
+       "cv.width=Math.max(1,Math.round(sw*s));cv.height=Math.max(1,Math.round(sh*s));var x=cv.getContext('2d');"
+       "x.drawImage(img,W*r[0],H*r[1],sw,sh,0,0,cv.width,cv.height);"
+       "var q=jsQR(x.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height,{inversionAttempts:'attemptBoth'});"
+       "if(q&&q.data&&q.data.indexOf('MT:')===0){c.value=q.data;m.textContent='Odczytano kod '+q.data.slice(0,5)+'... Wybierz typ urządzenia i kliknij Paruj.';return;}"
+       "if(q&&q.data)other=1;setTimeout(step,0);}step();};"
+       "img.onerror=function(){m.textContent='Nie można otworzyć zdjęcia.';};img.src=URL.createObjectURL(f);}"
+       "$('pcam').onchange=go;$('pgal').onchange=go;})();</script></div>");
 
   char mem[100];
   snprintf(mem, sizeof(mem), "<p class=muted>Wolna pamięć: %u KB wewnętrznej, %u KB PSRAM</p>",
