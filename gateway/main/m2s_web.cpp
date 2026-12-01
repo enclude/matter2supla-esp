@@ -1238,8 +1238,19 @@ static esp_err_t actions_get(httpd_req_t* req, void*) {
     }
     char battery[24] = "nieznana";
     if (remote_battery(r) >= 0) snprintf(battery, sizeof(battery), "%d%%", remote_battery(r));
-    snprintf(b, sizeof(b), "<div class=box id=p%d><h3>Pilot %d%s%s</h3><p class=muted>%s, węzeł %llu, %s, bateria: %s, ostatni gest: %s</p>"
-             "<form method=post class=nm>", r, r + 1, esc[0] ? ": " : "", esc,
+    // Nagłówek pilota z przyciskami „Lokalizuj” i „Usuń pilota” w jednej linii.
+    snprintf(b, sizeof(b), "<div class=box id=p%d><div class=row style=\"align-items:center;flex-wrap:wrap\"><h3 style=\"flex:1;margin:14px 0\">Pilot %d%s%s</h3>"
+             "<form method=post style=\"margin:0\">", r, r + 1, esc[0] ? ": " : "", esc);
+    send(req, b);
+    send_csrf(req);
+    snprintf(b, sizeof(b), "<input type=hidden name=action value=identify><input type=hidden name=r value=%d><button class=s>Lokalizuj</button></form>"
+             "<form method=post style=\"margin:0\" onsubmit=\"return confirm('Usunąć pilota %d z bramki? Akcje przepadną. Pilot nie jest rozparowywany: przed "
+             "ponownym sparowaniem trzeba go zresetować.')\">", r, r + 1);
+    send(req, b);
+    send_csrf(req);
+    snprintf(b, sizeof(b), "<input type=hidden name=action value=remove><input type=hidden name=r value=%d><button class=\"s s2\">Usuń pilota</button></form></div>", r);
+    send(req, b);
+    snprintf(b, sizeof(b), "<p class=muted>%s, węzeł %llu, %s, bateria: %s, ostatni gest: %s</p><form method=post class=nm>",
              rem->type == kRemoteDual ? "przycisk podwójny" : "pokrętło (niesprawdzone na sprzęcie)", (unsigned long long)rem->node,
              remote_online(r) ? "<span class=ok>połączony</span>" : "<span class=off>brak połączenia</span>", battery, last);
     send(req, b);
@@ -1262,19 +1273,8 @@ static esp_err_t actions_get(httpd_req_t* req, void*) {
     }
     // Układ domyślny: jeden kanał dla wszystkich gestów (przycisk: I włącza i rozjaśnia, O wyłącza i ściemnia, podwójnie zmienia biel).
     snprintf(b, sizeof(b), "</table><div class=row><select class=cd name=def></select><button type=button class=\"s s2 df\" data-p=\"%s\">Układ domyślny</button></div>"
-             "<button>Zapisz akcje</button></form><form method=post style=\"display:inline-block;margin-right:6px\">",
+             "<button>Zapisz akcje</button></form></div>",
              rem->type == kRemoteDual ? "1,8,4,2,7,5" : "4,5,3,9,2,4,5,3,9,2,4,5,3,9,2");
-    send(req, b);
-    send_csrf(req);
-    snprintf(b, sizeof(b), "<input type=hidden name=action value=identify><input type=hidden name=r value=%d><button class=s>Lokalizuj</button></form>", r);
-    send(req, b);
-    snprintf(b, sizeof(b),
-             "<form method=post style=\"display:inline-block\" onsubmit=\"return confirm('Usunąć pilota %d z bramki? Akcje przepadną. Pilot nie jest rozparowywany: przed "
-             "ponownym sparowaniem trzeba go zresetować.')\">",
-             r + 1);
-    send(req, b);
-    send_csrf(req);
-    snprintf(b, sizeof(b), "<input type=hidden name=action value=remove><input type=hidden name=r value=%d><button class=\"s s2\">Usuń pilota</button></form></div>", r);
     send(req, b);
   }
   send(req, kActionsScript);
