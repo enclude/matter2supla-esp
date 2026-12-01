@@ -11,7 +11,6 @@ Opis projektu i szybki start są w [głównym README](../README.md). Tu jest spi
 | [okablowanie.md](okablowanie.md) | połączenie S3 i C5, zasilanie, schemat |
 | [ble-lacki.md](ble-lacki.md) | łatki ESP-Matter (BLE) i mechanizm budowania |
 | [ram.md](ram.md) | pomiary pamięci |
-| [eksperyment-c5.md](eksperyment-c5.md) | próba z jednym układem C5 |
 
 ## Zrzuty ekranu panelu
 

@@ -10,7 +10,7 @@ flowchart LR
 ```
 
 - **ESP32-C5** to wyłącznie radio Thread (niezmieniony przykład `ot_rcp` z ESP-IDF).
-- **ESP32-S3** (ESP32-S3-DevKitC-1 N16R8: 16 MB flash, 8 MB PSRAM) to kontroler Matter (ESP-Matter 1.6), border router Thread, klient SUPLA (port biblioteki `supla-device`) i panel WWW. Kontroler Matter potrzebuje dużo pamięci, więc wymaga PSRAM. Radio jest na osobnym układzie, bo C5 ma jedną antenę dla Wi-Fi i Thread (próba z jednym układem opisana w [docs/eksperyment-c5.md](docs/eksperyment-c5.md)).
+- **ESP32-S3** (ESP32-S3-DevKitC-1 N16R8: 16 MB flash, 8 MB PSRAM) to kontroler Matter (ESP-Matter 1.6), border router Thread, klient SUPLA (port biblioteki `supla-device`) i panel WWW. Kontroler Matter potrzebuje dużo pamięci, więc wymaga PSRAM. Radio jest na osobnym układzie, bo C5 ma jedną antenę dla Wi-Fi i Thread.
 
 ## Wgranie z przeglądarki (bez instalowania narzędzi)
 
@@ -81,7 +81,6 @@ Układ pamięci flash: aplikacja `ota_0` od `0x30000` (4 MB) i `ota_1` od `0x430
 | [hardware/README.md](hardware/README.md) | płytka-nośnik z USB-C (KiCad, pliki do JLCPCB); [wariant minimalny](hardware/minimal/README.md) bez elementów; oba niesprawdzone na sprzęcie |
 | [docs/ble-lacki.md](docs/ble-lacki.md) | łatki ESP-Matter (BLE) i mechanizm budowania |
 | [docs/ram.md](docs/ram.md) | pomiary pamięci |
-| [docs/eksperyment-c5.md](docs/eksperyment-c5.md) | próba z jednym układem C5 |
 
 ## Licencja
 
