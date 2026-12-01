@@ -22,6 +22,7 @@
 
 #include "m2s_pair.h"
 #include "m2s_remote.h"
+#include "m2s_rules.h"
 #include "m2s_supla.h"
 
 using namespace esp_matter;
@@ -203,13 +204,42 @@ static esp_err_t cmd_remote(int argc, char** argv) {
       if (rem->rule[g].channel >= 0) printf("  gest %d -> kanal %d, akcja %u\n", g, rem->rule[g].channel, (unsigned)rem->rule[g].action);
   }
   printf("razem pilotow: %d\n(uzycie: m2s remote bind <pilot> <gest> <kanal|-> <akcja> | name <pilot> [nazwa] | remove <pilot>; "
-         "akcje: 1 wlacz, 2 wylacz, 3 przelacz, 4 jasniej, 5 ciemniej, 6 jasnosc 100%%, 7 biel cieplej, 8 biel zimniej, 9 biel nastepna; "
+         "akcje: 1 wlacz, 2 wylacz, 3 przelacz, 4 jasniej, 5 ciemniej, 6 jasnosc 100%%, 7 biel cieplej, 8 biel zimniej, 9 biel nastepna, 10 lokalizuj; "
          "gesty przycisku podwojnego: 0-2 I krotko/podwojnie/przytrzymanie, 3-5 O)\n", m2s::remote_count());
+  return ESP_OK;
+}
+
+// m2s rule | add <czujnik> <zdarzenie 1|2> <kanal> <akcja> | remove <n> | on <n> | off <n> | test <n>
+static esp_err_t cmd_rule(int argc, char** argv) {
+  if (argc >= 6 && strcmp(argv[1], "add") == 0) {
+    const int i = m2s::rule_add(atoi(argv[2]), static_cast<uint8_t>(atoi(argv[3])), atoi(argv[4]), static_cast<uint8_t>(atoi(argv[5])));
+    printf(i >= 0 ? "dodano regule %d\n" : "nie dodano reguly (zly kanal, zdarzenie lub akcja, duplikat albo brak miejsca)\n", i);
+    return i >= 0 ? ESP_OK : ESP_FAIL;
+  }
+  if (argc >= 3) {
+    const int i = atoi(argv[2]);
+    bool ok = false;
+    if (strcmp(argv[1], "remove") == 0) ok = m2s::rule_remove(i);
+    else if (strcmp(argv[1], "on") == 0) ok = m2s::rule_set_enabled(i, true);
+    else if (strcmp(argv[1], "off") == 0) ok = m2s::rule_set_enabled(i, false);
+    else if (strcmp(argv[1], "test") == 0) ok = m2s::rule_test(i);
+    printf(ok ? "ok\n" : "blad\n");
+    return ok ? ESP_OK : ESP_FAIL;
+  }
+  for (int i = 0; i < m2s::rule_count(); i++) {
+    m2s::SensorRule r;
+    if (!m2s::rule_get(i, &r)) break;
+    printf("regula %d: czujnik (kanal) %u, zdarzenie %u -> kanal %d, akcja %u%s%s\n", i, r.src, r.event, r.dst, r.action,
+           (r.flags & m2s::kRuleEnabled) ? "" : ", wylaczona", m2s::rule_active(i) || !(r.flags & m2s::kRuleEnabled) ? "" : ", nieaktywna");
+  }
+  printf("razem regul: %d\n(uzycie: m2s rule add <czujnik> <zdarzenie> <kanal> <akcja> | remove|on|off|test <n>; zdarzenie: 1 = wykryto wode / ruch / zamknieto, "
+         "2 = woda ustapila / ruch ustal / otwarto; akcje jak w m2s remote)\n", m2s::rule_count());
   return ESP_OK;
 }
 
 static esp_err_t cmd_m2s(int argc, char** argv) {
   if (argc >= 1 && strcmp(argv[0], "remote") == 0) return cmd_remote(argc, argv);
+  if (argc >= 1 && strcmp(argv[0], "rule") == 0) return cmd_rule(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "pair") == 0) return cmd_pair(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "add") == 0) return cmd_add(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "list") == 0) return cmd_list(argc, argv);

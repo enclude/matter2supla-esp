@@ -8,6 +8,7 @@
 
 #include <esp_log.h>
 #include <esp_matter.h>
+#include <esp_matter_controller_client.h>
 #include <esp_matter_controller_pairing_command.h>
 #include <esp_matter_controller_read_command.h>
 #include <esp_openthread.h>
@@ -402,8 +403,10 @@ esp_err_t detect_start(uint64_t node, bool dry, int group, uint64_t replace_node
 static void on_failure(chip::ScopedNodeId peer, CHIP_ERROR error, chip::Controller::CommissioningStage stage,
                        std::optional<chip::Credentials::AttestationVerificationResult>) {
   char msg[120];
-  snprintf(msg, sizeof(msg), "Parowanie nieudane (etap %d, błąd %s). Zresetuj urządzenie i spróbuj ponownie.",
-           static_cast<int>(stage), error.Format());
+  // Kod błędu jako liczba: CHIP_ERROR::Format() zwraca w tej konfiguracji liczbę, nie napis (użycie %s kończyło się awarią bramki).
+  snprintf(msg, sizeof(msg), "Parowanie nieudane (etap %d, błąd 0x%lx). Zresetuj urządzenie i spróbuj ponownie.",
+           static_cast<int>(stage), static_cast<unsigned long>(error.AsInteger()));
+  ESP_LOGW(TAG, "%s", msg);
   set_status(PairState::Failed, peer.GetNodeId(), msg);
 }
 
@@ -456,6 +459,17 @@ esp_err_t pair_start(const char* payload, const char* profile, int group, uint64
   controller::pairing_command::get_instance().set_callbacks(callbacks);
   set_status(PairState::Running, node, "Parowanie w toku (do 2 minut)...");
   lock::ScopedChipStackLock lock(portMAX_DELAY);
+  // Poprzednia próba mogła zostać bez wyniku (stos nie zgłosił ani sukcesu, ani błędu, np. nie znalazł urządzenia przez Bluetooth).
+  // esp-matter trzyma wtedy zarejestrowanego odbiorcę parowania i odrzuca każdą następną próbę („There is already a pairing process”),
+  // więc przed nową próbą zatrzymujemy starą i zwalniamy odbiorcę.
+  static uint64_t last_node = 0;
+  auto* commissioner = controller::matter_controller_client::get_instance().get_commissioner();
+  if (commissioner->GetPairingDelegate() != nullptr) {
+    const CHIP_ERROR stop = last_node ? commissioner->StopPairing(last_node) : CHIP_NO_ERROR;
+    ESP_LOGW(TAG, "poprzednie parowanie (węzeł %llu) nie zakończyło się: zatrzymane (wynik 0x%lx)", (unsigned long long)last_node, static_cast<unsigned long>(stop.AsInteger()));
+    commissioner->RegisterPairingDelegate(nullptr);
+  }
+  last_node = node;
   esp_err_t result = controller::pairing_command::pairing_code_thread(node, payload, tlvs.mTlvs, tlvs.mLength);
   if (result != ESP_OK) set_status(PairState::Failed, node, "Nie udało się rozpocząć parowania.");
   return result;

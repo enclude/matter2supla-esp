@@ -59,6 +59,7 @@ Parowanie jak każdego urządzenia, z typem „rozpoznaj automatycznie”; bramk
 | jasność 100 % | tak | - |
 | biel cieplej, biel zimniej (krok 10 % zakresu) | tak | - |
 | biel: następna (ciepła -> neutralna -> zimna) | tak | - |
+| lokalizuj (urządzenie miga przez 10 s) | tak | tak |
 
 - Każdy gest może sterować innym kanałem. Przycisk „Układ domyślny” wypełnia wszystkie gesty jednym kanałem: I krótko włącza, O krótko wyłącza, przytrzymanie I rozjaśnia, przytrzymanie O ściemnia, podwójne I daje biel zimniejszą, podwójne O cieplejszą.
 - Przytrzymanie z akcją krokową (jaśniej, ciemniej, biel cieplej, biel zimniej) powtarza krok co 0,4 s, dopóki przycisk jest trzymany (najdłużej 10 s). Obrót pokrętła z akcją krokową zmienia wartość o 4 % na ząbek.
@@ -68,7 +69,23 @@ Parowanie jak każdego urządzenia, z typem „rozpoznaj automatycznie”; bramk
 - „Lokalizuj” przy pilocie wysyła polecenie Identify (10 s): pilot sygnalizuje się diodą. Sprawdzone na przycisku podwójnym, odpowiedź po 0,1-1,5 s.
 - „Usuń pilota” usuwa pilota i jego akcje z bramki, ale go nie rozparowuje: węzeł zostaje na liście urządzeń zapasowych.
 - Pilotów może być do 8. Każdy zajmuje jedną sesję Matter.
-- Akcje z czujników (np. zalanie -> wyłącz gniazdko) są planowane, jeszcze ich nie ma.
+
+### Akcje z czujników
+
+Na tej samej stronie `/akcje`, w sekcji „Czujniki”, zmianie stanu czujnika zalania, ruchu albo otwarcia można przypisać kanał i akcję (te same akcje co dla pilotów), np. „wykryto wodę -> wyłącz gniazdko”. Sprawdzone częściowo na czujniku zalania KLIPPBOK: bramka wykrywa zmianę stanu i uruchamia regułę, a akcja wykonana przyciskiem „Wykonaj” działa; czujniki ruchu i otwarcia **niesprawdzone na sprzęcie**.
+
+| Czujnik | Zdarzenia |
+| --- | --- |
+| zalania | wykryto wodę, woda ustąpiła |
+| ruchu | wykryto ruch, ruch ustał |
+| otwarcia | otwarto, zamknięto |
+
+- Reguła działa w chwili, gdy czujnik zgłosi zmianę stanu. Pierwszy stan po starcie bramki (także odtworzony z pamięci) jest tylko punktem odniesienia: restart bramki niczego nie przełącza. Jeśli stan zmienił się, gdy bramka była wyłączona, akcja wykona się po pierwszym zgłoszeniu czujnika.
+- Jeden czujnik może mieć wiele reguł (np. zalanie: wyłącz gniazdko i włącz światło). Reguł może być do 32.
+- Regułę można wyłączyć bez usuwania i wykonać na próbę przyciskiem „Wykonaj”. Reguła, której czujnik albo kanał docelowy został odłączony, jest nieaktywna.
+- Akcje krokowe (jaśniej, ciemniej, zmiana bieli) wykonują jeden krok 10 %.
+- Akcja nie jest ponawiana: jeśli urządzenie docelowe jest w tej chwili niedostępne (np. przez pierwsze 70-100 s po restarcie bramki), akcja przepada. W dzienniku (`/logi`) jest wtedy wpis „niewykonane”.
+- Reguły działają bez internetu, ale nie zastępują powiadomień z aplikacji SUPLA. Nie ma progów na pomiarach (temperatura, wilgotność, CO2), opóźnień ani zdarzenia „czujnik offline”.
 
 ## Nazwy kanałów
 

@@ -10,7 +10,8 @@ Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powin
 | `/matter` | lista kanałów ze stanem (odświeżana co 30 s), przyciski „Lokalizuj” (urządzenie miga) i „Zamień w grupę” (pojedyncze światło -> grupa świateł), parowanie (zdjęcie kodu QR aparatem lub z galerii telefonu, kod `MT:...` albo 11-cyfrowy kod ręczny), wybór typu (domyślnie rozpoznawanie automatyczne) i kanału dla żarówki, nowa grupa świateł |
 | `/ota` | aktualizacja firmware: sprawdzenie najnowszej wersji w wydaniach GitHub i aktualizacja jednym przyciskiem; można też podać własny adres HTTPS pliku aplikacji. Bramka zapisuje obraz do drugiej partycji OTA i restartuje się; przy błędzie albo awarii zostaje poprzednie firmware. Szczegóły: [aktualizacje.md](aktualizacje.md) |
 | `/zaawansowane` | zamiana i odłączanie urządzeń (np. po awarii), przypisanie sparowanego urządzenia do kanałów innego węzła, przypisanie żarówek do grup świateł, lokalne nazwy kanałów; szczegóły w [urzadzenia.md](urzadzenia.md#zamiana-i-odłączanie-urządzeń) |
-| `/akcje` | akcje lokalne pilotów: dla każdego gestu wybór kanału i akcji, nazwa pilota, stan (połączenie, bateria, ostatni gest), „Lokalizuj”, usunięcie pilota. Odnośnik „Akcje” pojawia się w nawigacji po sparowaniu pierwszego pilota; szczegóły w [urzadzenia.md](urzadzenia.md#piloty-i-akcje-lokalne) |
+| `/akcje` | akcje lokalne. Czujniki: reguły „zmiana stanu czujnika zalania, ruchu albo otwarcia -> kanał i akcja” (dodawanie, wyłączanie, próba, usuwanie). Piloty: dla każdego gestu wybór kanału i akcji, nazwa pilota, stan (połączenie, bateria, ostatni gest), „Lokalizuj”, usunięcie pilota. Odnośnik „Akcje” pojawia się w nawigacji po sparowaniu pierwszego pilota albo czujnika zalania, ruchu lub otwarcia; szczegóły w [urzadzenia.md](urzadzenia.md#piloty-i-akcje-lokalne) |
+| `/logi` | dziennik bramki: ostatnie wpisy z pamięci (giną po restarcie), odświeżane co 2 s, z przyciskami „Wstrzymaj” i „Pobierz” (`/logi.txt`). Pomija wpisy o każdym pakiecie Matter i skanowaniu Bluetooth; ostrzeżenia i błędy są zawsze. Przydatny przy nieudanym parowaniu. Może zawierać adresy urządzeń w sieci |
 | `/haslo` | hasło panelu |
 
 ### Zrzuty ekranu
@@ -66,6 +67,7 @@ Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie komendy zaczynają 
 | `m2s replace <stary> <nowy>` | sparowany wcześniej węzeł przejmuje miejsca starego (ten sam numer = ponowne podłączenie odłączonego) |
 | `m2s name <kanał> [nazwa]` | lokalna nazwa kanału (tylko panel, nie trafia do SUPLA); bez nazwy usuwa ją |
 | `m2s remote`, `m2s remote bind <pilot> <gest> <kanał\|-> <akcja>`, `m2s remote name <pilot> [nazwa]`, `m2s remote remove <pilot>` | piloty i akcje lokalne: lista z gestami, przypisanie akcji do gestu (numery gestów i akcji podaje `m2s remote`), nazwa, usunięcie pilota z bramki (bez rozparowania) |
+| `m2s rule`, `m2s rule add <czujnik> <zdarzenie> <kanał> <akcja>`, `m2s rule remove\|on\|off\|test <n>` | akcje z czujników: lista reguł, dodanie (zdarzenie 1 = wykryto wodę / ruch / zamknięto, 2 = woda ustąpiła / ruch ustał / otwarto), usunięcie, wyłączenie i włączenie, wykonanie na próbę |
 | `m2s addr` | zapamiętane adresy węzłów i to, czy są teraz zarejestrowane w SRP |
 | `m2s supla server <host>` / `email <adres>` / `status` / `restart` | konto SUPLA |
 | `m2s cfgmode` | tryb konfiguracji (punkt dostępowy) |

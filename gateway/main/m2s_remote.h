@@ -28,6 +28,7 @@ enum LocalAction : uint8_t {
   kActWarmer = 7,
   kActColder = 8,
   kActWhiteNext = 9,
+  kActIdentify = 10,  // lokalizuj: urządzenia kanału sygnalizują się przez 10 s
   kActCount
 };
 const char* action_name(uint8_t action);

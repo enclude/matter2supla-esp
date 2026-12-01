@@ -37,7 +37,7 @@ Poza kanałami bramka ma:
 
   Na telefonie (widok Pixel 9a) wiersze kanałów zamieniają się w karty: [zrzut](docs/img/panel-matter-telefon.png).
 
-- **akcje lokalne pilotów** (IKEA BILRESA): gest pilota steruje wybranym kanałem bramki (włącz, wyłącz, przełącz, jaśniej, ciemniej, zmiana bieli) bez serwera SUPLA i bez kanału w SUPLA; patrz [docs/urzadzenia.md](docs/urzadzenia.md#piloty-i-akcje-lokalne),
+- **akcje lokalne** pilotów (IKEA BILRESA) i czujników (zalanie, ruch, otwarcie): gest pilota albo zmiana stanu czujnika steruje wybranym kanałem bramki (włącz, wyłącz, przełącz, jaśniej, ciemniej, zmiana bieli, lokalizuj) bez serwera SUPLA; patrz [docs/urzadzenia.md](docs/urzadzenia.md#piloty-i-akcje-lokalne),
 - **automatyczne rozpoznawanie typu urządzenia** przy parowaniu (klastry Matter -> rodzaje kanałów),
 - **konsolę szeregową** z komendami `matter esp m2s ...`.
 

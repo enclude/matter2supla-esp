@@ -77,6 +77,7 @@ const char* action_name(uint8_t action) {
     case kActWarmer: return "biel cieplej";
     case kActColder: return "biel zimniej";
     case kActWhiteNext: return "biel: następna";
+    case kActIdentify: return "lokalizuj";
     default: return "brak";
   }
 }

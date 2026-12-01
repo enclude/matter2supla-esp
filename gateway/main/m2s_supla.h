@@ -98,6 +98,8 @@ void clean_name(const char* name, char* out, size_t size);
 bool channel_action_allowed(int index, uint8_t action);
 // Rodzaj celu akcji: 0 = kanał nie może być celem, 1 = przekaźnik, 2 = światło albo grupa świateł.
 int channel_action_class(int index);
+// Stan czujnika dwustanowego (zalanie, ruch, otwarcie): 1 / 0 albo -1, gdy kanał nie jest takim czujnikiem lub nie ma jeszcze danych.
+int channel_binary_value(int index);
 // Wykonuje akcję na kanale; amount = krok w procentach dla akcji krokowych. Wołać tylko z zadania SUPLA.
 bool channel_run_action(int index, uint8_t action, int amount);
 

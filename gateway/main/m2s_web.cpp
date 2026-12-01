@@ -23,9 +23,11 @@
 
 #include "m2s_addr.h"
 #include "m2s_auth.h"
+#include "m2s_log.h"
 #include "m2s_matter.h"
 #include "m2s_pair.h"
 #include "m2s_remote.h"
+#include "m2s_rules.h"
 #include "m2s_supla.h"
 
 extern const uint8_t jsqr_gz_start[] asm("_binary_jsqr_js_gz_start");
@@ -360,7 +362,8 @@ static const char kPairScript[] =
 
 // Odnośnik do akcji lokalnych w nawigacji: widoczny dopiero, gdy jest sparowany jakiś pilot.
 static void send_actions_link(httpd_req_t* req) {
-  if (remote_count() > 0) send(req, "<a class=b href=\"/akcje\">Akcje</a>");
+  if (remote_count() > 0 || rules_available()) send(req, "<a class=b href=\"/akcje\">Akcje</a>");
+  send(req, "<a class=b href=\"/logi\">Logi</a>");
 }
 
 // Komunikat jednej akcji panelu (np. zamiana kanału w grupę), pokazywany na górze strony do restartu bramki.
@@ -1179,7 +1182,7 @@ static esp_err_t haslo_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cust
 // włącz/wyłącz/przełącz). Wartości zapisane w regułach są w atrybutach data-v. Bramka i tak sprawdza reguły przy zapisie.
 static const char kActionsScript[] =
     "<script>(function(){var A=[[0,'brak',0],[1,'włącz',0],[2,'wyłącz',0],[3,'przełącz',0],[4,'jaśniej',1],[5,'ciemniej',1],[6,'jasność 100%',1],"
-    "[7,'biel cieplej',1],[8,'biel zimniej',1],[9,'biel: następna',1]],src=document.getElementById('chs');"
+    "[7,'biel cieplej',1],[8,'biel zimniej',1],[9,'biel: następna',1],[10,'lokalizuj',0]],src=document.getElementById('chs');"
     "function acts(c,a,v){var o=c.options[c.selectedIndex],k=o?o.getAttribute('data-k'):'';a.innerHTML='';"
     "A.forEach(function(x){if((!k&&x[0])||(k=='r'&&x[2]))return;var e=document.createElement('option');e.value=x[0];e.textContent=x[1];a.appendChild(e)});"
     "a.value=v;if(a.selectedIndex<0)a.value=0;}"
@@ -1189,14 +1192,88 @@ static const char kActionsScript[] =
     "document.querySelectorAll('button.df').forEach(function(b){b.onclick=function(){var f=b.form,d=f.elements['def'],P=b.getAttribute('data-p').split(',');"
     "if(d.value<0)return;P.forEach(function(p,g){var c=f.elements['c'+g],a=f.elements['a'+g];c.value=d.value;acts(c,a,p);"
     "if(a.value!=p){c.value=-1;acts(c,a,0);}});f.dispatchEvent(new Event('change',{bubbles:true}));};});"
+    "var E={l:['wykryto wodę','woda ustąpiła'],m:['wykryto ruch','ruch ustał'],c:['zamknięto','otwarto']},f=document.getElementById('ra');"
+    "if(f){var s=f.elements['s'],e=f.elements['e'],c=f.elements['c'],a=f.elements['a'];"
+    "var ev=function(){var o=s.options[s.selectedIndex],k=o?o.getAttribute('data-k'):'';e.innerHTML='';"
+    "(E[k]||[]).forEach(function(t,i){var x=document.createElement('option');x.value=i+1;x.textContent=t;e.appendChild(x)})};"
+    "s.onchange=ev;ev();acts(c,a,0);c.onchange=function(){acts(c,a,a.value)};}"
     "})();</script>";
+
+// Opis kanału do list i reguł: „4: Łazienka - czujnik zalania” (nazwa lokalna już zabezpieczona dla HTML).
+static void channel_label(int index, char* buf, size_t size) {
+  const Entry* e = registry_get(index);
+  if (!e) { snprintf(buf, size, "%d: (brak kanału)", index); return; }
+  char esc[150] = {};
+  escape_to(esc, sizeof(esc), channel_name(index));
+  snprintf(buf, size, "%d: %s%s%s%s", index, esc, esc[0] ? " - " : "", kind_name(e->kind), (e->flags & kEntryDetached) ? " (odłączony)" : "");
+}
+
+// Sekcja reguł czujników: lista reguł z przyciskami i formularz nowej reguły.
+static void send_sensor_rules(httpd_req_t* req) {
+  send(req, "<div class=box id=cz><h3>Czujniki</h3><p class=muted>Zmiana stanu czujnika zalania, ruchu albo otwarcia może wykonać akcję na kanale "
+            "bramki, np. wykryto wodę: wyłącz gniazdko. Akcję wykonuje sama bramka, bez serwera SUPLA i bez internetu. Reguła działa w chwili, "
+            "gdy czujnik zgłosi zmianę stanu; restart bramki niczego nie przełącza.</p>");
+  char b[900];
+  for (int i = 0; i < rule_count(); i++) {
+    SensorRule r;
+    if (!rule_get(i, &r)) break;
+    char src[230], dst[230], st[80] = "";
+    channel_label(r.src, src, sizeof(src));
+    channel_label(r.dst, dst, sizeof(dst));
+    const Entry* se = registry_get(r.src);
+    uint32_t ago = 0;
+    const bool on = (r.flags & kRuleEnabled) != 0;
+    if (!on) snprintf(st, sizeof(st), "<span class=off>wyłączona</span>");
+    else if (!rule_active(i)) snprintf(st, sizeof(st), "<span class=off>nieaktywna (kanał odłączony)</span>");
+    else if (!rule_last_fired(i, &ago)) snprintf(st, sizeof(st), "jeszcze nie zadziałała");
+    else if (ago < 120) snprintf(st, sizeof(st), "ostatnio: %u s temu", (unsigned)ago);
+    else snprintf(st, sizeof(st), "ostatnio: %u min temu", (unsigned)(ago / 60));
+    snprintf(b, sizeof(b), "<div class=row style=\"align-items:center;flex-wrap:wrap;border-top:1px solid #eee;padding:6px 0\"><div style=\"flex:1 1 260px\">"
+             "<b>%s</b>: %s &rarr; <b>%s</b>: %s<br><span class=muted>%s</span></div>",
+             src, rule_event_name(se ? se->kind : 0, r.event), dst, action_name(r.action), st);
+    send(req, b);
+    static const char* const kAct[3] = {"rtest", "rtog", "rdel"};
+    const char* const label[3] = {"Wykonaj", on ? "Wyłącz" : "Włącz", "Usuń"};
+    for (int k = 0; k < 3; k++) {
+      send(req, k == 2 ? "<form method=post style=\"margin:0\" onsubmit=\"return confirm('Usunąć tę regułę?')\">" : "<form method=post style=\"margin:0\">");
+      send_csrf(req);
+      snprintf(b, sizeof(b), "<input type=hidden name=action value=%s><input type=hidden name=r value=%d><button class=\"s%s\">%s</button></form>",
+               kAct[k], i, k == 0 ? "" : " s2", label[k]);
+      send(req, b);
+    }
+    send(req, "</div>");
+  }
+  bool any = false;
+  for (int i = 0; i < registry_count(); i++) any = any || rule_source_allowed(i);
+  if (!any) {
+    send(req, "<p>Brak czujników zalania, ruchu ani otwarcia. Sparuj czujnik w zakładce <a href=\"/matter\">Urządzenia</a>.</p></div>");
+    return;
+  }
+  if (rule_count() >= kMaxSensorRules) {
+    send(req, "<p class=muted>Osiągnięto limit reguł.</p></div>");
+    return;
+  }
+  send(req, "<form method=post id=ra style=\"border-top:1px solid #eee;margin-top:6px;padding-top:6px\">");
+  send_csrf(req);
+  send(req, "<input type=hidden name=action value=radd><b>Nowa reguła</b><div class=row><select name=s>");
+  for (int i = 0; i < registry_count(); i++) {
+    if (!rule_source_allowed(i)) continue;
+    const uint8_t kind = registry_get(i)->kind;
+    char label[230];
+    channel_label(i, label, sizeof(label));
+    snprintf(b, sizeof(b), "<option value=%d data-k=%s>%s</option>", i, kind == kKindLeak ? "l" : (kind == kKindMotion ? "m" : "c"), label);
+    send(req, b);
+  }
+  send(req, "</select><select name=e></select></div><div class=row><select class=cd name=c></select><select name=a></select></div>"
+            "<button>Dodaj regułę</button></form></div>");
+}
 
 static esp_err_t actions_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   send(req, kHead);
   send(req, "</head><body><main><h1>Matter2Supla: akcje lokalne</h1>"
             "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a>"
-            "<a class=b href=\"/haslo\">Hasło</a><a class=b href=\"/zaawansowane\">Zaawansowane</a></nav>");
+            "<a class=b href=\"/haslo\">Hasło</a><a class=b href=\"/zaawansowane\">Zaawansowane</a><a class=b href=\"/logi\">Logi</a></nav>");
   if (g_web_msg[0]) {
     send(req, strncmp(g_web_msg, "Nie ", 4) == 0 ? "<div class=box><p class=err>" : "<div class=box><p class=ok>");
     send_escaped(req, g_web_msg);
@@ -1277,6 +1354,7 @@ static esp_err_t actions_get(httpd_req_t* req, void*) {
              rem->type == kRemoteDual ? "1,8,4,2,7,5" : "4,5,3,9,2,4,5,3,9,2,4,5,3,9,2");
     send(req, b);
   }
+  send_sensor_rules(req);
   send(req, kActionsScript);
   send(req, kMatterScript);
   send(req, "</main></body></html>");
@@ -1317,6 +1395,34 @@ static esp_err_t actions_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cu
       snprintf(g_web_msg, sizeof(g_web_msg), "Wysłano lokalizację do pilota %d. Pilot śpi, więc może zareagować z opóźnieniem.", r + 1);
     else snprintf(g_web_msg, sizeof(g_web_msg), "Nie wysłano lokalizacji do pilota %d (brak połączenia).", r + 1);
     snprintf(location, sizeof(location), "/akcje#p%d", r);
+  } else if (strcmp(action, "radd") == 0) {
+    char s[8] = {}, e[8] = {}, c[8] = {}, a[8] = {};
+    post.getValue("s", s, sizeof(s));
+    post.getValue("e", e, sizeof(e));
+    post.getValue("c", c, sizeof(c));
+    post.getValue("a", a, sizeof(a));
+    if (s[0] && c[0] && rule_add(atoi(s), static_cast<uint8_t>(atoi(e)), atoi(c), static_cast<uint8_t>(atoi(a))) >= 0)
+      snprintf(g_web_msg, sizeof(g_web_msg), "Dodano regułę czujnika. Działa od razu.");
+    else snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano reguły: wybierz czujnik, zdarzenie, kanał i akcję (taka sama reguła nie może istnieć).");
+    snprintf(location, sizeof(location), "/akcje#cz");
+  } else if (strcmp(action, "rdel") == 0 || strcmp(action, "rtog") == 0 || strcmp(action, "rtest") == 0) {
+    SensorRule rule;
+    bool ok = rule_get(r, &rule);
+    if (ok && action[1] == 'd') {
+      ok = rule_remove(r);
+      snprintf(g_web_msg, sizeof(g_web_msg), ok ? "Usunięto regułę czujnika." : "Nie usunięto reguły.");
+    } else if (ok && action[2] == 'o') {
+      const bool enable = !(rule.flags & kRuleEnabled);
+      ok = rule_set_enabled(r, enable);
+      snprintf(g_web_msg, sizeof(g_web_msg), !ok ? "Nie zapisano reguły." : (enable ? "Włączono regułę czujnika." : "Wyłączono regułę czujnika."));
+    } else if (ok) {
+      ok = rule_active(r) || (!(rule.flags & kRuleEnabled) && channel_action_allowed(rule.dst, rule.action));
+      if (ok) rule_test(r);
+      snprintf(g_web_msg, sizeof(g_web_msg), ok ? "Wykonano akcję reguły (próba)." : "Nie wykonano akcji: kanał reguły jest odłączony.");
+    } else {
+      snprintf(g_web_msg, sizeof(g_web_msg), "Nie znaleziono reguły.");
+    }
+    snprintf(location, sizeof(location), "/akcje#cz");
   } else if (strcmp(action, "remove") == 0) {
     if (remote_remove(r)) snprintf(g_web_msg, sizeof(g_web_msg), "Usunięto pilota %d z bramki. Zresetuj go przed ponownym sparowaniem.", r + 1);
     else snprintf(g_web_msg, sizeof(g_web_msg), "Nie usunięto pilota %d.", r + 1);
@@ -1326,12 +1432,46 @@ static esp_err_t actions_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cu
   return httpd_resp_send(req, nullptr, 0);
 }
 
+// ------------------------------------------------------------------------------------------------------------- /logi
+// Podgląd dziennika bramki (ostatnie wpisy z pamięci). Strona pobiera tekst z /logi.txt co 2 s.
+static esp_err_t logs_txt_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "text/plain; charset=utf-8");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  const size_t cap = log_capacity();
+  char* buf = static_cast<char*>(heap_caps_malloc(cap, MALLOC_CAP_SPIRAM));
+  if (!buf) return httpd_resp_send(req, "brak pamięci", HTTPD_RESP_USE_STRLEN);
+  const size_t n = log_copy(buf, cap);
+  const esp_err_t err = httpd_resp_send(req, buf, n);
+  free(buf);
+  return err;
+}
+
+static esp_err_t logs_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  send(req, kHead);
+  send(req, "<style>main{max-width:none}</style></head><body><main><h1>Matter2Supla: logi</h1>"
+            "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a>"
+            "<a class=b href=\"/haslo\">Hasło</a><a class=b href=\"/zaawansowane\">Zaawansowane</a>");
+  if (remote_count() > 0 || rules_available()) send(req, "<a class=b href=\"/akcje\">Akcje</a>");
+  send(req, "</nav><div class=box><h3>Dziennik bramki</h3><p class=muted>Ostatnie wpisy z pamięci bramki (giną po restarcie), odświeżane co 2 s. "
+            "Pominięte są wpisy o każdym pakiecie Matter i skanowaniu Bluetooth; ostrzeżenia i błędy są zawsze. Czas w nawiasie to milisekundy "
+            "od startu bramki. Dziennik może zawierać adresy urządzeń w sieci: nie publikuj go w całości.</p>"
+            "<div class=row><button type=button class=\"s s2\" id=lp>Wstrzymaj</button><a class=\"s s2\" href=\"/logi.txt\" download=\"matter2supla-log.txt\">Pobierz</a></div>"
+            "<pre id=lg style=\"font-size:11px;line-height:1.35;white-space:pre;max-height:75vh;overflow:auto;background:#111;color:#ddd;"
+            "padding:8px;border-radius:6px\">wczytuję...</pre></div>"
+            "<script>(function(){var p=document.getElementById('lg'),b=document.getElementById('lp'),on=true;"
+            "function g(){if(!on)return;fetch('/logi.txt',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){"
+            "var end=p.scrollTop+p.clientHeight>=p.scrollHeight-20;p.textContent=t||'(pusto)';if(end)p.scrollTop=p.scrollHeight;}).catch(function(){})}"
+            "b.onclick=function(){on=!on;b.textContent=on?'Wstrzymaj':'Wznów';g()};g();setInterval(g,2000);})();</script></main></body></html>");
+  return httpd_resp_send_chunk(req, nullptr, 0);
+}
+
 // Odnośniki na stronie głównej panelu supla-device.
 class M2sLinks : public Supla::HtmlElement {
  public:
   M2sLinks() : Supla::HtmlElement(Supla::HTML_SECTION_BUTTON_BEFORE) {}
   void send(Supla::WebSender* sender) override {
-    if (remote_count() > 0) sender->send("<a class=\"wide-link\" href=\"/akcje\">Akcje lokalne (piloty)</a>");
+    if (remote_count() > 0 || rules_available()) sender->send("<a class=\"wide-link\" href=\"/akcje\">Akcje lokalne (piloty, czujniki)</a>");
     sender->send("<a class=\"wide-link\" href=\"/matter\">Matter: urządzenia i parowanie</a>"
                  "<a class=\"wide-link\" href=\"/ota\">Aktualizacja firmware</a>"
                  "<a class=\"wide-link\" href=\"/haslo\">Hasło panelu</a>");
@@ -1344,6 +1484,8 @@ static Supla::EspIdfWebServer::CustomPage g_page_jsqr;
 static Supla::EspIdfWebServer::CustomPage g_page_haslo;
 static Supla::EspIdfWebServer::CustomPage g_page_advanced;
 static Supla::EspIdfWebServer::CustomPage g_page_actions;
+static Supla::EspIdfWebServer::CustomPage g_page_logs;
+static Supla::EspIdfWebServer::CustomPage g_page_logs_txt;
 
 void web_register(Supla::EspIdfWebServer* server) {
   g_server = server;
@@ -1371,6 +1513,12 @@ void web_register(Supla::EspIdfWebServer* server) {
   g_page_actions.postHandler = actions_post;
   g_page_actions.factoryDefaultPolicy = Supla::EspIdfWebServer::CustomPageFactoryDefaultPolicy::AllowWithoutPassword;
   if (!server->registerCustomPage(&g_page_actions)) ESP_LOGW(TAG, "nie zarejestrowano /akcje");
+  g_page_logs.uri = "/logi";
+  g_page_logs.getHandler = logs_get;
+  if (!server->registerCustomPage(&g_page_logs)) ESP_LOGW(TAG, "nie zarejestrowano /logi");
+  g_page_logs_txt.uri = "/logi.txt";
+  g_page_logs_txt.getHandler = logs_txt_get;
+  if (!server->registerCustomPage(&g_page_logs_txt)) ESP_LOGW(TAG, "nie zarejestrowano /logi.txt");
   if (!server->registerCustomPage(&g_page_advanced)) ESP_LOGW(TAG, "nie zarejestrowano /zaawansowane");
   if (!server->registerCustomPage(&g_page_haslo)) ESP_LOGW(TAG, "nie zarejestrowano /haslo");
   if (!server->registerCustomPage(&g_page_jsqr)) ESP_LOGW(TAG, "nie zarejestrowano /jsqr.js");

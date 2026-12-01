@@ -12,6 +12,7 @@
 
 #include "m2s_addr.h"
 #include "m2s_console.h"
+#include "m2s_log.h"
 #include "m2s_supla.h"
 
 #include <esp_matter.h>
@@ -163,6 +164,7 @@ extern "C" void app_main()
 {
     esp_err_t err = ESP_OK;
 
+    m2s::log_capture_start();
     esp_log_level_set("NimBLE", ESP_LOG_DEBUG);
     /* Initialize the ESP NVS layer */
     nvs_flash_init();

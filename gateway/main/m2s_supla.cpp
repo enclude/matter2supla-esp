@@ -41,6 +41,7 @@
 #include "m2s_matter.h"
 #include "m2s_network.h"
 #include "m2s_remote.h"
+#include "m2s_rules.h"
 #include "m2s_web.h"
 
 extern const uint8_t suplaOrgCertPemStart[] asm("_binary_supla_org_cert_pem_start");
@@ -1481,6 +1482,7 @@ static void supla_task(void*) {
     uint32_t now = millis();
     sensors_tick(now);
     remotes_tick(now);
+    rules_tick(now);
     if (!cfg_requested && now > 90000 && !M2sNetwork::StationConfigured()) {
       cfg_requested = true;
       ESP_LOGW(TAG, "brak danych Wi-Fi: tryb konfiguracji (punkt dostępowy)");
@@ -1526,6 +1528,7 @@ void supla_start() {
   groups_load();
   names_load();
   remotes_load();
+  rules_load();
   g_config = new M2sConfig();
   g_config->init();
   MatterCallbacks callbacks = {OnOnOff, OnOnline, OnMeter, OnLight, OnSensor, remote_on_switch};
@@ -1588,17 +1591,28 @@ int channel_action_class(int index) {
   return g_lights[index] ? 2 : (g_relays[index] ? 1 : 0);
 }
 
+int channel_binary_value(int index) {
+  if (index < 0 || index >= g_count) return -1;
+  const uint8_t kind = g_entries[index].kind;
+  if (kind != kKindLeak && kind != kKindMotion && kind != kKindContact) return -1;
+  const SensorBase* s = g_sensors[index];
+  if (!s) return -1;
+  const int32_t v = s->value_.load();
+  return v == INT32_MIN ? -1 : (v > 0 ? 1 : 0);
+}
+
 bool channel_action_allowed(int index, uint8_t action) {
   if (action == kActNone || action >= kActCount) return false;
   // Przed startem zadania SUPLA elementów jeszcze nie ma, ale rodzaj kanału wynika z rejestru.
   if (index < 0 || index >= g_count || (g_entries[index].flags & kEntryDetached)) return false;
   const uint8_t kind = g_entries[index].kind;
   if (kind == kKindLight || kind == kKindRgbLight || kind == kKindLightGroup || kind == kKindRgbLightGroup) return true;
-  return kind == kKindRelay && (action == kActOn || action == kActOff || action == kActToggle);
+  return kind == kKindRelay && (action == kActOn || action == kActOff || action == kActToggle || action == kActIdentify);
 }
 
 bool channel_run_action(int index, uint8_t action, int amount) {
   if (!channel_action_allowed(index, action)) return false;
+  if (action == kActIdentify) return entry_identify(index, -1);
   if (MatterRelay* relay = g_relays[index]) {
     return action == kActToggle ? relay->localToggle() : relay->localSet(action == kActOn);
   }
