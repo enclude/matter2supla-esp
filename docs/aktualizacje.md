@@ -13,6 +13,7 @@ W panelu `/ota`:
 - jeśli jest nowsza, pojawia się przycisk **„Zaktualizuj do najnowszej wersji z GitHuba”**,
 - raz na dobę (pierwszy raz 10 min po starcie) bramka sprawdza sama i na stronie `/matter` pokazuje baner „Dostępna aktualizacja”; **niczego nie instaluje bez Twojego kliknięcia**,
 - „Aktualizacja z własnego adresu” (HTTPS) zostaje do własnych plików.
+- „Aktualizacja z pliku”: wskazujesz w przeglądarce plik aplikacji `gateway-esp32s3-app.bin` (z wydania albo z własnej budowy), a strona wysyła go do bramki w kawałkach; działa bez dostępu bramki do internetu. Bramka odrzuca pełny obraz `gateway-esp32s3.bin` i firmware innego projektu, a po zapisie sprawdza sumę obrazu. Wysyłanie trwa ok. minutę i wymaga otwartej strony.
 
 Aktualizacja zapisuje sam obraz aplikacji do drugiej partycji (OTA), ustawienia (Wi-Fi, SUPLA, parowania Matter, hasło) zostają.
 

@@ -21,6 +21,9 @@ static const char kNs[] = "m2s";
 static const char kKey[] = "rules";
 constexpr int kStep = 10;           // krok akcji krokowych (jaśniej, ciemniej, biel) w procentach
 constexpr uint32_t kPollMs = 50;
+// Akcja, której nie dało się wykonać (urządzenie docelowe chwilowo niedostępne, np. tuż po restarcie bramki), jest ponawiana.
+constexpr uint32_t kRetryEveryMs = 5000;
+constexpr uint32_t kRetryForMs = 120000;
 
 static SensorRule g_rules[kMaxSensorRules];
 static int g_rule_count = 0;
@@ -32,6 +35,14 @@ static std::atomic<int> g_test{-1};
 // Ostatni znany stan każdego czujnika (-1 = jeszcze nieznany). Pierwsza wartość po starcie (także odtworzona z pamięci) jest tylko
 // punktem odniesienia i nie wywołuje akcji: restart bramki nie może sam z siebie przełączać urządzeń.
 static int8_t g_prev[kMaxEntries];
+struct Pending {
+  bool active;
+  uint8_t src;
+  int8_t dst;
+  uint8_t action;
+  uint32_t start_ms, next_ms;
+};
+static Pending g_pending[kMaxSensorRules] = {};  // indeks = numer reguły
 static uint32_t g_last_poll_ms = 0;
 
 struct Lock {
@@ -116,6 +127,7 @@ bool rule_remove(int index) {
     g_fired[i] = g_fired[i + 1];
     g_fired_ms[i] = g_fired_ms[i + 1];
   }
+  memset(g_pending, 0, sizeof(g_pending));  // numery reguł się przesunęły
   g_rule_count--;
   g_test.store(-1);
   return save();
@@ -125,6 +137,7 @@ bool rule_set_enabled(int index, bool enabled) {
   Lock lock;
   if (index < 0 || index >= g_rule_count) return false;
   if (enabled) g_rules[index].flags |= kRuleEnabled; else g_rules[index].flags &= static_cast<uint8_t>(~kRuleEnabled);
+  if (!enabled) g_pending[index].active = false;
   return save();
 }
 
@@ -142,6 +155,11 @@ bool rule_last_fired(int index, uint32_t* seconds_ago) {
   return true;
 }
 
+bool rule_pending(int index) {
+  Lock lock;
+  return index >= 0 && index < g_rule_count && g_pending[index].active;
+}
+
 bool rule_test(int index) {
   if (index < 0 || index >= g_rule_count) return false;
   g_test.store(index);
@@ -152,13 +170,14 @@ void rules_tick(uint32_t now) {
   if (!g_lock || now - g_last_poll_ms < kPollMs) return;
   g_last_poll_ms = now;
   // Akcje do wykonania zbieramy pod blokadą, a wykonujemy po jej zwolnieniu (wysyłanie komend czeka na blokadę stosu Matter).
-  struct Todo { int8_t dst; uint8_t action; int8_t rule; };
-  Todo todo[kMaxSensorRules];
+  struct Todo { int8_t dst; uint8_t action; int8_t rule; uint8_t src; bool retry; bool test; };
+  Todo todo[kMaxSensorRules + 1];
   int n = 0;
   {
     Lock lock;
     const int test = g_test.exchange(-1);
-    if (test >= 0 && test < g_rule_count && usable(g_rules[test])) todo[n++] = Todo{g_rules[test].dst, g_rules[test].action, static_cast<int8_t>(test)};
+    if (test >= 0 && test < g_rule_count && usable(g_rules[test]))
+      todo[n++] = Todo{g_rules[test].dst, g_rules[test].action, static_cast<int8_t>(test), g_rules[test].src, false, true};
     const int channels = registry_count();
     for (int ch = 0; ch < channels && ch < kMaxEntries; ch++) {
       if (!rule_source_allowed(ch)) {
@@ -172,19 +191,47 @@ void rules_tick(uint32_t now) {
       if (first) continue;
       const uint8_t event = v ? kSensorEvOn : kSensorEvOff;
       ESP_LOGI(TAG, "kanał %d: %s", ch, rule_event_name(registry_get(ch)->kind, event));
+      // Stan czujnika się zmienił: akcje czekające po poprzedniej zmianie tego czujnika są już nieaktualne.
+      for (int i = 0; i < g_rule_count; i++)
+        if (g_pending[i].active && g_pending[i].src == ch) g_pending[i].active = false;
       for (int i = 0; i < g_rule_count && n < kMaxSensorRules; i++) {
         const SensorRule& r = g_rules[i];
-        if (r.src == ch && r.event == event && (r.flags & kRuleEnabled) && usable(r)) todo[n++] = Todo{r.dst, r.action, static_cast<int8_t>(i)};
+        if (r.src == ch && r.event == event && (r.flags & kRuleEnabled) && usable(r))
+          todo[n++] = Todo{r.dst, r.action, static_cast<int8_t>(i), r.src, false, false};
       }
     }
-    for (int i = 0; i < n; i++) {
-      g_fired[todo[i].rule] = true;
-      g_fired_ms[todo[i].rule] = now;
+    // Ponowienia: tylko reguły, których nie ma już na liście do wykonania.
+    for (int i = 0; i < g_rule_count && n < kMaxSensorRules; i++) {
+      Pending& p = g_pending[i];
+      if (!p.active) continue;
+      bool listed = false;
+      for (int k = 0; k < n; k++) listed = listed || (todo[k].rule == i && !todo[k].test);
+      if (listed) {
+        p.active = false;
+      } else if (now - p.start_ms > kRetryForMs) {
+        p.active = false;
+        ESP_LOGW(TAG, "reguła %d -> kanał %d: %s porzucone (urządzenie niedostępne przez 2 min)", i, p.dst, action_name(p.action));
+      } else if (static_cast<int32_t>(now - p.next_ms) >= 0) {
+        todo[n++] = Todo{p.dst, p.action, static_cast<int8_t>(i), p.src, true, false};
+      }
     }
   }
   for (int i = 0; i < n; i++) {
-    const bool ok = channel_run_action(todo[i].dst, todo[i].action, kStep);
-    ESP_LOGI(TAG, "reguła %d -> kanał %d: %s%s", todo[i].rule, todo[i].dst, action_name(todo[i].action), ok ? "" : " (niewykonane)");
+    const Todo& t = todo[i];
+    const bool ok = channel_run_action(t.dst, t.action, kStep);
+    ESP_LOGI(TAG, "reguła %d -> kanał %d: %s%s%s", t.rule, t.dst, action_name(t.action), t.retry ? " (ponowienie)" : "",
+             ok ? "" : (t.test ? " (niewykonane)" : " (niewykonane, ponawiam do 2 min)"));
+    Lock lock;
+    if (t.rule >= g_rule_count) continue;
+    if (ok) {
+      g_fired[t.rule] = true;
+      g_fired_ms[t.rule] = now;
+      if (!t.test) g_pending[t.rule].active = false;
+    } else if (!t.test) {
+      Pending& p = g_pending[t.rule];
+      if (!t.retry) p = Pending{true, t.src, t.dst, t.action, now, 0};
+      p.next_ms = now + kRetryEveryMs;
+    }
   }
 }
 

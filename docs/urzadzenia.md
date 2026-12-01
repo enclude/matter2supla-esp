@@ -84,7 +84,7 @@ Na tej samej stronie `/akcje`, w sekcji „Czujniki”, zmianie stanu czujnika z
 - Jeden czujnik może mieć wiele reguł (np. zalanie: wyłącz gniazdko i włącz światło). Reguł może być do 32.
 - Regułę można wyłączyć bez usuwania i wykonać na próbę przyciskiem „Wykonaj”. Reguła, której czujnik albo kanał docelowy został odłączony, jest nieaktywna.
 - Akcje krokowe (jaśniej, ciemniej, zmiana bieli) wykonują jeden krok 10 %.
-- Akcja nie jest ponawiana: jeśli urządzenie docelowe jest w tej chwili niedostępne (np. przez pierwsze 70-100 s po restarcie bramki), akcja przepada. W dzienniku (`/logi`) jest wtedy wpis „niewykonane”.
+- Jeśli urządzenie docelowe jest w tej chwili niedostępne (np. przez pierwsze 70-100 s po restarcie bramki), bramka ponawia akcję co 5 s przez 2 minuty. Kolejna zmiana stanu tego samego czujnika anuluje czekające akcje. Piloty nie mają ponawiania: spóźnione wykonanie naciśnięcia byłoby zaskoczeniem.
 - Reguły działają bez internetu, ale nie zastępują powiadomień z aplikacji SUPLA. Nie ma progów na pomiarach (temperatura, wilgotność, CO2), opóźnień ani zdarzenia „czujnik offline”.
 
 ## Nazwy kanałów

@@ -42,6 +42,8 @@ bool rule_set_enabled(int index, bool enabled);
 bool rule_active(int index);
 // Kiedy reguła ostatnio wykonała akcję (od startu bramki); false = jeszcze nie.
 bool rule_last_fired(int index, uint32_t* seconds_ago);
+// Akcja reguły czeka na urządzenie docelowe (ponawianie po nieudanym wykonaniu).
+bool rule_pending(int index);
 // Zleca jednorazowe wykonanie akcji reguły (próba z panelu lub konsoli); wykonuje ją zadanie SUPLA.
 bool rule_test(int index);
 // Wołane z pętli zadania SUPLA: wykrywa zmiany stanu czujników i wykonuje akcje.

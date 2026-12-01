@@ -12,6 +12,7 @@
 #include <esp_log.h>
 #include <esp_timer.h>
 #include <esp_ota_ops.h>
+#include <mbedtls/base64.h>
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -1085,16 +1086,117 @@ static esp_err_t ota_get(httpd_req_t* req, void*) {
   send(req,
        "<p>Adres pliku firmware (HTTPS)<input name=url maxlength=190 value=\"" OTA_DEFAULT_URL "\"></p>"
        "<button>Aktualizuj</button></form></details>"
+       "<details><summary>Aktualizacja z pliku</summary><p>Plik aplikacji <b>gateway-esp32s3-app.bin</b> z wydania (nie pełny obraz "
+       "gateway-esp32s3.bin)<input type=file id=upf accept=\".bin\"></p><button type=button id=upb>Wyślij plik i zaktualizuj</button>"
+       "<p id=ups class=muted>Wysyłanie trwa ok. minutę; nie zamykaj strony.</p></details>"
+       "<script>(function(){var f=document.getElementById('upf'),b=document.getElementById('upb'),s=document.getElementById('ups'),"
+       "T=document.querySelector('input[name=csrf]').value;"
+       "function post(o){var p='csrf='+T;for(var k in o)p+='&'+k+'='+o[k];return fetch('/ota',{method:'POST',"
+       "headers:{'Content-Type':'application/x-www-form-urlencoded'},body:p}).then(function(r){return r.text().then(function(t){"
+       "if(!r.ok)throw new Error(t||('HTTP '+r.status));return t})})}"
+       "b.onclick=function(){var x=f.files[0];if(!x){s.textContent='Wybierz plik.';return}b.disabled=true;s.className='muted';"
+       "x.arrayBuffer().then(function(ab){var u=new Uint8Array(ab),C=5400,o=0;"
+       "function step(){if(o>=u.length)return post({action:'upend'}).then(function(t){s.className='ok';s.textContent=t;"
+       "setTimeout(function(){location.href='/ota'},25000)});"
+       "var e=Math.min(o+C,u.length),n='';for(var i=o;i<e;i++)n+=String.fromCharCode(u[i]);"
+       "var d=btoa(n).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=/g,'');"
+       "return post({action:'upchunk',off:o,d:d}).then(function(){o=e;"
+       "s.textContent='Wysyłanie: '+Math.round(o/1024)+' z '+Math.round(u.length/1024)+' KB';return step()})}"
+       "return post({action:'upbegin',size:u.length}).then(step)}).catch(function(e){s.className='err';"
+       "s.textContent='Błąd: '+e.message;b.disabled=false})}})();</script>"
        "<p class=muted>Pobierany jest plik aplikacji (bez bootloadera i ustawień). Po zapisaniu bramka restartuje się; "
        "przy błędzie zostaje dotychczasowe firmware. Pobieranie trwa ok. minutę.</p></div>"
        "<a class=b href=\"/matter\">Urządzenia Matter</a><a class=b href=\"/\">Ustawienia SUPLA i Wi-Fi</a></main></body></html>");
   return httpd_resp_sendstr_chunk(req, nullptr);
 }
 
+// Aktualizacja z pliku wskazanego w przeglądarce. Serwer panelu przyjmuje formularze do 8 KB, więc skrypt strony wysyła plik w kawałkach
+// (base64 w wariancie URL, 5400 B danych na żądanie): upbegin (rozmiar) -> upchunk (offset, dane) ... -> upend.
+static struct {
+  bool active;
+  esp_ota_handle_t handle;
+  const esp_partition_t* part;
+  size_t size, written;
+  char* b64;
+  uint8_t* bin;
+} g_up = {};
+constexpr size_t kUpB64 = 7300, kUpBin = 5500;
+
+static void upload_abort() {
+  if (g_up.active) esp_ota_abort(g_up.handle);
+  free(g_up.b64);
+  free(g_up.bin);
+  g_up = {};
+}
+
+static esp_err_t upload_reply(httpd_req_t* req, bool ok, const char* text) {
+  if (!ok) {
+    upload_abort();
+    httpd_resp_set_status(req, "409 Conflict");
+  }
+  httpd_resp_set_type(req, "text/plain; charset=utf-8");
+  return httpd_resp_send(req, text, HTTPD_RESP_USE_STRLEN);
+}
+
+static esp_err_t upload_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, const char* action) {
+  if (strcmp(action, "upbegin") == 0) {
+    if (g_ota_state == 1) return upload_reply(req, false, "Trwa już aktualizacja z adresu.");
+    upload_abort();  // porzucone wcześniejsze wysyłanie
+    char sz[16] = {};
+    post.getValue("size", sz, sizeof(sz));
+    g_up.size = strtoul(sz, nullptr, 10);
+    g_up.part = esp_ota_get_next_update_partition(nullptr);
+    if (!g_up.part || g_up.size < 100000 || g_up.size > g_up.part->size) return upload_reply(req, false, "Zły rozmiar pliku (za mały albo większy niż partycja).");
+    g_up.b64 = static_cast<char*>(heap_caps_malloc(kUpB64, MALLOC_CAP_SPIRAM));
+    g_up.bin = static_cast<uint8_t*>(heap_caps_malloc(kUpBin, MALLOC_CAP_SPIRAM));
+    if (!g_up.b64 || !g_up.bin) return upload_reply(req, false, "Brak pamięci.");
+    if (esp_ota_begin(g_up.part, OTA_WITH_SEQUENTIAL_WRITES, &g_up.handle) != ESP_OK) return upload_reply(req, false, "Nie można rozpocząć zapisu firmware.");
+    g_up.active = true;
+    ESP_LOGI(TAG, "aktualizacja z pliku: %u B do partycji %s", (unsigned)g_up.size, g_up.part->label);
+    return upload_reply(req, true, "ok");
+  }
+  if (!g_up.active) return upload_reply(req, false, "Wysyłanie nie zostało rozpoczęte (odśwież stronę i spróbuj ponownie).");
+  if (strcmp(action, "upchunk") == 0) {
+    char off[16] = {};
+    post.getValue("off", off, sizeof(off));
+    if (strtoul(off, nullptr, 10) != g_up.written) return upload_reply(req, false, "Kawałek pliku poza kolejnością.");
+    if (!post.getValue("d", g_up.b64, kUpB64 - 4)) return upload_reply(req, false, "Za duży albo pusty kawałek pliku.");
+    size_t n = strlen(g_up.b64);
+    for (size_t i = 0; i < n; i++) g_up.b64[i] = g_up.b64[i] == '-' ? '+' : (g_up.b64[i] == '_' ? '/' : g_up.b64[i]);
+    while (n % 4) g_up.b64[n++] = '=';
+    size_t len = 0;
+    if (mbedtls_base64_decode(g_up.bin, kUpBin, &len, reinterpret_cast<const unsigned char*>(g_up.b64), n) != 0 || len == 0)
+      return upload_reply(req, false, "Uszkodzony kawałek pliku.");
+    if (g_up.written == 0) {
+      // Nagłówek obrazu (24 B) + nagłówek segmentu (8 B), potem opis aplikacji. Pełny obraz (z bootloaderem) go tu nie ma.
+      const esp_app_desc_t* desc = reinterpret_cast<const esp_app_desc_t*>(g_up.bin + 32);
+      if (len < 32 + sizeof(esp_app_desc_t) || g_up.bin[0] != 0xE9 || desc->magic_word != ESP_APP_DESC_MAGIC_WORD)
+        return upload_reply(req, false, "To nie jest plik aplikacji bramki. Wybierz gateway-esp32s3-app.bin (nie pełny obraz gateway-esp32s3.bin).");
+      if (strncmp(desc->project_name, esp_app_get_description()->project_name, sizeof(desc->project_name)) != 0)
+        return upload_reply(req, false, "To firmware innego projektu.");
+    }
+    if (g_up.written + len > g_up.size) return upload_reply(req, false, "Plik dłuższy niż zapowiedziany.");
+    if (esp_ota_write(g_up.handle, g_up.bin, len) != ESP_OK) return upload_reply(req, false, "Błąd zapisu firmware.");
+    g_up.written += len;
+    return upload_reply(req, true, "ok");
+  }
+  // upend
+  if (g_up.written != g_up.size) return upload_reply(req, false, "Plik niekompletny.");
+  const esp_err_t err = esp_ota_end(g_up.handle);
+  g_up.active = false;  // uchwyt zwolniony przez esp_ota_end, także przy błędzie
+  if (err != ESP_OK) return upload_reply(req, false, "Plik nie przeszedł weryfikacji (uszkodzony obraz). Dotychczasowe firmware zostaje.");
+  if (esp_ota_set_boot_partition(g_up.part) != ESP_OK) return upload_reply(req, false, "Nie można ustawić partycji startowej.");
+  upload_abort();
+  ota_set(2, "Firmware z pliku zapisany. Bramka restartuje się za chwilę.");
+  schedule_restart(3000);
+  return upload_reply(req, true, "Firmware zapisany. Bramka restartuje się; strona odświeży się sama.");
+}
+
 static esp_err_t ota_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, void*) {
   char url[200] = {}, action[12] = {};
   post.getValue("url", url, sizeof(url));
   post.getValue("action", action, sizeof(action));
+  if (strncmp(action, "up", 2) == 0) return upload_post(req, post, action);
   if (strcmp(action, "check") == 0) {
     if (!g_check_busy) xTaskCreate(check_task_once, "m2s_chk", 6144, nullptr, 4, nullptr);
     httpd_resp_set_status(req, "303 See Other");
@@ -1217,6 +1319,7 @@ static void send_sensor_rules(httpd_req_t* req) {
     const bool on = (r.flags & kRuleEnabled) != 0;
     if (!on) snprintf(st, sizeof(st), "<span class=off>wyłączona</span>");
     else if (!rule_active(i)) snprintf(st, sizeof(st), "<span class=off>nieaktywna (kanał odłączony)</span>");
+    else if (rule_pending(i)) snprintf(st, sizeof(st), "<span class=off>czeka na urządzenie (ponawianie)</span>");
     else if (!rule_last_fired(i, &ago)) snprintf(st, sizeof(st), "jeszcze nie zadziałała");
     else if (ago < 120) snprintf(st, sizeof(st), "ostatnio: %u s temu", (unsigned)ago);
     else snprintf(st, sizeof(st), "ostatnio: %u min temu", (unsigned)(ago / 60));
