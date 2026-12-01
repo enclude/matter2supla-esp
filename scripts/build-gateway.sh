@@ -30,7 +30,6 @@ docker run --rm -v "$CACHE_MOUNT:/cache" -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/c
   mkdir -p /cache/gw && cd /cache/gw
   for d in main components; do mkdir -p "$d"; cp -rup "/src/$d/." "$d/"; done
   cp -f /src/CMakeLists.txt /src/partitions*.csv /src/sdkconfig.defaults* .
-  rm -rf paa_cert && cp -r /src/paa_cert .
   python3 /patches/ble-sendwrite-null-peer.py /opt/espressif/esp-matter/connectedhomeip/connectedhomeip/src/platform/ESP32/nimble/BLEManagerImpl.cpp
   python3 /patches/ble-cancel-connect-guard.py /opt/espressif/esp-matter/connectedhomeip/connectedhomeip/src/platform/ESP32/nimble/BLEManagerImpl.cpp
   python3 /patches/ble-mtu-already-exchanged.py /opt/espressif/esp-matter/connectedhomeip/connectedhomeip/src/platform/ESP32/nimble/BLEManagerImpl.cpp
