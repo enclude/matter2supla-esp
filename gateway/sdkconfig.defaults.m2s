@@ -38,4 +38,4 @@ CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
 CONFIG_ESP_COREDUMP_CHECKSUM_CRC32=y
 
 # Usługi mDNS: każde urządzenie Thread zarejestrowane w SRP zajmuje jedną pozycję (domyślne 10 nie wystarcza przy kilkunastu urządzeniach).
-CONFIG_MDNS_MAX_SERVICES=48
+CONFIG_MDNS_MAX_SERVICES=64
