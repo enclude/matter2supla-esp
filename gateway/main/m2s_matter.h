@@ -20,6 +20,9 @@ struct MatterCallbacks {
   void (*on_light)(uint64_t node, uint16_t endpoint, int what, int64_t value);
   // Czujniki środowiskowe. what: SensorValue; valid = false, gdy urządzenie zgłasza wartość nieznaną (null).
   void (*on_sensor)(uint64_t node, uint16_t endpoint, int what, double value, bool valid);
+  // Zdarzenie klastra Switch (0x003B) pilota: event = numer zdarzenia (1 InitialPress, 2 LongPress, 3 ShortRelease, 4 LongRelease,
+  // 5 MultiPressOngoing, 6 MultiPressComplete), count = licznik naciśnięć (zdarzenia 5 i 6, w pozostałych 0).
+  void (*on_switch)(uint64_t node, uint16_t endpoint, uint8_t event, uint8_t count);
 };
 
 // Temperatura w °C, wilgotność w %, CO2 w ppm, PM2.5 w ug/m3.
@@ -39,11 +42,19 @@ esp_err_t matter_subscribe_meter(uint64_t node, uint16_t endpoint);
 // (specyfikacja gwarantuje 3), więc osobne subskrypcje pomiarów, baterii i OnOff się nie mieszczą. Callback wybiera temperaturę (0x0402),
 // wilgotność (0x0405), CO2 (0x040D), PM2.5 (0x042A), BooleanState (0x0045), baterię (PowerSource 0x002F/0x000C) i OnOff (0x0006).
 esp_err_t matter_subscribe_node(uint64_t node);
+// Pilot (Generic Switch): jedna subskrypcja zdarzeń klastra Switch ze wszystkich endpointów (pilne, czyli zgłaszane od razu) i poziomu
+// baterii. Zdarzenia z raportu początkowego (zaległe naciśnięcia sprzed nawiązania subskrypcji) są pomijane. Nic nie robi, gdy
+// subskrypcja tego węzła już działa albo jest w trakcie nawiązywania.
+esp_err_t matter_subscribe_remote(uint64_t node);
+// Zamyka wszystkie subskrypcje węzła (np. po usunięciu pilota).
+void matter_unsubscribe(uint64_t node);
 esp_err_t matter_set_onoff(uint64_t node, uint16_t endpoint, bool on);
 // Subskrypcja światła z regulacją bieli: OnOff, LevelControl (CurrentLevel), ColorControl (ColorTemperatureMireds).
 esp_err_t matter_subscribe_light(uint64_t node, uint16_t endpoint, bool color = false);
 // level 1-254 (zapala światło, jeśli było zgaszone) oraz temperatura w miredach (0 = bez zmiany barwy).
 esp_err_t matter_set_light(uint64_t node, uint16_t endpoint, uint8_t level, uint16_t mireds);
+// Sama temperatura bieli w miredach (bez zmiany jasności i bez zapalania zgaszonego światła).
+esp_err_t matter_set_mireds(uint64_t node, uint16_t endpoint, uint16_t mireds);
 // Kolor: odcień i nasycenie w skali Matter 0-254, potem poziom (jasność koloru).
 esp_err_t matter_set_color(uint64_t node, uint16_t endpoint, uint8_t level, uint8_t hue, uint8_t saturation);
 // Lokalizacja urządzenia (klaster Identify): sygnalizuje się przez `seconds` sekund.

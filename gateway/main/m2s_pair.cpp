@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "m2s_pair.h"
+#include "m2s_remote.h"
 
 #include <esp_timer.h>
 
@@ -73,10 +74,10 @@ using namespace esp_matter::controller;
 namespace {
 struct EpInfo {
   uint16_t endpoint;
-  bool onoff, level, color, power, temp, humi, co2, pm25, boolstate, occupancy, dt_contact, dt_leak;
+  bool onoff, level, color, power, temp, humi, co2, pm25, boolstate, occupancy, dt_contact, dt_leak, sw;
   uint32_t color_features;
 };
-constexpr int kMaxEp = 8;
+constexpr int kMaxEp = 12;  // pokrętło BILRESA ma 9 endpointów Switch i endpoint 0
 EpInfo g_eps[kMaxEp];
 int g_ep_count = 0;
 uint64_t g_detect_node = 0;
@@ -87,7 +88,7 @@ EpInfo* ep_get(uint16_t endpoint) {
   for (int i = 0; i < g_ep_count; i++)
     if (g_eps[i].endpoint == endpoint) return &g_eps[i];
   if (g_ep_count >= kMaxEp) return nullptr;
-  g_eps[g_ep_count] = EpInfo{endpoint, false, false, false, false, false, false, false, false, false, false, false, false, 0};
+  g_eps[g_ep_count] = EpInfo{endpoint, false, false, false, false, false, false, false, false, false, false, false, false, false, 0};
   return &g_eps[g_ep_count++];
 }
 
@@ -208,8 +209,32 @@ void detect_finish(bool ok) {
       ESP_LOGI(TAG, "  ep %u: onoff=%d level=%d color=%d power=%d temp=%d humi=%d co2=%d pm25=%d bool=%d occ=%d typ_kontaktron=%d typ_zalanie=%d", g_eps[k].endpoint,
                g_eps[k].onoff, g_eps[k].level, g_eps[k].color, g_eps[k].power, g_eps[k].temp, g_eps[k].humi, g_eps[k].co2, g_eps[k].pm25,
                g_eps[k].boolstate, g_eps[k].occupancy, g_eps[k].dt_contact, g_eps[k].dt_leak);
+    for (int k = 0; k < g_ep_count; k++)
+      if (g_eps[k].sw) ESP_LOGI(TAG, "  ep %u: klaster Switch (pilot)", g_eps[k].endpoint);
     set_status(PairState::Idle, node, "Próba rozpoznawania zakończona (patrz log).");
     return;
+  }
+  // Pilot (Generic Switch): same endpointy z klastrem Switch, żadnego kanału SUPLA. Trafia do rejestru pilotów (akcje lokalne), bez restartu.
+  if (ok && added == 0) {
+    uint8_t eps[kMaxEp];
+    int n = 0;
+    for (int i = 0; i < g_ep_count; i++)
+      if (g_eps[i].sw && g_eps[i].endpoint != 0 && g_eps[i].endpoint < 255) eps[n++] = static_cast<uint8_t>(g_eps[i].endpoint);
+    for (int i = 1; i < n; i++)  // rosnąco: kolejność endpointów wyznacza przyciski
+      for (int k = i; k > 0 && eps[k - 1] > eps[k]; k--) { const uint8_t t = eps[k]; eps[k] = eps[k - 1]; eps[k - 1] = t; }
+    if (n > 0) {
+      g_pair_group = -1;
+      char msg[120];
+      if (remote_add(node, eps, n) < 0) {
+        spare_add(node);
+        snprintf(msg, sizeof(msg), "Sparowano pilota (węzeł %llu), ale ten model nie jest obsługiwany (przycisków: %d).", (unsigned long long)node, n);
+        set_status(PairState::Failed, node, msg);
+        return;
+      }
+      snprintf(msg, sizeof(msg), "Sparowano pilota (węzeł %llu). Przypisz akcje w zakładce Akcje.", (unsigned long long)node);
+      set_status(PairState::Success, node, msg);
+      return;
+    }
   }
   if (!ok || added == 0) {
     set_status(PairState::Failed, node,
@@ -262,6 +287,7 @@ void on_server_list(uint64_t, const chip::app::ConcreteDataAttributePath& path, 
     if (cluster == 0x042A) e->pm25 = true;
     if (cluster == 0x0045) e->boolstate = true;
     if (cluster == 0x0406) e->occupancy = true;
+    if (cluster == 0x003B) e->sw = true;
   }
 }
 

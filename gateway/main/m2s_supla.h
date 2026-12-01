@@ -89,6 +89,18 @@ int loose_bulbs(LooseBulb* out, int max);
 const char* channel_name(int index);
 bool channel_set_name(int index, const char* name);
 
+// Oczyszcza nazwę wpisaną przez użytkownika: bez znaków sterujących i skrajnych spacji, skrócona do size-1 bajtów na granicy znaku UTF-8.
+void clean_name(const char* name, char* out, size_t size);
+
+// ---- akcje lokalne (piloty; patrz m2s_remote.h) ----
+// Czy kanał przyjmuje daną akcję (LocalAction): przekaźnik tylko włącz/wyłącz/przełącz, światło i grupa świateł wszystkie.
+// Kanały odłączone, liczniki i czujniki nie przyjmują żadnej.
+bool channel_action_allowed(int index, uint8_t action);
+// Rodzaj celu akcji: 0 = kanał nie może być celem, 1 = przekaźnik, 2 = światło albo grupa świateł.
+int channel_action_class(int index);
+// Wykonuje akcję na kanale; amount = krok w procentach dla akcji krokowych. Wołać tylko z zadania SUPLA.
+bool channel_run_action(int index, uint8_t action, int amount);
+
 // ---- odłączanie i zamiana urządzeń (kanałów SUPLA nie wolno usuwać, ale można zmienić urządzenie za kanałem) ----
 // Odłącza węzeł: jego kanały zostają w SUPLA jako wolne (offline), a z grup jest usuwany. Urządzenia nie rozparowuje
 // (jego pamięć fabric zostaje; do ponownego użycia gdzie indziej trzeba je zresetować). Zwraca liczbę zmienionych kanałów i członkostw.

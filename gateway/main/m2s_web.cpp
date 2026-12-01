@@ -12,6 +12,7 @@
 #include <esp_log.h>
 #include <esp_timer.h>
 #include <esp_ota_ops.h>
+#include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <ctype.h>
@@ -23,6 +24,7 @@
 #include "m2s_addr.h"
 #include "m2s_auth.h"
 #include "m2s_pair.h"
+#include "m2s_remote.h"
 #include "m2s_supla.h"
 
 extern const uint8_t jsqr_gz_start[] asm("_binary_jsqr_js_gz_start");
@@ -355,6 +357,11 @@ static const char kPairScript[] =
     "img.onerror=function(){done('err','Nie można otworzyć zdjęcia.');};img.src=URL.createObjectURL(f);}"
     "$('pcam').onchange=go;$('pgal').onchange=go;})();</script>";
 
+// Odnośnik do akcji lokalnych w nawigacji: widoczny dopiero, gdy jest sparowany jakiś pilot.
+static void send_actions_link(httpd_req_t* req) {
+  if (remote_count() > 0) send(req, "<a class=b href=\"/akcje\">Akcje</a>");
+}
+
 // Komunikat jednej akcji panelu (np. zamiana kanału w grupę), pokazywany na górze strony do restartu bramki.
 static char g_web_msg[160] = {};
 
@@ -417,7 +424,9 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
   if (st.state == PairState::Running) send(req, "<meta http-equiv=refresh content=3>");
   send(req, "</head><body><main><h1>Matter2Supla: urządzenia</h1>"
             "<nav class=row><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a><a class=b href=\"/haslo\">Hasło</a>"
-            "<a class=b href=\"/zaawansowane\">Zaawansowane</a></nav>");
+            "<a class=b href=\"/zaawansowane\">Zaawansowane</a>");
+  send_actions_link(req);
+  send(req, "</nav>");
 
   if (update_available()) {
     char banner[200];
@@ -818,7 +827,9 @@ static esp_err_t advanced_get(httpd_req_t* req, void*) {
   if (pair_status().state == PairState::Running) send(req, "<meta http-equiv=refresh content=3>");
   send(req, "</head><body><main><h1>Matter2Supla: zaawansowane</h1>"
             "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a>"
-            "<a class=b href=\"/haslo\">Hasło</a></nav>");
+            "<a class=b href=\"/haslo\">Hasło</a>");
+  send_actions_link(req);
+  send(req, "</nav>");
   if (g_web_msg[0]) {
     send(req, strncmp(g_web_msg, "Nie ", 4) == 0 ? "<div class=box><p class=err>" : "<div class=box><p class=ok>");
     send_escaped(req, g_web_msg);
@@ -1037,8 +1048,21 @@ static esp_err_t ota_get(httpd_req_t* req, void*) {
     send_escaped(req, g_ota_message);
     send(req, "</p>");
   }
-  char ver[200];
-  snprintf(ver, sizeof(ver), "<p>Wersja firmware: <b>%s</b></p>", current_version());
+  char ver[260];
+  // Przyczyna ostatniego startu: pozwala odróżnić restart zlecony (np. po sparowaniu) od awarii albo zaniku zasilania.
+  const char* why = "inna";
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: why = "włączenie zasilania"; break;
+    case ESP_RST_SW: why = "restart programowy"; break;
+    case ESP_RST_PANIC: why = "błąd oprogramowania"; break;
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: why = "watchdog"; break;
+    case ESP_RST_BROWNOUT: why = "spadek napięcia zasilania"; break;
+    case ESP_RST_EXT: case ESP_RST_USB: case ESP_RST_JTAG: why = "reset zewnętrzny (przycisk, USB)"; break;
+    default: break;
+  }
+  const uint32_t up = static_cast<uint32_t>(esp_timer_get_time() / 1000000);
+  snprintf(ver, sizeof(ver), "<p>Wersja firmware: <b>%s</b></p><p>Ostatni start: %s, %lu h %lu min temu.</p>", current_version(), why,
+           (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60));
   send(req, ver);
   if (g_check_state == 1) {
     send(req, "<p>Sprawdzam dostępną wersję...</p>");
@@ -1147,11 +1171,153 @@ static esp_err_t haslo_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cust
   return httpd_resp_send(req, nullptr, 0);
 }
 
+// ------------------------------------------------------------------------------------------------------------ /akcje
+// Akcje lokalne: gest pilota -> kanał bramki + akcja. Działają w bramce (bez serwera SUPLA) i od razu po zapisie.
+
+// Listy wyboru wypełnia skrypt: kanały z ukrytej listy wzorcowej (#chs), akcje według rodzaju wybranego kanału (przekaźnik: tylko
+// włącz/wyłącz/przełącz). Wartości zapisane w regułach są w atrybutach data-v. Bramka i tak sprawdza reguły przy zapisie.
+static const char kActionsScript[] =
+    "<script>(function(){var A=[[0,'brak',0],[1,'włącz',0],[2,'wyłącz',0],[3,'przełącz',0],[4,'jaśniej',1],[5,'ciemniej',1],[6,'jasność 100%',1],"
+    "[7,'biel cieplej',1],[8,'biel zimniej',1],[9,'biel: następna',1]],src=document.getElementById('chs');"
+    "function acts(c,a,v){var o=c.options[c.selectedIndex],k=o?o.getAttribute('data-k'):'';a.innerHTML='';"
+    "A.forEach(function(x){if((!k&&x[0])||(k=='r'&&x[2]))return;var e=document.createElement('option');e.value=x[0];e.textContent=x[1];a.appendChild(e)});"
+    "a.value=v;if(a.selectedIndex<0)a.value=0;}"
+    "document.querySelectorAll('select.cd').forEach(function(c){c.innerHTML=src.innerHTML});"
+    "document.querySelectorAll('select.c').forEach(function(c){c.innerHTML=src.innerHTML;c.value=c.getAttribute('data-v');if(c.selectedIndex<0)c.value=-1;"
+    "var a=c.form.elements['a'+c.name.slice(1)];acts(c,a,a.getAttribute('data-v'));c.onchange=function(){acts(c,a,a.value)};});"
+    "document.querySelectorAll('button.df').forEach(function(b){b.onclick=function(){var f=b.form,d=f.elements['def'],P=b.getAttribute('data-p').split(',');"
+    "if(d.value<0)return;P.forEach(function(p,g){var c=f.elements['c'+g],a=f.elements['a'+g];c.value=d.value;acts(c,a,p);"
+    "if(a.value!=p){c.value=-1;acts(c,a,0);}});f.dispatchEvent(new Event('change',{bubbles:true}));};});"
+    "})();</script>";
+
+static esp_err_t actions_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  send(req, kHead);
+  send(req, "</head><body><main><h1>Matter2Supla: akcje lokalne</h1>"
+            "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a>"
+            "<a class=b href=\"/haslo\">Hasło</a><a class=b href=\"/zaawansowane\">Zaawansowane</a></nav>");
+  if (g_web_msg[0]) {
+    send(req, strncmp(g_web_msg, "Nie ", 4) == 0 ? "<div class=box><p class=err>" : "<div class=box><p class=ok>");
+    send_escaped(req, g_web_msg);
+    send(req, "</p></div>");
+    g_web_msg[0] = 0;
+  }
+  send(req, "<div class=box><h3>Piloty</h3><p class=muted>Każdy gest pilota może sterować wybranym kanałem bramki: światłem, grupą świateł albo "
+            "przekaźnikiem. Akcje wykonuje sama bramka, bez serwera SUPLA i bez internetu, a zapisane ustawienia działają od razu. Pilot nie ma "
+            "własnego kanału w SUPLA. Przytrzymanie z akcją „jaśniej”, „ciemniej”, „biel cieplej” albo „biel zimniej” powtarza krok, dopóki "
+            "trzymasz przycisk. Gdy przycisk ma akcję także na podwójne naciśnięcie, pojedyncze działa z krótkim opóźnieniem (pilot czeka na "
+            "drugie naciśnięcie).</p>");
+  if (remote_count() == 0)
+    send(req, "<p>Brak pilotów. Sparuj pilota w zakładce <a href=\"/matter\">Urządzenia</a> (typ: rozpoznaj automatycznie).</p>");
+  send(req, "</div>");
+
+  // Lista wzorcowa kanałów, które mogą być celem akcji (kopiowana przez skrypt do każdej listy wyboru).
+  send(req, "<select id=chs hidden><option value=-1>- brak -</option>");
+  for (int i = 0; i < registry_count(); i++) {
+    const int cls = channel_action_class(i);
+    if (cls == 0) continue;
+    char b[320], esc[150] = {};
+    escape_to(esc, sizeof(esc), channel_name(i));
+    snprintf(b, sizeof(b), "<option value=%d data-k=%s>%d: %s%s%s</option>", i, cls == 2 ? "l" : "r", i, esc, esc[0] ? " - " : "", kind_name(registry_get(i)->kind));
+    send(req, b);
+  }
+  send(req, "</select>");
+
+  for (int r = 0; r < remote_count(); r++) {
+    const Remote* rem = remote_get(r);
+    char b[700], esc[150] = {}, last[96] = "brak";
+    escape_to(esc, sizeof(esc), rem->name);
+    uint32_t ago = 0;
+    const int lg = remote_last_gesture(r, &ago);
+    if (lg >= 0) {
+      char gn[64];
+      remote_gesture_name(rem->type, lg, gn, sizeof(gn));
+      if (ago < 120) snprintf(last, sizeof(last), "%s, %u s temu", gn, (unsigned)ago);
+      else snprintf(last, sizeof(last), "%s, %u min temu", gn, (unsigned)(ago / 60));
+    }
+    char battery[24] = "nieznana";
+    if (remote_battery(r) >= 0) snprintf(battery, sizeof(battery), "%d%%", remote_battery(r));
+    snprintf(b, sizeof(b), "<div class=box id=p%d><h3>Pilot %d%s%s</h3><p class=muted>%s, węzeł %llu, %s, bateria: %s, ostatni gest: %s</p>"
+             "<form method=post class=nm>", r, r + 1, esc[0] ? ": " : "", esc,
+             rem->type == kRemoteDual ? "przycisk podwójny" : "pokrętło (niesprawdzone na sprzęcie)", (unsigned long long)rem->node,
+             remote_online(r) ? "<span class=ok>połączony</span>" : "<span class=off>brak połączenia</span>", battery, last);
+    send(req, b);
+    send_csrf(req);
+    snprintf(b, sizeof(b), "<input type=hidden name=action value=name><input type=hidden name=r value=%d>"
+             "<input name=name maxlength=30 placeholder=\"nazwa pilota\" value=\"%s\"><button class=s>Zapisz nazwę</button></form>"
+             "<form method=post>", r, esc);
+    send(req, b);
+    send_csrf(req);
+    snprintf(b, sizeof(b), "<input type=hidden name=action value=rules><input type=hidden name=r value=%d>"
+             "<table><tr><th>Gest</th><th>Kanał</th><th>Akcja</th></tr>", r);
+    send(req, b);
+    const int n = remote_gesture_count(rem->type);
+    for (int g = 0; g < n; g++) {
+      char gn[64];
+      remote_gesture_name(rem->type, g, gn, sizeof(gn));
+      snprintf(b, sizeof(b), "<tr><td>%s</td><td><select class=c name=c%d data-v=%d></select></td><td><select name=a%d data-v=%u></select></td></tr>",
+               gn, g, rem->rule[g].channel, g, (unsigned)rem->rule[g].action);
+      send(req, b);
+    }
+    // Układ domyślny: jeden kanał dla wszystkich gestów (przycisk: I włącza i rozjaśnia, O wyłącza i ściemnia, podwójnie zmienia biel).
+    snprintf(b, sizeof(b), "</table><div class=row><select class=cd name=def></select><button type=button class=\"s s2 df\" data-p=\"%s\">Układ domyślny</button></div>"
+             "<button>Zapisz akcje</button></form>"
+             "<form method=post onsubmit=\"return confirm('Usunąć pilota %d z bramki? Akcje przepadną. Pilot nie jest rozparowywany: przed "
+             "ponownym sparowaniem trzeba go zresetować.')\">",
+             rem->type == kRemoteDual ? "1,8,4,2,7,5" : "4,5,3,9,2,4,5,3,9,2,4,5,3,9,2", r + 1);
+    send(req, b);
+    send_csrf(req);
+    snprintf(b, sizeof(b), "<input type=hidden name=action value=remove><input type=hidden name=r value=%d><button class=\"s s2\">Usuń pilota</button></form></div>", r);
+    send(req, b);
+  }
+  send(req, kActionsScript);
+  send(req, kMatterScript);
+  send(req, "</main></body></html>");
+  return httpd_resp_sendstr_chunk(req, nullptr);
+}
+
+static esp_err_t actions_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, void*) {
+  char action[16] = {}, rv[8] = {};
+  post.getValue("action", action, sizeof(action));
+  post.getValue("r", rv, sizeof(rv));
+  const int r = rv[0] ? atoi(rv) : -1;
+  char location[24] = "/akcje";
+  if (strcmp(action, "name") == 0) {
+    char name[200] = {};
+    if (!post.getValue("name", name, sizeof(name))) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano nazwy pilota %d (za długa).", r + 1);
+    else if (!remote_set_name(r, name)) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano nazwy pilota %d.", r + 1);
+    else snprintf(location, sizeof(location), "/akcje#p%d", r);
+  } else if (strcmp(action, "rules") == 0) {
+    const Remote* rem = remote_get(r);
+    RemoteRule rules[kMaxRemoteRules];
+    int set = 0;
+    const int n = rem ? remote_gesture_count(rem->type) : 0;
+    for (int g = 0; g < n; g++) {
+      char key[8], c[8] = {}, a[8] = {};
+      snprintf(key, sizeof(key), "c%d", g);
+      post.getValue(key, c, sizeof(c));
+      snprintf(key, sizeof(key), "a%d", g);
+      post.getValue(key, a, sizeof(a));
+      rules[g] = RemoteRule{static_cast<int8_t>(c[0] ? atoi(c) : -1), static_cast<uint8_t>(atoi(a))};
+      if (rules[g].channel >= 0 && channel_action_allowed(rules[g].channel, rules[g].action)) set++;
+    }
+    if (rem && remote_set_rules(r, rules, n)) snprintf(g_web_msg, sizeof(g_web_msg), "Zapisano akcje pilota %d (gestów z akcją: %d). Działają od razu.", r + 1, set);
+    else snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano akcji pilota %d.", r + 1);
+  } else if (strcmp(action, "remove") == 0) {
+    if (remote_remove(r)) snprintf(g_web_msg, sizeof(g_web_msg), "Usunięto pilota %d z bramki. Zresetuj go przed ponownym sparowaniem.", r + 1);
+    else snprintf(g_web_msg, sizeof(g_web_msg), "Nie usunięto pilota %d.", r + 1);
+  }
+  httpd_resp_set_status(req, "303 See Other");
+  httpd_resp_set_hdr(req, "Location", location);
+  return httpd_resp_send(req, nullptr, 0);
+}
+
 // Odnośniki na stronie głównej panelu supla-device.
 class M2sLinks : public Supla::HtmlElement {
  public:
   M2sLinks() : Supla::HtmlElement(Supla::HTML_SECTION_BUTTON_BEFORE) {}
   void send(Supla::WebSender* sender) override {
+    if (remote_count() > 0) sender->send("<a class=\"wide-link\" href=\"/akcje\">Akcje lokalne (piloty)</a>");
     sender->send("<a class=\"wide-link\" href=\"/matter\">Matter: urządzenia i parowanie</a>"
                  "<a class=\"wide-link\" href=\"/ota\">Aktualizacja firmware</a>"
                  "<a class=\"wide-link\" href=\"/haslo\">Hasło panelu</a>");
@@ -1163,6 +1329,7 @@ static Supla::EspIdfWebServer::CustomPage g_page_ota;
 static Supla::EspIdfWebServer::CustomPage g_page_jsqr;
 static Supla::EspIdfWebServer::CustomPage g_page_haslo;
 static Supla::EspIdfWebServer::CustomPage g_page_advanced;
+static Supla::EspIdfWebServer::CustomPage g_page_actions;
 
 void web_register(Supla::EspIdfWebServer* server) {
   g_server = server;
@@ -1185,6 +1352,11 @@ void web_register(Supla::EspIdfWebServer* server) {
   g_page_advanced.getHandler = advanced_get;
   g_page_advanced.postHandler = advanced_post;
   g_page_advanced.factoryDefaultPolicy = Supla::EspIdfWebServer::CustomPageFactoryDefaultPolicy::AllowWithoutPassword;
+  g_page_actions.uri = "/akcje";
+  g_page_actions.getHandler = actions_get;
+  g_page_actions.postHandler = actions_post;
+  g_page_actions.factoryDefaultPolicy = Supla::EspIdfWebServer::CustomPageFactoryDefaultPolicy::AllowWithoutPassword;
+  if (!server->registerCustomPage(&g_page_actions)) ESP_LOGW(TAG, "nie zarejestrowano /akcje");
   if (!server->registerCustomPage(&g_page_advanced)) ESP_LOGW(TAG, "nie zarejestrowano /zaawansowane");
   if (!server->registerCustomPage(&g_page_haslo)) ESP_LOGW(TAG, "nie zarejestrowano /haslo");
   if (!server->registerCustomPage(&g_page_jsqr)) ESP_LOGW(TAG, "nie zarejestrowano /jsqr.js");

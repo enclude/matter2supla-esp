@@ -40,6 +40,7 @@
 #include "m2s_config.h"
 #include "m2s_matter.h"
 #include "m2s_network.h"
+#include "m2s_remote.h"
 #include "m2s_web.h"
 
 extern const uint8_t suplaOrgCertPemStart[] asm("_binary_supla_org_cert_pem_start");
@@ -293,24 +294,29 @@ static void names_load() {
 
 const char* channel_name(int index) { return (g_names && index >= 0 && index < kMaxEntries) ? g_names[index] : ""; }
 
-bool channel_set_name(int index, const char* name) {
-  if (!g_names || index < 0 || index >= g_count) return false;
+void clean_name(const char* name, char* out, size_t size) {
   // Bez znaków sterujących i skrajnych spacji; skrócenie na granicy znaku UTF-8.
-  char clean[kNameMax] = {};
   size_t n = 0;
   while (*name == ' ') name++;
-  for (const char* p = name; *p && n < kNameMax - 1; p++) clean[n++] = (static_cast<unsigned char>(*p) < 0x20 || *p == 0x7f) ? ' ' : *p;
+  for (const char* p = name; *p && n < size - 1; p++) out[n++] = (static_cast<unsigned char>(*p) < 0x20 || *p == 0x7f) ? ' ' : *p;
   if (name[n] != 0) {  // ucięto: bez urwanego znaku wielobajtowego na końcu
     size_t lead = n;
-    while (lead > 0 && (static_cast<unsigned char>(clean[lead - 1]) & 0xC0) == 0x80) lead--;
+    while (lead > 0 && (static_cast<unsigned char>(out[lead - 1]) & 0xC0) == 0x80) lead--;
     if (lead > 0) {
-      const unsigned char c = static_cast<unsigned char>(clean[lead - 1]);
+      const unsigned char c = static_cast<unsigned char>(out[lead - 1]);
       const size_t need = c >= 0xF0 ? 4 : (c >= 0xE0 ? 3 : (c >= 0xC0 ? 2 : 1));
       if (n - (lead - 1) < need) n = lead - 1;
     }
   }
-  clean[n] = 0;
-  while (n > 0 && clean[n - 1] == ' ') clean[--n] = 0;
+  out[n] = 0;
+  while (n > 0 && out[n - 1] == ' ') out[--n] = 0;
+  memset(out + n, 0, size - n);
+}
+
+bool channel_set_name(int index, const char* name) {
+  if (!g_names || index < 0 || index >= g_count) return false;
+  char clean[kNameMax] = {};
+  clean_name(name, clean, sizeof(clean));
   nvs_handle_t h;
   if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return false;
   char key[8];
@@ -355,7 +361,7 @@ bool node_in_use(uint64_t node) {
   for (int g = 0; g < g_group_count; g++)
     for (int k = 0; k < g_groups[g].count; k++)
       if (g_groups[g].m[k].node == node) return true;
-  return false;
+  return remote_has_node(node);  // pilot: bez kanału, ale w użyciu (akcje lokalne)
 }
 
 int node_detach(uint64_t node) {
@@ -475,6 +481,8 @@ uint64_t node_id_next() {
   for (int g = 0; g < g_group_count; g++)
     for (int k = 0; k < g_groups[g].count; k++)
       if (g_groups[g].m[k].node > max_node) max_node = g_groups[g].m[k].node;
+  for (int r = 0; r < remote_count(); r++)
+    if (remote_get(r)->node > max_node) max_node = remote_get(r)->node;
   nvs_handle_t h;
   uint64_t last = 0;
   if (nvs_open(kNs, NVS_READONLY, &h) == ESP_OK) {
@@ -556,6 +564,19 @@ class MatterRelay : public Supla::Control::VirtualRelay {
     if (fromServer_) matter_set_onoff(node_, endpoint_, false);
   }
 
+  // Akcja lokalna (pilot): polecenie prosto do urządzenia; stan kanału wraca raportem subskrypcji. Przy szybkich przełączeniach
+  // punktem wyjścia jest stan z ostatniego lokalnego polecenia, bo raport mógł jeszcze nie dotrzeć.
+  bool localSet(bool on) {
+    localState_ = on;
+    localMs_ = millis();
+    localValid_ = true;
+    return matter_set_onoff(node_, endpoint_, on) == ESP_OK;
+  }
+  bool localToggle() {
+    const bool recent = localValid_ && millis() - localMs_ < 2000;
+    return localSet(!(recent ? localState_ : lastReported() == 1));
+  }
+
   int32_t handleNewValueFromServer(TSD_SuplaChannelNewValue* newValue) override {
     fromServer_ = true;
     int32_t result = Supla::Control::VirtualRelay::handleNewValueFromServer(newValue);
@@ -584,6 +605,8 @@ class MatterRelay : public Supla::Control::VirtualRelay {
   uint64_t node_;
   uint16_t endpoint_;
   bool fromServer_ = false;
+  bool localState_ = false, localValid_ = false;
+  uint32_t localMs_ = 0;
   std::atomic<int8_t> pendingState_{-1};
   std::atomic<int8_t> pendingOnline_{-1};
   std::atomic<int8_t> lastReported_{-1};
@@ -745,6 +768,58 @@ class MatterLight : public Supla::Control::LightingPwmBase {
       matter_identify(m_[i].node, m_[i].endpoint, 10);
       any = true;
     }
+    return any;
+  }
+
+  // ---- akcje lokalne (pilot), wołane z zadania SUPLA ----
+  // Polecenia idą prosto do żarówek (wszyscy odpowiadający członkowie), a stan kanału wraca raportami subskrypcji. Kolejne kroki
+  // (przytrzymanie, obrót pokrętła) liczone są od ostatnio wysłanej wartości, bo raport mógł jeszcze nie dotrzeć.
+  bool localOnOff(bool on) {
+    bool any = false;
+    forOnline([&](Member& m) { matter_set_onoff(m.node, m.endpoint, on); any = true; });
+    localOnMs_ = millis();
+    localOn_ = on;
+    localOnValid_ = true;
+    if (!on) localBrightValid_ = false;
+    return any;
+  }
+  bool localToggle() { return localOnOff(!localIsOn()); }
+  // Jasność: delta w procentach (ujemna nie gasi: minimum 1 %, a zgaszone światło zostaje zgaszone); absolute > 0 ustawia wprost.
+  bool localBrightness(int delta, int absolute) {
+    const uint32_t now = millis();
+    const int base = (localBrightValid_ && now - localBrightMs_ < 3000) ? localBright_ : (localIsOn() ? brightness() : 0);
+    int target = absolute > 0 ? absolute : base + delta;
+    if (absolute <= 0 && delta < 0 && base <= 0) return false;
+    target = target < 1 ? 1 : (target > 100 ? 100 : target);
+    int level = (target * 254 + 50) / 100;
+    if (level < 1) level = 1;
+    const bool color = rgb_ && (seen_.load() & kSeenMode) && colorMode_.load() != 2;
+    bool any = false;
+    forOnline([&](Member& m) {
+      if (color) matter_set_color(m.node, m.endpoint, static_cast<uint8_t>(level), static_cast<uint8_t>(m.hue.load()), static_cast<uint8_t>(m.sat.load()));
+      else matter_set_light(m.node, m.endpoint, static_cast<uint8_t>(level), 0);
+      any = true;
+    });
+    localBright_ = target;
+    localBrightMs_ = now;
+    localBrightValid_ = true;
+    localOn_ = true;
+    localOnMs_ = now;
+    localOnValid_ = true;
+    return any;
+  }
+  // Temperatura bieli w skali SUPLA (0 = ciepła, 100 = zimna): delta w procentach albo next = kolejna z trzech (ciepła, neutralna, zimna).
+  bool localWhite(int delta, bool next) {
+    const uint32_t now = millis();
+    const int base = (localTempValid_ && now - localTempMs_ < 3000) ? localTemp_ : temperature();
+    int target = next ? (base < 25 ? 50 : (base < 75 ? 100 : 0)) : base + delta;
+    target = target < 0 ? 0 : (target > 100 ? 100 : target);
+    const uint16_t mireds = static_cast<uint16_t>(kMiredsWarm - (target * (kMiredsWarm - kMiredsCold) + 50) / 100);
+    bool any = false;
+    forOnline([&](Member& m) { matter_set_mireds(m.node, m.endpoint, mireds); any = true; });
+    localTemp_ = target;
+    localTempMs_ = now;
+    localTempValid_ = true;
     return any;
   }
 
@@ -974,6 +1049,10 @@ class MatterLight : public Supla::Control::LightingPwmBase {
   uint32_t holdOffUntilMs_ = 0;
   bool holdOff_ = false;
   bool commandPending_ = false;
+  bool localIsOn() const { return (localOnValid_ && millis() - localOnMs_ < 2000) ? localOn_ : on_.load() != 0; }
+  bool localOn_ = false, localOnValid_ = false, localBrightValid_ = false, localTempValid_ = false;
+  int localBright_ = 0, localTemp_ = 0;
+  uint32_t localOnMs_ = 0, localBrightMs_ = 0, localTempMs_ = 0;
 };
 
 // ---- czujniki środowiskowe --------------------------------------------------------------------------------------------
@@ -1268,6 +1347,7 @@ static void OnLight(uint64_t node, uint16_t endpoint, int what, int64_t value) {
 }
 
 static void OnSensor(uint64_t node, uint16_t endpoint, int what, double value, bool valid) {
+  if (what == kSensorBattery && valid) remote_on_battery(node, static_cast<int>(value + 0.5));
   for (int i = 0; i < g_count; i++) {
     SensorBase* s = g_sensors[i];
     if (!s || s->node_ != node) continue;
@@ -1290,6 +1370,7 @@ static void OnMeter(uint64_t node, uint16_t endpoint, int what, int64_t value) {
 }
 
 static void OnOnline(uint64_t node, bool online) {
+  remote_on_online(node, online);
   for (int i = 0; i < g_count; i++) {
     if (g_lights[i]) {   // światło (też grupa): stan online liczony per członek
       g_lights[i]->setOnline(node, online);
@@ -1399,6 +1480,7 @@ static void supla_task(void*) {
     vTaskDelay(1);  // oddaj procesor (delay(1) przy 100 Hz to aktywne czekanie i głodzi IDLE0)
     uint32_t now = millis();
     sensors_tick(now);
+    remotes_tick(now);
     if (!cfg_requested && now > 90000 && !M2sNetwork::StationConfigured()) {
       cfg_requested = true;
       ESP_LOGW(TAG, "brak danych Wi-Fi: tryb konfiguracji (punkt dostępowy)");
@@ -1443,9 +1525,10 @@ void supla_start() {
   registry_load();
   groups_load();
   names_load();
+  remotes_load();
   g_config = new M2sConfig();
   g_config->init();
-  MatterCallbacks callbacks = {OnOnOff, OnOnline, OnMeter, OnLight, OnSensor};
+  MatterCallbacks callbacks = {OnOnOff, OnOnline, OnMeter, OnLight, OnSensor, remote_on_switch};
   matter_set_callbacks(callbacks);
   xTaskCreate(supla_task, "supla", 10240, nullptr, 5, nullptr);
 }
@@ -1498,6 +1581,41 @@ bool entry_identify(int index, int member) {
   if (g_lights[index]) return g_lights[index]->identifyAll(member);
   if (g_relays[index]) return matter_identify(g_entries[index].node, g_entries[index].endpoint, 10) == ESP_OK;
   return false;
+}
+
+int channel_action_class(int index) {
+  if (index < 0 || index >= g_count || (g_entries[index].flags & kEntryDetached)) return 0;
+  return g_lights[index] ? 2 : (g_relays[index] ? 1 : 0);
+}
+
+bool channel_action_allowed(int index, uint8_t action) {
+  if (action == kActNone || action >= kActCount) return false;
+  // Przed startem zadania SUPLA elementów jeszcze nie ma, ale rodzaj kanału wynika z rejestru.
+  if (index < 0 || index >= g_count || (g_entries[index].flags & kEntryDetached)) return false;
+  const uint8_t kind = g_entries[index].kind;
+  if (kind == kKindLight || kind == kKindRgbLight || kind == kKindLightGroup || kind == kKindRgbLightGroup) return true;
+  return kind == kKindRelay && (action == kActOn || action == kActOff || action == kActToggle);
+}
+
+bool channel_run_action(int index, uint8_t action, int amount) {
+  if (!channel_action_allowed(index, action)) return false;
+  if (MatterRelay* relay = g_relays[index]) {
+    return action == kActToggle ? relay->localToggle() : relay->localSet(action == kActOn);
+  }
+  MatterLight* light = g_lights[index];
+  if (!light) return false;
+  switch (action) {
+    case kActOn: return light->localOnOff(true);
+    case kActOff: return light->localOnOff(false);
+    case kActToggle: return light->localToggle();
+    case kActBrighter: return light->localBrightness(amount, 0);
+    case kActDimmer: return light->localBrightness(-amount, 0);
+    case kActFull: return light->localBrightness(0, 100);
+    case kActWarmer: return light->localWhite(-amount, false);
+    case kActColder: return light->localWhite(amount, false);
+    case kActWhiteNext: return light->localWhite(0, true);
+    default: return false;
+  }
 }
 
 void supla_request_config_mode() { SuplaDevice.requestCfgMode(); }

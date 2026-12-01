@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "m2s_pair.h"
+#include "m2s_remote.h"
 #include "m2s_supla.h"
 
 using namespace esp_matter;
@@ -168,7 +169,47 @@ static esp_err_t cmd_group(int argc, char** argv) {
   printf("razem grup: %d\n(uzycie: m2s group new cct|rgb | add <grupa> <wezel> <endpoint> cct|rgb | remove <grupa> <zarowka> | convert <kanal> | list)\n", m2s::group_count());
   return ESP_OK;
 }
+// m2s remote | remote bind <pilot> <gest> <kanal|-> <akcja> | remote name <pilot> [nazwa] | remote remove <pilot>   (numeracja od 0)
+static esp_err_t cmd_remote(int argc, char** argv) {
+  if (argc >= 6 && strcmp(argv[1], "bind") == 0) {
+    const int r = atoi(argv[2]), g = atoi(argv[3]);
+    const m2s::Remote* rem = m2s::remote_get(r);
+    if (!rem || g < 0 || g >= m2s::remote_gesture_count(rem->type)) { printf("m2s: zly numer pilota albo gestu\n"); return ESP_ERR_INVALID_ARG; }
+    m2s::RemoteRule rules[m2s::kMaxRemoteRules];
+    memcpy(rules, rem->rule, sizeof(rules));
+    rules[g] = m2s::RemoteRule{static_cast<int8_t>(strcmp(argv[4], "-") == 0 ? -1 : atoi(argv[4])), static_cast<uint8_t>(atoi(argv[5]))};
+    const bool ok = m2s::remote_set_rules(r, rules, m2s::kMaxRemoteRules);
+    printf(ok ? "m2s: regula zapisana (niepasujaca do rodzaju kanalu jest kasowana)\n" : "m2s: nie zapisano\n");
+    return ok ? ESP_OK : ESP_FAIL;
+  }
+  if (argc >= 3 && strcmp(argv[1], "name") == 0) {
+    char name[128] = {};
+    size_t len = 0;
+    for (int i = 3; i < argc && len < sizeof(name) - 1; i++) len += snprintf(name + len, sizeof(name) - len, "%s%s", i > 3 ? " " : "", argv[i]);
+    const bool ok = m2s::remote_set_name(atoi(argv[2]), name);
+    printf(ok ? "m2s: nazwa pilota zapisana\n" : "m2s: nie zapisano (zly numer pilota?)\n");
+    return ok ? ESP_OK : ESP_FAIL;
+  }
+  if (argc >= 3 && strcmp(argv[1], "remove") == 0) {
+    const bool ok = m2s::remote_remove(atoi(argv[2]));
+    printf(ok ? "m2s: pilot usuniety z bramki (wezel na liscie zapasowych)\n" : "m2s: nie usunieto (zly numer pilota?)\n");
+    return ok ? ESP_OK : ESP_FAIL;
+  }
+  for (int r = 0; r < m2s::remote_count(); r++) {
+    const m2s::Remote* rem = m2s::remote_get(r);
+    printf("pilot %d: wezel %llu, %s, %s, bateria %d%%, \"%s\"\n", r, (unsigned long long)rem->node, rem->type == m2s::kRemoteDual ? "przycisk podwojny" : "pokretlo",
+           m2s::remote_online(r) ? "polaczony" : "brak polaczenia", m2s::remote_battery(r), rem->name);
+    for (int g = 0; g < m2s::remote_gesture_count(rem->type); g++)
+      if (rem->rule[g].channel >= 0) printf("  gest %d -> kanal %d, akcja %u\n", g, rem->rule[g].channel, (unsigned)rem->rule[g].action);
+  }
+  printf("razem pilotow: %d\n(uzycie: m2s remote bind <pilot> <gest> <kanal|-> <akcja> | name <pilot> [nazwa] | remove <pilot>; "
+         "akcje: 1 wlacz, 2 wylacz, 3 przelacz, 4 jasniej, 5 ciemniej, 6 jasnosc 100%%, 7 biel cieplej, 8 biel zimniej, 9 biel nastepna; "
+         "gesty przycisku podwojnego: 0-2 I krotko/podwojnie/przytrzymanie, 3-5 O)\n", m2s::remote_count());
+  return ESP_OK;
+}
+
 static esp_err_t cmd_m2s(int argc, char** argv) {
+  if (argc >= 1 && strcmp(argv[0], "remote") == 0) return cmd_remote(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "pair") == 0) return cmd_pair(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "add") == 0) return cmd_add(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "list") == 0) return cmd_list(argc, argv);
@@ -211,7 +252,7 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     m2s::supla_request_config_mode();
     return ESP_OK;
   }
-  printf("m2s pair <MT:kod> [auto|grillplats|relay|light] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | replace <stary> <nowy> | addr | passwd | list | supla server|email|status|restart\n");
+  printf("m2s pair <MT:kod> [auto|grillplats|relay|light] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | passwd | list | supla server|email|status|restart\n");
   return ESP_OK;
 }
 

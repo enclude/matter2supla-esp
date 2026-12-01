@@ -7,6 +7,7 @@
 #include <esp_matter.h>
 #include <esp_matter_controller_cluster_command.h>
 #include <esp_matter_controller_subscribe_command.h>
+#include <esp_timer.h>
 
 using namespace esp_matter::controller;
 
@@ -251,6 +252,103 @@ esp_err_t matter_subscribe_node(uint64_t node) {
   return cmd->send_command();
 }
 
+// ---- piloty (zdarzenia klastra Switch) -----------------------------------------------------------------------------------------
+constexpr uint32_t kClusterSwitch = 0x003B;
+constexpr int kMaxRemoteSubs = 8;
+constexpr int64_t kPendingTimeoutUs = 120 * 1000000LL;
+// Stan subskrypcji pilota. Bez automatycznego wznawiania: po zerwaniu subskrypcja kończy się, a pętla w m2s_remote.cpp zakłada nową,
+// dzięki czemu każdy raport początkowy (z zaległymi zdarzeniami) da się odróżnić od bieżących naciśnięć.
+struct RemoteSub {
+  uint64_t node;
+  bool pending, established, has_number;
+  int64_t pending_since_us;
+  uint64_t last_number;
+};
+static RemoteSub g_remote_subs[kMaxRemoteSubs] = {};
+
+static RemoteSub* RemoteSubGet(uint64_t node, bool create) {
+  for (auto& r : g_remote_subs)
+    if (r.node == node) return &r;
+  if (!create) return nullptr;
+  for (auto& r : g_remote_subs) {
+    if (r.node != 0) continue;
+    r = RemoteSub{node, false, false, false, 0, 0};
+    return &r;
+  }
+  return nullptr;
+}
+
+static void RemoteSubEnded(uint64_t node) {
+  if (RemoteSub* r = RemoteSubGet(node, false)) r->pending = r->established = false;
+  ReportOnline(node, false);
+}
+
+static void OnSwitchEvent(uint64_t n, const chip::app::EventHeader& header, chip::TLV::TLVReader* data, const chip::app::StatusIB* status) {
+  if (data == nullptr || (status != nullptr && !status->IsSuccess()) || header.mPath.mClusterId != kClusterSwitch) return;
+  RemoteSub* r = RemoteSubGet(n, false);
+  if (r == nullptr) return;
+  const bool repeated = r->has_number && header.mEventNumber <= r->last_number;
+  if (!repeated) {
+    r->has_number = true;
+    r->last_number = header.mEventNumber;
+  }
+  uint64_t count = 0;
+  if (data->GetType() == chip::TLV::kTLVType_Structure) {
+    chip::TLV::TLVReader inner;
+    if (data->OpenContainer(inner) == CHIP_NO_ERROR) {
+      while (inner.Next() == CHIP_NO_ERROR)
+        if (inner.GetTag() == chip::TLV::ContextTag(1) && inner.Get(count) != CHIP_NO_ERROR) count = 0;
+    }
+  }
+  const char* note = !r->established ? " (zaległe, pominięte)" : (repeated ? " (powtórzone, pominięte)" : "");
+  ESP_LOGI(TAG, "pilot 0x%llx ep %u: zdarzenie %u, licznik %u, nr %llu%s", (unsigned long long)n, (unsigned)header.mPath.mEndpointId,
+           (unsigned)header.mPath.mEventId, (unsigned)count, (unsigned long long)header.mEventNumber, note);
+  if (!r->established || repeated || !g_callbacks.on_switch) return;
+  g_callbacks.on_switch(n, header.mPath.mEndpointId, static_cast<uint8_t>(header.mPath.mEventId), static_cast<uint8_t>(count > 255 ? 255 : count));
+}
+
+esp_err_t matter_subscribe_remote(uint64_t node) {
+  if (node == 0) return ESP_ERR_INVALID_ARG;
+  esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
+  RemoteSub* r = RemoteSubGet(node, true);
+  if (r == nullptr) return ESP_ERR_NO_MEM;
+  const int64_t now = esp_timer_get_time();
+  if (r->established || (r->pending && now - r->pending_since_us < kPendingTimeoutUs)) return ESP_OK;
+  chip::Platform::ScopedMemoryBufferWithSize<chip::app::AttributePathParams> attrs;
+  chip::Platform::ScopedMemoryBufferWithSize<chip::app::EventPathParams> events;
+  attrs.Alloc(1);
+  events.Alloc(1);
+  if (!attrs.Get() || !events.Get()) return ESP_ERR_NO_MEM;
+  attrs[0] = chip::app::AttributePathParams(static_cast<chip::EndpointId>(0), 0x002F, 0x000C);  // poziom baterii
+  events[0] = chip::app::EventPathParams(chip::kInvalidEndpointId, kClusterSwitch, chip::kInvalidEventId, /*urgent=*/true);
+  auto* cmd = chip::Platform::New<subscribe_command>(
+      node, std::move(attrs), std::move(events), /*min_interval=*/static_cast<uint16_t>(0), /*max_interval=*/static_cast<uint16_t>(300),
+      /*auto_resubscribe=*/false, attribute_report_cb_t(OnBatteryAttr), event_report_cb_t(OnSwitchEvent),
+      /*established=*/+[](uint64_t n, uint32_t) {
+        if (RemoteSub* s = RemoteSubGet(n, false)) {
+          s->pending = false;
+          s->established = true;
+        }
+        ReportOnline(n, true);
+      },
+      /*terminated=*/+[](uint64_t n, uint32_t) { RemoteSubEnded(n); },
+      on_connect_failure_cb_t([](void*, const chip::ScopedNodeId& id, CHIP_ERROR) { RemoteSubEnded(id.GetNodeId()); }),
+      /*keep_subscription=*/true);
+  if (cmd == nullptr) return ESP_ERR_NO_MEM;
+  r->pending = true;
+  r->pending_since_us = now;
+  esp_err_t err = cmd->send_command();
+  if (err != ESP_OK) r->pending = false;
+  return err;
+}
+
+void matter_unsubscribe(uint64_t node) {
+  if (node == 0) return;
+  esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
+  if (RemoteSub* r = RemoteSubGet(node, false)) *r = RemoteSub{};
+  send_shutdown_subscriptions(node);
+}
+
 esp_err_t matter_subscribe_light(uint64_t node, uint16_t endpoint, bool) {
   if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
   // Jedna subskrypcja całego endpointu (wszystkie klastry i atrybuty) zamiast osobnej na każdy atrybut: kilka równoległych subskrypcji
@@ -280,6 +378,14 @@ esp_err_t matter_set_light(uint64_t node, uint16_t endpoint, uint8_t level, uint
   }
   snprintf(json, sizeof(json), "{\"0:U8\": %u, \"1:U16\": 0, \"2:U8\": 1, \"3:U8\": 1}", (unsigned)level);
   return send_invoke_cluster_command(node, endpoint, kClusterLevel, kCmdMoveToLevelWithOnOff, json);
+}
+
+esp_err_t matter_set_mireds(uint64_t node, uint16_t endpoint, uint16_t mireds) {
+  if (node == 0 || mireds == 0) return ESP_ERR_INVALID_ARG;
+  esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
+  char json[96];
+  snprintf(json, sizeof(json), "{\"0:U16\": %u, \"1:U16\": 0, \"2:U8\": 1, \"3:U8\": 1}", (unsigned)mireds);
+  return send_invoke_cluster_command(node, endpoint, kClusterColor, kCmdMoveToColorTemperature, json);
 }
 
 esp_err_t matter_set_onoff(uint64_t node, uint16_t endpoint, bool on) {

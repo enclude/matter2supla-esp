@@ -26,6 +26,7 @@ Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome 
 | IKEA TIMMERFLOTTE | temperatura i wilgotność, bateria |
 | IKEA ALPSTUGA | CO2 (ppm), PM2.5 (µg/m³), temperatura i wilgotność |
 | IKEA KLIPPBOK | czujnik zalania, bateria |
+| IKEA BILRESA przycisk podwójny | bez kanału SUPLA: akcje lokalne na kanałach bramki (pokrętło BILRESA niesprawdzone) |
 
 Szczegóły, ograniczenia i to, czego jeszcze nie ma: [docs/urzadzenia.md](docs/urzadzenia.md).
 
@@ -36,10 +37,11 @@ Poza kanałami bramka ma:
 
   Na telefonie (widok Pixel 9a) wiersze kanałów zamieniają się w karty: [zrzut](docs/img/panel-matter-telefon.png).
 
+- **akcje lokalne pilotów** (IKEA BILRESA): gest pilota steruje wybranym kanałem bramki (włącz, wyłącz, przełącz, jaśniej, ciemniej, zmiana bieli) bez serwera SUPLA i bez kanału w SUPLA; patrz [docs/urzadzenia.md](docs/urzadzenia.md#piloty-i-akcje-lokalne),
 - **automatyczne rozpoznawanie typu urządzenia** przy parowaniu (klastry Matter -> rodzaje kanałów),
 - **konsolę szeregową** z komendami `matter esp m2s ...`.
 
-Nie ma jeszcze: pilotów (BILRESA), kopii zapasowych, podpisu OTA. Grupy świateł (jeden kanał SUPLA dla kilku żarówek) już są: [docs/urzadzenia.md](docs/urzadzenia.md).
+Nie ma jeszcze: kopii zapasowych, podpisu OTA. Grupy świateł (jeden kanał SUPLA dla kilku żarówek) już są: [docs/urzadzenia.md](docs/urzadzenia.md).
 
 ## Połączenie płytek
 

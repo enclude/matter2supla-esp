@@ -10,6 +10,7 @@ Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powin
 | `/matter` | lista kanałów ze stanem (odświeżana co 30 s), przyciski „Lokalizuj” (urządzenie miga) i „Zamień w grupę” (pojedyncze światło -> grupa świateł), parowanie (zdjęcie kodu QR aparatem lub z galerii telefonu, kod `MT:...` albo 11-cyfrowy kod ręczny), wybór typu (domyślnie rozpoznawanie automatyczne) i kanału dla żarówki, nowa grupa świateł |
 | `/ota` | aktualizacja firmware: sprawdzenie najnowszej wersji w wydaniach GitHub i aktualizacja jednym przyciskiem; można też podać własny adres HTTPS pliku aplikacji. Bramka zapisuje obraz do drugiej partycji OTA i restartuje się; przy błędzie albo awarii zostaje poprzednie firmware. Szczegóły: [aktualizacje.md](aktualizacje.md) |
 | `/zaawansowane` | zamiana i odłączanie urządzeń (np. po awarii), przypisanie sparowanego urządzenia do kanałów innego węzła, przypisanie żarówek do grup świateł, lokalne nazwy kanałów; szczegóły w [urzadzenia.md](urzadzenia.md#zamiana-i-odłączanie-urządzeń) |
+| `/akcje` | akcje lokalne pilotów: dla każdego gestu wybór kanału i akcji, nazwa pilota, stan (połączenie, bateria, ostatni gest), usunięcie pilota. Odnośnik „Akcje” pojawia się w nawigacji po sparowaniu pierwszego pilota; szczegóły w [urzadzenia.md](urzadzenia.md#piloty-i-akcje-lokalne) |
 | `/haslo` | hasło panelu |
 
 ### Zrzuty ekranu
@@ -30,7 +31,13 @@ Zaawansowane (`/zaawansowane`: zamiana i odłączanie urządzeń, grupy świate�
 
 <img src="img/panel-zaawansowane-telefon.png" alt="Panel: zaawansowane na telefonie" width="360">
 
-Aktualizacja firmware (`/ota`) i hasło panelu (`/haslo`):
+Akcje lokalne (`/akcje`: gesty pilota i przypisane im kanały z akcjami), na komputerze i na telefonie:
+
+![Panel: akcje lokalne](img/panel-akcje.png)
+
+<img src="img/panel-akcje-telefon.png" alt="Panel: akcje lokalne na telefonie" width="360">
+
+Aktualizacja firmware (`/ota`) i hasło panelu (`/haslo`). Pod wersją panel podaje przyczynę ostatniego startu bramki (włączenie zasilania, restart programowy, błąd oprogramowania, watchdog) i czas pracy:
 
 ![Panel: OTA](img/panel-ota.png)
 
@@ -58,6 +65,7 @@ Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie komendy zaczynają 
 | `m2s detach <węzeł>` | odłącza urządzenie: kanały zostają jako wolne (offline), żarówka znika z grup; potem `m2s supla restart` |
 | `m2s replace <stary> <nowy>` | sparowany wcześniej węzeł przejmuje miejsca starego (ten sam numer = ponowne podłączenie odłączonego) |
 | `m2s name <kanał> [nazwa]` | lokalna nazwa kanału (tylko panel, nie trafia do SUPLA); bez nazwy usuwa ją |
+| `m2s remote`, `m2s remote bind <pilot> <gest> <kanał\|-> <akcja>`, `m2s remote name <pilot> [nazwa]`, `m2s remote remove <pilot>` | piloty i akcje lokalne: lista z gestami, przypisanie akcji do gestu (numery gestów i akcji podaje `m2s remote`), nazwa, usunięcie pilota z bramki (bez rozparowania) |
 | `m2s addr` | zapamiętane adresy węzłów i to, czy są teraz zarejestrowane w SRP |
 | `m2s supla server <host>` / `email <adres>` / `status` / `restart` | konto SUPLA |
 | `m2s cfgmode` | tryb konfiguracji (punkt dostępowy) |

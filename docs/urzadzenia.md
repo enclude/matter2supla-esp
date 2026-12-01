@@ -41,6 +41,34 @@ Kanałów SUPLA nie wolno usuwać ani zmieniać ich typu (patrz Zasady), ale **u
 - Numery węzłów nie są używane ponownie: bramka zapisuje ostatni nadany numer, więc urządzenie sparowane bez kanału nie zderzy się z kolejnym.
 - **Sprawdzone na bramce (2026-11-30):** odłączenie światła (kanał wolny, offline), odrzucenie zamiany światła na czujnik (niezgodny rodzaj, bez zmian), ponowne podłączenie (kanał wraca online), usunięcie żarówki z grupy i dodanie jej z powrotem. **Niesprawdzone:** zamiana na fizycznie nowe urządzenie (parowanie w trybie zamiany).
 
+## Piloty i akcje lokalne
+
+Pilot Matter (typ Generic Switch, np. IKEA BILRESA) **nie dostaje kanału SUPLA**. Po sparowaniu trafia do rejestru pilotów, a w panelu pojawia się zakładka „Akcje” (`/akcje`). Tam każdemu gestowi pilota przypisuje się kanał bramki i akcję. Akcje wykonuje sama bramka: działają bez serwera SUPLA i bez internetu, a zapisane ustawienia obowiązują od razu, bez restartu.
+
+| Pilot | Gesty | Stan |
+| --- | --- | --- |
+| BILRESA przycisk podwójny (E2489 / E2622) | przyciski I i O: krótko, podwójnie, przytrzymanie (6 gestów) | sprawdzone na sprzęcie |
+| BILRESA pokrętło (E2490 / E2704) | 3 kanały pilota: obrót w prawo, obrót w lewo, wciśnięcie, wciśnięcie podwójne, przytrzymanie (15 gestów) | **niesprawdzone na sprzęcie** (napisane według opisu urządzenia) |
+
+Parowanie jak każdego urządzenia, z typem „rozpoznaj automatycznie”; bramka po nim się nie restartuje. Pilot innego układu (inna liczba przycisków) zostaje sparowany, ale bez obsługi.
+
+| Akcja | Światło i grupa świateł | Przekaźnik |
+| --- | --- | --- |
+| włącz, wyłącz, przełącz | tak | tak |
+| jaśniej, ciemniej (krok 10 %; ciemniej nie gasi światła, jaśniej włącza zgaszone) | tak | - |
+| jasność 100 % | tak | - |
+| biel cieplej, biel zimniej (krok 10 % zakresu) | tak | - |
+| biel: następna (ciepła -> neutralna -> zimna) | tak | - |
+
+- Każdy gest może sterować innym kanałem. Przycisk „Układ domyślny” wypełnia wszystkie gesty jednym kanałem: I krótko włącza, O krótko wyłącza, przytrzymanie I rozjaśnia, przytrzymanie O ściemnia, podwójne I daje biel zimniejszą, podwójne O cieplejszą.
+- Przytrzymanie z akcją krokową (jaśniej, ciemniej, biel cieplej, biel zimniej) powtarza krok co 0,4 s, dopóki przycisk jest trzymany (najdłużej 10 s). Obrót pokrętła z akcją krokową zmienia wartość o 4 % na ząbek.
+- Gdy przycisk ma akcję także na podwójne naciśnięcie, pojedyncze działa z krótkim opóźnieniem, bo pilot czeka na drugie naciśnięcie. Bez akcji „podwójnie” i „przytrzymanie” krótkie naciśnięcie działa od razu.
+- Zmiana wykonana pilotem jest widoczna w SUPLA tak jak zmiana wykonana na samym urządzeniu.
+- Naciśnięcia sprzed startu bramki nie są odtwarzane: po restarcie bramka pomija zdarzenia, które pilot zgłosił wcześniej.
+- „Usuń pilota” usuwa pilota i jego akcje z bramki, ale go nie rozparowuje: węzeł zostaje na liście urządzeń zapasowych.
+- Pilotów może być do 8. Każdy zajmuje jedną sesję Matter.
+- Akcje z czujników (np. zalanie -> wyłącz gniazdko) są planowane, jeszcze ich nie ma.
+
 ## Nazwy kanałów
 
 W Zaawansowanych (sekcja „Nazwy kanałów”) każdy kanał może dostać nazwę do 32 znaków, np. „Salon - sufit”. Nazwa jest **widoczna tylko w panelu bramki** (lista kanałów, Zaawansowane, wybór grupy przy parowaniu): nie trafia do SUPLA, a nazwy nadane w aplikacji SUPLA nie wracają do bramki. Zapis działa od razu, bez restartu; pusta nazwa usuwa nazwę. Nazwa należy do kanału, więc zostaje po zamianie urządzenia. Konsola: `m2s name <kanał> [nazwa]`.
@@ -60,5 +88,6 @@ W Zaawansowanych (sekcja „Nazwy kanałów”) każdy kanał może dostać nazw
 
 - ALPSTUGA ma klaster OnOff na endpointcie z pomiarami; w jednej z pierwszych wersji rozpoznawania powstał z niego zbędny przekaźnik. Obecne rozpoznawanie pomija przekaźnik dla węzłów z czujnikami.
 - BooleanState bez typu urządzenia (nieznany typ) zostaje czujnikiem zalania. Typ urządzenia bramka czyta z klastra Descriptor przy parowaniu.
-- Brak obsługi pilotów (BILRESA, zdarzenia klastra Switch), TVOC, PM10 i AirQuality.
+- Brak obsługi TVOC, PM10 i AirQuality.
+- Piloty: pokrętło BILRESA niesprawdzone na sprzęcie; nie sprawdzono jeszcze opóźnienia pierwszego naciśnięcia po długiej bezczynności pilota; pilot nie ma kanału w SUPLA (nie wyzwala scen w Cloud).
 - Tylko jeden border router (bramka sama jest nim); nie sprawdzano współpracy z innym.
