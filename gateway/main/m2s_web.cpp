@@ -23,6 +23,7 @@
 
 #include "m2s_addr.h"
 #include "m2s_auth.h"
+#include "m2s_matter.h"
 #include "m2s_pair.h"
 #include "m2s_remote.h"
 #include "m2s_supla.h"
@@ -1261,10 +1262,16 @@ static esp_err_t actions_get(httpd_req_t* req, void*) {
     }
     // Układ domyślny: jeden kanał dla wszystkich gestów (przycisk: I włącza i rozjaśnia, O wyłącza i ściemnia, podwójnie zmienia biel).
     snprintf(b, sizeof(b), "</table><div class=row><select class=cd name=def></select><button type=button class=\"s s2 df\" data-p=\"%s\">Układ domyślny</button></div>"
-             "<button>Zapisz akcje</button></form>"
-             "<form method=post onsubmit=\"return confirm('Usunąć pilota %d z bramki? Akcje przepadną. Pilot nie jest rozparowywany: przed "
+             "<button>Zapisz akcje</button></form><form method=post style=\"display:inline-block;margin-right:6px\">",
+             rem->type == kRemoteDual ? "1,8,4,2,7,5" : "4,5,3,9,2,4,5,3,9,2,4,5,3,9,2");
+    send(req, b);
+    send_csrf(req);
+    snprintf(b, sizeof(b), "<input type=hidden name=action value=identify><input type=hidden name=r value=%d><button class=s>Lokalizuj</button></form>", r);
+    send(req, b);
+    snprintf(b, sizeof(b),
+             "<form method=post style=\"display:inline-block\" onsubmit=\"return confirm('Usunąć pilota %d z bramki? Akcje przepadną. Pilot nie jest rozparowywany: przed "
              "ponownym sparowaniem trzeba go zresetować.')\">",
-             rem->type == kRemoteDual ? "1,8,4,2,7,5" : "4,5,3,9,2,4,5,3,9,2,4,5,3,9,2", r + 1);
+             r + 1);
     send(req, b);
     send_csrf(req);
     snprintf(b, sizeof(b), "<input type=hidden name=action value=remove><input type=hidden name=r value=%d><button class=\"s s2\">Usuń pilota</button></form></div>", r);
@@ -1303,6 +1310,13 @@ static esp_err_t actions_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cu
     }
     if (rem && remote_set_rules(r, rules, n)) snprintf(g_web_msg, sizeof(g_web_msg), "Zapisano akcje pilota %d (gestów z akcją: %d). Działają od razu.", r + 1, set);
     else snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano akcji pilota %d.", r + 1);
+  } else if (strcmp(action, "identify") == 0) {
+    // Pilot śpi i odbiera polecenie przy najbliższym kontakcie z siecią, więc sygnalizacja może zacząć się z opóźnieniem.
+    const Remote* rem = remote_get(r);
+    if (rem && matter_identify(rem->node, rem->eps[0], 10) == ESP_OK)
+      snprintf(g_web_msg, sizeof(g_web_msg), "Wysłano lokalizację do pilota %d. Pilot śpi, więc może zareagować z opóźnieniem.", r + 1);
+    else snprintf(g_web_msg, sizeof(g_web_msg), "Nie wysłano lokalizacji do pilota %d (brak połączenia).", r + 1);
+    snprintf(location, sizeof(location), "/akcje#p%d", r);
   } else if (strcmp(action, "remove") == 0) {
     if (remote_remove(r)) snprintf(g_web_msg, sizeof(g_web_msg), "Usunięto pilota %d z bramki. Zresetuj go przed ponownym sparowaniem.", r + 1);
     else snprintf(g_web_msg, sizeof(g_web_msg), "Nie usunięto pilota %d.", r + 1);

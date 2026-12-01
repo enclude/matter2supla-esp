@@ -65,6 +65,7 @@ Parowanie jak każdego urządzenia, z typem „rozpoznaj automatycznie”; bramk
 - Gdy przycisk ma akcję także na podwójne naciśnięcie, pojedyncze działa z krótkim opóźnieniem, bo pilot czeka na drugie naciśnięcie. Bez akcji „podwójnie” i „przytrzymanie” krótkie naciśnięcie działa od razu.
 - Zmiana wykonana pilotem jest widoczna w SUPLA tak jak zmiana wykonana na samym urządzeniu.
 - Naciśnięcia sprzed startu bramki nie są odtwarzane: po restarcie bramka pomija zdarzenia, które pilot zgłosił wcześniej.
+- „Lokalizuj” przy pilocie wysyła polecenie Identify (10 s): pilot sygnalizuje się diodą. Sprawdzone na przycisku podwójnym, odpowiedź po 0,1-1,5 s.
 - „Usuń pilota” usuwa pilota i jego akcje z bramki, ale go nie rozparowuje: węzeł zostaje na liście urządzeń zapasowych.
 - Pilotów może być do 8. Każdy zajmuje jedną sesję Matter.
 - Akcje z czujników (np. zalanie -> wyłącz gniazdko) są planowane, jeszcze ich nie ma.
