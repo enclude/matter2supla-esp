@@ -1,0 +1,38 @@
+# Dokumentacja Matter2Supla (ESP32-S3)
+
+Opis projektu i szybki start są w [głównym README](../README.md). Tu jest spis dokumentów i przykładowe zrzuty panelu bramki.
+
+| Dokument | Zawartość |
+| --- | --- |
+| [urzadzenia.md](urzadzenia.md) | obsługiwane urządzenia, mapowanie na kanały SUPLA, grupy świateł, akcje lokalne pilotów i czujników, ograniczenia |
+| [panel.md](panel.md) | panel WWW (wszystkie strony i zrzuty), hasło, dziennik, komendy konsoli |
+| [parowanie.md](parowanie.md) | parowanie z panelu i z konsoli, reset urządzeń |
+| [aktualizacje.md](aktualizacje.md) | wydania GitHub, aktualizacje OTA (z GitHuba, z adresu, z pliku), rollback |
+| [okablowanie.md](okablowanie.md) | połączenie S3 i C5, zasilanie, schemat |
+| [ble-lacki.md](ble-lacki.md) | łatki ESP-Matter (BLE) i mechanizm budowania |
+| [ram.md](ram.md) | pomiary pamięci |
+| [eksperyment-c5.md](eksperyment-c5.md) | próba z jednym układem C5 |
+
+## Zrzuty ekranu panelu
+
+Urządzenia (`/matter`): lista kanałów SUPLA ze stanem, lokalizacja urządzeń i parowanie.
+
+![Panel: urządzenia Matter](img/panel-matter.png)
+
+Akcje lokalne (`/akcje`): gesty pilota i zmiany stanu czujników sterują kanałami bramki bez serwera SUPLA.
+
+![Panel: akcje lokalne](img/panel-akcje.png)
+
+Zaawansowane (`/zaawansowane`): zamiana i odłączanie urządzeń, grupy świateł, nazwy kanałów.
+
+![Panel: zaawansowane](img/panel-zaawansowane.png)
+
+Aktualizacja firmware (`/ota`): z wydania GitHub, z własnego adresu albo z pliku.
+
+![Panel: aktualizacja firmware](img/panel-ota.png)
+
+Na telefonie (widok Pixel 9a) wiersze zamieniają się w karty:
+
+<img src="img/panel-matter-telefon.png" alt="Panel: urządzenia Matter na telefonie" width="300"> <img src="img/panel-akcje-telefon.png" alt="Panel: akcje lokalne na telefonie" width="300"> <img src="img/panel-zaawansowane-telefon.png" alt="Panel: zaawansowane na telefonie" width="300">
+
+Opis każdej strony: [panel.md](panel.md).
