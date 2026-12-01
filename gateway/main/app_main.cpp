@@ -7,6 +7,7 @@
 */
 
 #include <esp_err.h>
+#include <driver/usb_serial_jtag.h>
 #include <esp_log.h>
 #include <nvs_flash.h>
 
@@ -161,11 +162,20 @@ extern "C" void app_main()
     /* Initialize the ESP NVS layer */
     nvs_flash_init();
     m2s::boot_log_start();
+    m2s::boot_stage("konsola");
 #if CONFIG_ENABLE_CHIP_SHELL
     esp_matter::console::diagnostics_register_commands();
     esp_matter::console::wifi_register_commands();
     esp_matter::console::factoryreset_register_commands();
-    esp_matter::console::init();
+    // Konsola jest na porcie USB układu. Przy zasilaniu z ładowarki (brak komputera po drugiej stronie) jej uruchomienie zatrzymywało
+    // start bramki przed Wi-Fi, więc konsolę uruchamiamy tylko wtedy, gdy komputer jest podłączony (czekamy na niego do 1,5 s).
+    bool usb_host = false;
+    for (int i = 0; i < 30 && !(usb_host = usb_serial_jtag_is_connected()); i++) vTaskDelay(pdMS_TO_TICKS(50));
+    if (usb_host) {
+        esp_matter::console::init();
+    } else {
+        ESP_LOGW(TAG, "brak komputera na porcie USB: konsola szeregowa wyłączona do następnego startu");
+    }
 #if CONFIG_ESP_MATTER_CONTROLLER_ENABLE
     esp_matter::console::controller_register_commands();
 #endif // CONFIG_ESP_MATTER_CONTROLLER_ENABLE
@@ -173,6 +183,7 @@ extern "C" void app_main()
     esp_matter::console::otcli_register_commands();
 #endif // CONFIG_OPENTHREAD_BORDER_ROUTER
 #endif // CONFIG_ENABLE_CHIP_SHELL
+    m2s::boot_stage("rcp_fw");
 #ifdef CONFIG_OPENTHREAD_BORDER_ROUTER
 #ifdef CONFIG_AUTO_UPDATE_RCP
     esp_vfs_spiffs_conf_t rcp_fw_conf = {
@@ -186,6 +197,7 @@ extern "C" void app_main()
     esp_rcp_update_init(&rcp_update_config);
     esp_ot_register_rcp_handler();
 #endif
+    m2s::boot_stage("openthread config");
     /* Set OpenThread platform config */
     esp_openthread_platform_config_t config = {
         .radio_config = ESP_OPENTHREAD_DEFAULT_RADIO_CONFIG(),
@@ -194,14 +206,17 @@ extern "C" void app_main()
     };
     set_openthread_platform_config(&config);
     esp_openthread_set_coprocessor_reset_failure_callback(m2s_rcp_failure);
+    m2s::boot_stage("reset C5");
     m2s_c5_reset();   // czysty start radia: C5 nie resetuje się razem z S3
     vTaskDelay(pdMS_TO_TICKS(300));
 #endif // CONFIG_OPENTHREAD_BORDER_ROUTER
     xTaskCreate(m2s_validate_task, "m2s_valid", 3072, nullptr, 3, nullptr);
+    m2s::boot_stage("esp_matter::start");
     /* Matter start */
     err = esp_matter::start(app_event_cb);
     ABORT_APP_ON_FAILURE(err == ESP_OK, ESP_LOGE(TAG, "Failed to start Matter, err:%d", err));
 
+    m2s::boot_stage("aktualizacja RCP");
 #if defined(CONFIG_OPENTHREAD_BORDER_ROUTER) && defined(CONFIG_AUTO_UPDATE_RCP)
     {
         esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
@@ -219,6 +234,7 @@ extern "C" void app_main()
     }
 #endif
 
+    m2s::boot_stage("kontroler Matter");
 #if CONFIG_ESP_MATTER_COMMISSIONER_ENABLE
     esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
     esp_matter::controller::matter_controller_client::get_instance().init(112233, 1, 5580);
@@ -226,8 +242,10 @@ extern "C" void app_main()
 #endif // CONFIG_ESP_MATTER_COMMISSIONER_ENABLE
 
     // Matter2Supla: komendy konsoli i klient SUPLA (kanały z rejestru urządzeń w NVS).
+    m2s::boot_stage("supla_start");
     m2s_console_register();
     m2s::supla_start();
     // Zapasowe adresy węzłów, które po restarcie bramki nie zarejestrowały się ponownie w SRP.
     m2s::addr_start();
+    m2s::boot_stage("app_main zakończone");
 }

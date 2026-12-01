@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "m2s_network.h"
+#include "m2s_boot.h"
 
 #include <esp_event.h>
 #include <esp_log.h>
@@ -195,6 +196,9 @@ void M2sNetwork::OnEvent(void* arg, esp_event_base_t base, int32_t id, void* dat
     self->setLinkConnected(true, nullptr);
     self->setIpv4Addr(ev->ip_info.ip.addr);
   } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+    auto* ev = static_cast<wifi_event_sta_disconnected_t*>(data);
+    ESP_LOGW(TAG, "Wi-Fi rozłączone: powód %u (%s), sygnał %d dBm", (unsigned)ev->reason, m2s::wifi_reason_name(ev->reason), (int)ev->rssi);
+    m2s::boot_note_wifi_disconnect(ev->reason, ev->rssi);
     self->setLinkConnected(false, "disconnected");
     self->setIpv4Addr(0);
   } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {

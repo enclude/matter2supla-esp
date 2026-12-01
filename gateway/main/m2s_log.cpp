@@ -3,6 +3,7 @@
 
 #include "m2s_log.h"
 
+#include <driver/usb_serial_jtag.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
@@ -33,15 +34,25 @@ static bool noisy(const char* line) {
   return false;
 }
 
+static void store(const char* fmt, va_list args);
+
 static int capture(const char* fmt, va_list args) {
+  // Najpierw zapis do pamięci, dopiero potem konsola: gdyby wypisywanie na konsolę utknęło, wpis i tak zostaje w dzienniku.
   va_list copy;
   va_copy(copy, args);
-  const int ret = g_prev ? g_prev(fmt, copy) : vprintf(fmt, copy);
+  store(fmt, copy);
   va_end(copy);
-  if (!g_buf || xPortInIsrContext()) return ret;
+  // Konsola jest na porcie USB układu. Bez komputera po drugiej stronie (zasilacz, powerbank) nikt nie odbiera danych i wypisywanie
+  // blokowało start bramki, więc wtedy wpis trafia tylko do dziennika w pamięci.
+  if (!usb_serial_jtag_is_connected()) return 0;
+  return g_prev ? g_prev(fmt, args) : vprintf(fmt, args);
+}
+
+static void store(const char* fmt, va_list args) {
+  if (!g_buf || xPortInIsrContext()) return;
   char line[kLine];
   int n = vsnprintf(line, sizeof(line), fmt, args);
-  if (n <= 0) return ret;
+  if (n <= 0) return;
   if (n >= static_cast<int>(sizeof(line))) {
     n = sizeof(line) - 1;
     if (strchr(fmt, '\n')) line[n - 1] = '\n';
@@ -67,7 +78,6 @@ static int capture(const char* fmt, va_list args) {
     pending_len = 0;
   }
   portEXIT_CRITICAL(&g_mux);
-  return ret;
 }
 
 // Stos Matter wypisuje nagłówek wpisu i koniec linii przez printf, a przez log ESP-IDF tylko treść, więc w przechwyconym logu jego wpisy

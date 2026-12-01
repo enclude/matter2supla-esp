@@ -1452,6 +1452,21 @@ static esp_err_t actions_get(httpd_req_t* req, void*) {
   }
   send_sensor_rules(req);
   send(req, kActionsScript);
+  // Zwijanie sekcji: kliknięcie w nagłówek albo przycisk. Domyślnie wszystko zwinięte; rozwinięte sekcje pamięta przeglądarka
+  // (strona odświeża się sama), a sekcja wskazana w adresie (po zapisie) jest rozwijana.
+  send(req, "<style>.box.cl>*:not(.hd){display:none}.box h3{cursor:pointer}.box>h3.hd{display:flex;align-items:center;gap:8px}"
+            ".box>h3.hd>span{flex:1}</style>"
+            "<script>(function(){var S;try{S=JSON.parse(localStorage.getItem('m2sAkcjeR')||'{}')}catch(e){S={}}"
+            "var hs=location.hash.slice(1);"
+            "document.querySelectorAll('main>.box').forEach(function(x,i){var h=x.querySelector('h3');if(!h)return;"
+            "var k=x.id||('b'+i),hd=h.parentNode===x?h:h.parentNode,b=document.createElement('button');"
+            "b.type='button';b.className='s s2';hd.classList.add('hd');"
+            "if(hd===h){var t=document.createElement('span');while(h.firstChild)t.appendChild(h.firstChild);h.appendChild(t);h.appendChild(b)}"
+            "else h.after(b);"
+            "function set(c){x.classList.toggle('cl',c);b.textContent=c?'Rozwiń':'Zwiń'}"
+            "function tg(e){e.stopPropagation();var c=!x.classList.contains('cl');set(c);if(c)delete S[k];else S[k]=1;"
+            "try{localStorage.setItem('m2sAkcjeR',JSON.stringify(S))}catch(e){}}"
+            "set(!(S[k]||(hs&&hs===x.id)));h.onclick=tg;b.onclick=tg})})();</script>");
   send(req, kMatterScript);
   send(req, "</main></body></html>");
   return httpd_resp_sendstr_chunk(req, nullptr);
@@ -1536,7 +1551,11 @@ static esp_err_t logs_txt_get(httpd_req_t* req, void*) {
   const size_t cap = log_capacity();
   char* buf = static_cast<char*>(heap_caps_malloc(cap, MALLOC_CAP_SPIRAM));
   if (!buf) return httpd_resp_send(req, "brak pamięci", HTTPD_RESP_USE_STRLEN);
-  const size_t n = log_copy(buf, cap);
+  // /logi.txt?start - zapisany dziennik ostatniego startu bez Wi-Fi.
+  char q[16] = "";
+  const bool fail = httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK && strncmp(q, "start", 5) == 0;
+  size_t n = fail ? boot_fail_log(buf, cap) : log_copy(buf, cap);
+  if (fail && n == 0) n = snprintf(buf, cap, "(brak - nie było jeszcze startu bez Wi-Fi)");
   const esp_err_t err = httpd_resp_send(req, buf, n);
   free(buf);
   return err;
@@ -1557,22 +1576,33 @@ static esp_err_t logs_get(httpd_req_t* req, void*) {
             "padding:8px;border-radius:6px\">wczytuję...</pre></div>");
   // Historia startów: co działo się z bramką wcześniej, także wtedy, gdy nie była dostępna w sieci.
   send(req, "<div class=box><h3>Ostatnie starty</h3><p class=muted>Od najnowszego. Czas pracy jest zapisywany po 10, 20, 30, 60, 120 i 300 s, więc "
-            "krótki czas przy kolejnych startach oznacza restarty w pętli. „Bez Wi-Fi” znaczy, że bramka nie dostała adresu z sieci.</p><table>"
-            "<tr><th>Start</th><th>Przyczyna</th><th>Wi-Fi</th><th>Czas pracy</th></tr>");
+            "krótki czas przy kolejnych startach oznacza restarty w pętli. „Bez Wi-Fi” znaczy, że bramka nie dostała adresu z sieci. "
+            "Sygnał poniżej ok. -75 dBm jest słaby.</p><table>"
+            "<tr><th>Start</th><th>Przyczyna</th><th>Wi-Fi</th><th>Czas pracy</th><th>Szczegóły Wi-Fi</th></tr>");
   BootRecord hist[kBootHistory];
   const int boots = boot_history(hist, kBootHistory);
   for (int i = 0; i < boots; i++) {
-    char row[220], up[32];
+    char row[420], up[32], det[200];
+    int dn = 0;
+    det[0] = 0;
+    if (hist[i].rssi) dn += snprintf(det + dn, sizeof(det) - dn, "sygnał %d dBm", (int)hist[i].rssi);
+    if (hist[i].disc_count) {
+      dn += snprintf(det + dn, sizeof(det) - dn, "%srozłączeń: %u%s, ostatnie: %s (%u)", dn ? "; " : "", (unsigned)hist[i].disc_count,
+                     hist[i].disc_count == 255 ? "+" : "", wifi_reason_name(hist[i].disc_reason), (unsigned)hist[i].disc_reason);
+      if (hist[i].disc_rssi && dn < (int)sizeof(det)) snprintf(det + dn, sizeof(det) - dn, " przy %d dBm", (int)hist[i].disc_rssi);
+    }
     if (i == 0) snprintf(up, sizeof(up), "trwa");
     else if (hist[i].uptime_s == 65535) snprintf(up, sizeof(up), "ponad godzinę");
     else if (hist[i].uptime_s >= 300) snprintf(up, sizeof(up), "ponad 5 min");
     else if (hist[i].uptime_s == 0) snprintf(up, sizeof(up), "poniżej 10 s");
     else snprintf(up, sizeof(up), "co najmniej %u s", (unsigned)hist[i].uptime_s);
-    snprintf(row, sizeof(row), "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>", i == 0 ? "bieżący" : (i == 1 ? "poprzedni" : "wcześniejszy"),
-             reset_reason_name(hist[i].reason), hist[i].wifi ? "tak" : (i == 0 ? "jeszcze nie" : "bez Wi-Fi"), up);
+    snprintf(row, sizeof(row), "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>",
+             i == 0 ? "bieżący" : (i == 1 ? "poprzedni" : "wcześniejszy"), reset_reason_name(hist[i].reason),
+             hist[i].wifi ? "tak" : (i == 0 ? "jeszcze nie" : "bez Wi-Fi"), up, det);
     send(req, row);
   }
-  send(req, "</table></div>"
+  send(req, "</table><p class=muted>Gdy bramka przez 30 s nie dostanie adresu z sieci, zapisuje początek i koniec dziennika: "
+            "<a href=\"/logi.txt?start\" target=_blank>dziennik ostatniego startu bez Wi-Fi</a>.</p></div>"
             "<script>(function(){var p=document.getElementById('lg'),b=document.getElementById('lp'),on=true;"
             "function g(){if(!on)return;fetch('/logi.txt',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){"
             "var end=p.scrollTop+p.clientHeight>=p.scrollHeight-20;p.textContent=t||'(pusto)';if(end)p.scrollTop=p.scrollHeight;}).catch(function(){})}"
