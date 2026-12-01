@@ -1088,7 +1088,7 @@ static esp_err_t ota_get(httpd_req_t* req, void*) {
        "<button>Aktualizuj</button></form></details>"
        "<details><summary>Aktualizacja z pliku</summary><p>Plik aplikacji <b>gateway-esp32s3-app.bin</b> z wydania (nie pełny obraz "
        "gateway-esp32s3.bin)<input type=file id=upf accept=\".bin\"></p><button type=button id=upb>Wyślij plik i zaktualizuj</button>"
-       "<p id=ups class=muted>Wysyłanie trwa ok. minutę; nie zamykaj strony.</p></details>"
+       "<p id=ups class=muted>Wysyłanie trwa ok. 4 minuty; nie zamykaj strony.</p></details>"
        "<script>(function(){var f=document.getElementById('upf'),b=document.getElementById('upb'),s=document.getElementById('ups'),"
        "T=document.querySelector('input[name=csrf]').value;"
        "function post(o){var p='csrf='+T;for(var k in o)p+='&'+k+'='+o[k];return fetch('/ota',{method:'POST',"
@@ -1150,7 +1150,8 @@ static esp_err_t upload_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
     g_up.b64 = static_cast<char*>(heap_caps_malloc(kUpB64, MALLOC_CAP_SPIRAM));
     g_up.bin = static_cast<uint8_t*>(heap_caps_malloc(kUpBin, MALLOC_CAP_SPIRAM));
     if (!g_up.b64 || !g_up.bin) return upload_reply(req, false, "Brak pamięci.");
-    if (esp_ota_begin(g_up.part, OTA_WITH_SEQUENTIAL_WRITES, &g_up.handle) != ESP_OK) return upload_reply(req, false, "Nie można rozpocząć zapisu firmware.");
+    if (esp_ota_begin(g_up.part, OTA_WITH_SEQUENTIAL_WRITES, &g_up.handle) != ESP_OK)
+      return upload_reply(req, false, "Nie można rozpocząć zapisu firmware. Tuż po aktualizacji bramka potwierdza nowe firmware przez 90 s: spróbuj za 2 minuty.");
     g_up.active = true;
     ESP_LOGI(TAG, "aktualizacja z pliku: %u B do partycji %s", (unsigned)g_up.size, g_up.part->label);
     return upload_reply(req, true, "ok");

@@ -38,7 +38,7 @@ Akcje lokalne (`/akcje`: gesty pilota i przypisane im kanały z akcjami), na kom
 
 <img src="img/panel-akcje-telefon.png" alt="Panel: akcje lokalne na telefonie" width="360">
 
-Aktualizacja firmware (`/ota`) i hasło panelu (`/haslo`). Pod wersją panel podaje przyczynę ostatniego startu bramki (włączenie zasilania, restart programowy, błąd oprogramowania, watchdog) i czas pracy:
+Aktualizacja firmware (`/ota`) i hasło panelu (`/haslo`). Pod wersją panel podaje przyczynę ostatniego startu bramki (włączenie zasilania, restart programowy, błąd oprogramowania, watchdog) i czas pracy; na zrzucie rozwinięta sekcja „Aktualizacja z pliku”:
 
 ![Panel: OTA](img/panel-ota.png)
 
