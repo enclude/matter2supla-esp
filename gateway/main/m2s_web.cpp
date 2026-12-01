@@ -23,6 +23,7 @@
 
 #include "m2s_addr.h"
 #include "m2s_auth.h"
+#include "m2s_boot.h"
 #include "m2s_log.h"
 #include "m2s_matter.h"
 #include "m2s_pair.h"
@@ -1054,16 +1055,7 @@ static esp_err_t ota_get(httpd_req_t* req, void*) {
   }
   char ver[260];
   // Przyczyna ostatniego startu: pozwala odróżnić restart zlecony (np. po sparowaniu) od awarii albo zaniku zasilania.
-  const char* why = "inna";
-  switch (esp_reset_reason()) {
-    case ESP_RST_POWERON: why = "włączenie zasilania"; break;
-    case ESP_RST_SW: why = "restart programowy"; break;
-    case ESP_RST_PANIC: why = "błąd oprogramowania"; break;
-    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: why = "watchdog"; break;
-    case ESP_RST_BROWNOUT: why = "spadek napięcia zasilania"; break;
-    case ESP_RST_EXT: case ESP_RST_USB: case ESP_RST_JTAG: why = "reset zewnętrzny (przycisk, USB)"; break;
-    default: break;
-  }
+  const char* why = reset_reason_name(static_cast<uint8_t>(esp_reset_reason()));
   const uint32_t up = static_cast<uint32_t>(esp_timer_get_time() / 1000000);
   snprintf(ver, sizeof(ver), "<p>Wersja firmware: <b>%s</b></p><p>Ostatni start: %s, %lu h %lu min temu.</p>", current_version(), why,
            (unsigned long)(up / 3600), (unsigned long)(up / 60 % 60));
@@ -1458,7 +1450,25 @@ static esp_err_t logs_get(httpd_req_t* req, void*) {
             "od startu bramki. Dziennik może zawierać adresy urządzeń w sieci: nie publikuj go w całości.</p>"
             "<div class=row><button type=button class=\"s s2\" id=lp>Wstrzymaj</button><a class=\"s s2\" href=\"/logi.txt\" download=\"matter2supla-log.txt\">Pobierz</a></div>"
             "<pre id=lg style=\"font-size:11px;line-height:1.35;white-space:pre;max-height:75vh;overflow:auto;background:#111;color:#ddd;"
-            "padding:8px;border-radius:6px\">wczytuję...</pre></div>"
+            "padding:8px;border-radius:6px\">wczytuję...</pre></div>");
+  // Historia startów: co działo się z bramką wcześniej, także wtedy, gdy nie była dostępna w sieci.
+  send(req, "<div class=box><h3>Ostatnie starty</h3><p class=muted>Od najnowszego. Czas pracy jest zapisywany po 10, 20, 30, 60, 120 i 300 s, więc "
+            "krótki czas przy kolejnych startach oznacza restarty w pętli. „Bez Wi-Fi” znaczy, że bramka nie dostała adresu z sieci.</p><table>"
+            "<tr><th>Start</th><th>Przyczyna</th><th>Wi-Fi</th><th>Czas pracy</th></tr>");
+  BootRecord hist[kBootHistory];
+  const int boots = boot_history(hist, kBootHistory);
+  for (int i = 0; i < boots; i++) {
+    char row[220], up[32];
+    if (i == 0) snprintf(up, sizeof(up), "trwa");
+    else if (hist[i].uptime_s == 65535) snprintf(up, sizeof(up), "ponad godzinę");
+    else if (hist[i].uptime_s >= 300) snprintf(up, sizeof(up), "ponad 5 min");
+    else if (hist[i].uptime_s == 0) snprintf(up, sizeof(up), "poniżej 10 s");
+    else snprintf(up, sizeof(up), "co najmniej %u s", (unsigned)hist[i].uptime_s);
+    snprintf(row, sizeof(row), "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>", i == 0 ? "bieżący" : (i == 1 ? "poprzedni" : "wcześniejszy"),
+             reset_reason_name(hist[i].reason), hist[i].wifi ? "tak" : (i == 0 ? "jeszcze nie" : "bez Wi-Fi"), up);
+    send(req, row);
+  }
+  send(req, "</table></div>"
             "<script>(function(){var p=document.getElementById('lg'),b=document.getElementById('lp'),on=true;"
             "function g(){if(!on)return;fetch('/logi.txt',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){"
             "var end=p.scrollTop+p.clientHeight>=p.scrollHeight-20;p.textContent=t||'(pusto)';if(end)p.scrollTop=p.scrollHeight;}).catch(function(){})}"

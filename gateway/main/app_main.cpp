@@ -12,6 +12,7 @@
 
 #include "m2s_addr.h"
 #include "m2s_console.h"
+#include "m2s_boot.h"
 #include "m2s_log.h"
 #include "m2s_supla.h"
 
@@ -168,6 +169,7 @@ extern "C" void app_main()
     esp_log_level_set("NimBLE", ESP_LOG_DEBUG);
     /* Initialize the ESP NVS layer */
     nvs_flash_init();
+    m2s::boot_log_start();
 #if CONFIG_ENABLE_CHIP_SHELL
     esp_matter::console::diagnostics_register_commands();
     esp_matter::console::wifi_register_commands();
