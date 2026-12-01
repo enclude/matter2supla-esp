@@ -24,6 +24,7 @@ Grupa to **jeden kanał SUPLA** sterujący kilkoma żarówkami (do 8 w grupie, d
 - **Stan:** kanał jest online, gdy odpowiada choć jedna żarówka. „Włączona” oznacza, że świeci choć jedna; jasność i biel to średnie z odpowiadających żarówek (jasność ze świecących). Tryb koloru wybiera większość. Po komendzie przez 3 s ignorujemy stany pośrednie, żeby suwak nie skakał.
 - **Tworzenie:** panel `/matter` (pod formularzem parowania „Nowa grupa świateł”, przycisk „Utwórz grupę”) albo konsola `m2s group new cct|rgb`. Kanał grupy jest dopisywany na końcu rejestru od razu, ale rejestruje się w SUPLA po restarcie bramki.
 - **Zamiana kanału światła w grupę:** przycisk „Zamień w grupę” przy kanale pojedynczego światła (konsola: `m2s group convert <kanał>`, potem `m2s supla restart`). Pojedyncze światło i grupa mają w SUPLA kanał tego samego typu, więc wpis rejestru jest przepisywany w miejscu: numer kanału, nazwa i historia w SUPLA zostają, a za kanałem stoi nowa grupa z tą żarówką. Zmiana jest jednokierunkowa; bramka restartuje się sama.
+- **Zmiana przypisania do grup:** Zaawansowane, sekcja „Grupy świateł”: przy każdej żarówce pola wyboru grup jej rodzaju; zaznaczenie dodaje do grupy, odznaczenie usuwa (przeniesienie = odznacz jedną, zaznacz drugą). Zapis jednym przyciskiem, potem restart bramki. Żarówka bez grupy i bez własnego kanału zostaje na liście jako „bez grupy i bez kanału” (do 16 pozycji), więc można ją przypisać z powrotem bez ponownego parowania. Żarówka z własnym kanałem zachowuje go także po dodaniu do grupy. Sprawdzone na bramce (2026-12-01): usunięcie żarówki z grupy i ponowne dodanie.
 - **Dodawanie żarówek:** przy parowaniu wybierz w panelu „Kanał SUPLA dla żarówki” -> „dołącz do grupy N” (konsola: `m2s pair <kod> auto group <N>`). Rodzaj żarówki (biel albo RGB) musi pasować do grupy, inaczej parowanie kończy się komunikatem o niezgodności. Żarówka, która już ma własny kanał, zostaje przy nim; do grupy można dodać ją ręcznie: `m2s group add <N> <węzeł> <endpoint> cct|rgb` (będzie wtedy w obu kanałach). Skład grupy zmienia się po restarcie.
 - **Numeracja:** w panelu grupy są numerowane od 1, w konsoli od 0 (`group 0` to „Grupa 1”).
 - **Nie sprawdzone na sprzęcie z wieloma żarówkami** (testowano tylko pojedyncze światła); `m2s group list` pokazuje skład grup.
@@ -39,6 +40,10 @@ Kanałów SUPLA nie wolno usuwać ani zmieniać ich typu (patrz Zasady), ale **u
 - **Bramka nie rozparowuje urządzeń** (nie wysyła RemoveFabric). Odłączone urządzenie, jeśli działa, zachowuje wpis fabric bramki; przed parowaniem gdzie indziej zresetuj je do ustawień fabrycznych.
 - Numery węzłów nie są używane ponownie: bramka zapisuje ostatni nadany numer, więc urządzenie sparowane bez kanału nie zderzy się z kolejnym.
 - **Sprawdzone na bramce (2026-11-30):** odłączenie światła (kanał wolny, offline), odrzucenie zamiany światła na czujnik (niezgodny rodzaj, bez zmian), ponowne podłączenie (kanał wraca online), usunięcie żarówki z grupy i dodanie jej z powrotem. **Niesprawdzone:** zamiana na fizycznie nowe urządzenie (parowanie w trybie zamiany).
+
+## Nazwy kanałów
+
+W Zaawansowanych (sekcja „Nazwy kanałów”) każdy kanał może dostać nazwę do 32 znaków, np. „Salon - sufit”. Nazwa jest **widoczna tylko w panelu bramki** (lista kanałów, Zaawansowane, wybór grupy przy parowaniu): nie trafia do SUPLA, a nazwy nadane w aplikacji SUPLA nie wracają do bramki. Zapis działa od razu, bez restartu; pusta nazwa usuwa nazwę. Nazwa należy do kanału, więc zostaje po zamianie urządzenia. Konsola: `m2s name <kanał> [nazwa]`.
 
 ## Zasady
 

@@ -65,6 +65,29 @@ bool group_add_member(int group, uint64_t node, uint16_t endpoint, uint8_t membe
 int group_from_channel(int index);
 // Usuwa żarówkę z grupy (numer członka od 0); kanał grupy zostaje. Działa po restarcie bramki.
 bool group_remove_member(int group, int member);
+// Przypisanie żarówki do grup: bit g maski = grupa g. Liczą się tylko grupy rodzaju żarówki (kind: kKindLight / kKindRgbLight).
+struct BulbAssign {
+  uint64_t node;
+  uint16_t endpoint;
+  uint8_t kind;
+  uint32_t mask;
+};
+// Ustawia skład grup dla wielu żarówek naraz (jeden zapis). Zwraca liczbę zmian (0 = bez zmian) albo -1 (opis w msg, nic nie zmieniono).
+// Żarówka bez własnego kanału, która nie należy już do żadnej grupy, trafia na listę żarówek bez grupy. Działa po restarcie bramki.
+int groups_assign(const BulbAssign* list, int n, char* msg, size_t msg_size);
+// Żarówki bez kanału i bez grupy (usunięte z grup), do ponownego przypisania; pomija te, które znów są w użyciu.
+struct LooseBulb {
+  uint64_t node;
+  uint16_t endpoint;
+  uint8_t kind;
+  uint8_t reserved;
+  uint32_t reserved2;
+};
+int loose_bulbs(LooseBulb* out, int max);
+
+// Lokalna nazwa kanału: widoczna tylko w panelu bramki, nie trafia do SUPLA. "" = brak nazwy.
+const char* channel_name(int index);
+bool channel_set_name(int index, const char* name);
 
 // ---- odłączanie i zamiana urządzeń (kanałów SUPLA nie wolno usuwać, ale można zmienić urządzenie za kanałem) ----
 // Odłącza węzeł: jego kanały zostają w SUPLA jako wolne (offline), a z grup jest usuwany. Urządzenia nie rozparowuje

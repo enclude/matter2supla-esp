@@ -6,6 +6,7 @@
 
 #include <SuplaDevice.h>
 #include <esp_app_desc.h>
+#include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_netif_sntp.h>
 #include <esp_sntp.h>
@@ -177,6 +178,152 @@ bool group_remove_member(int group, int member) {
   return true;
 }
 
+// ---- żarówki bez grupy ---------------------------------------------------------------------------------------------------------
+// Żarówka usunięta z ostatniej grupy nie ma kanału, więc znikałaby z panelu; zapamiętujemy ją (węzeł, endpoint, rodzaj), żeby można ją
+// było przypisać do grupy z powrotem bez ponownego parowania.
+static const char kLooseKey[] = "loose";
+constexpr int kMaxLoose = 16;
+
+static bool bulb_in_use(uint64_t node, uint16_t endpoint) {
+  for (int i = 0; i < g_count; i++) {
+    const Entry& e = g_entries[i];
+    if ((e.kind == kKindLight || e.kind == kKindRgbLight) && e.node == node && e.endpoint == endpoint && !(e.flags & kEntryDetached)) return true;
+  }
+  for (int g = 0; g < g_group_count; g++)
+    for (int k = 0; k < g_groups[g].count; k++)
+      if (g_groups[g].m[k].node == node && g_groups[g].m[k].endpoint == endpoint) return true;
+  return false;
+}
+
+int loose_bulbs(LooseBulb* out, int max) {
+  LooseBulb all[kMaxLoose] = {};
+  size_t len = sizeof(all);
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READONLY, &h) != ESP_OK) return 0;
+  if (nvs_get_blob(h, kLooseKey, all, &len) != ESP_OK) len = 0;
+  nvs_close(h);
+  int n = 0;
+  for (size_t i = 0; i < len / sizeof(LooseBulb) && n < max; i++)
+    if (all[i].node != 0 && !bulb_in_use(all[i].node, all[i].endpoint)) out[n++] = all[i];
+  return n;
+}
+
+static void loose_add(uint64_t node, uint16_t endpoint, uint8_t kind) {
+  LooseBulb list[kMaxLoose] = {};
+  int n = loose_bulbs(list, kMaxLoose);  // bez żarówek już w użyciu
+  for (int i = 0; i < n; i++)
+    if (list[i].node == node && list[i].endpoint == endpoint) return;
+  if (n == kMaxLoose) {  // pełna lista: najstarsza wypada
+    memmove(list, list + 1, (kMaxLoose - 1) * sizeof(LooseBulb));
+    n--;
+  }
+  list[n++] = LooseBulb{node, endpoint, kind, 0, 0};
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return;
+  if (nvs_set_blob(h, kLooseKey, list, n * sizeof(LooseBulb)) == ESP_OK) nvs_commit(h);
+  nvs_close(h);
+}
+
+int groups_assign(const BulbAssign* list, int n, char* msg, size_t msg_size) {
+  static Group next[kMaxGroups];
+  memcpy(next, g_groups, sizeof(next));
+  int changes = 0;
+  for (int b = 0; b < n; b++) {
+    const BulbAssign& a = list[b];
+    if (a.node == 0 || (a.kind != kKindLight && a.kind != kKindRgbLight)) continue;
+    for (int g = 0; g < g_group_count; g++) {
+      Group& grp = next[g];
+      if (grp.kind != a.kind) continue;
+      int at = -1;
+      for (int k = 0; k < grp.count; k++)
+        if (grp.m[k].node == a.node && grp.m[k].endpoint == a.endpoint) at = k;
+      const bool want = (a.mask >> g) & 1;
+      if (want && at < 0) {
+        if (grp.count >= kMaxMembers) {
+          snprintf(msg, msg_size, "Nie zmieniono: grupa %d jest pełna (najwyżej %d żarówek).", g + 1, kMaxMembers);
+          return -1;
+        }
+        grp.m[grp.count++] = GroupMember{a.node, a.endpoint, 0};
+        changes++;
+      } else if (!want && at >= 0) {
+        for (int k = at; k + 1 < grp.count; k++) grp.m[k] = grp.m[k + 1];
+        grp.count--;
+        grp.m[grp.count] = GroupMember{};
+        changes++;
+      }
+    }
+  }
+  if (changes == 0) {
+    snprintf(msg, msg_size, "Przypisanie do grup bez zmian.");
+    return 0;
+  }
+  static Group old[kMaxGroups];
+  memcpy(old, g_groups, sizeof(old));
+  memcpy(g_groups, next, sizeof(g_groups));
+  if (!groups_save()) {
+    memcpy(g_groups, old, sizeof(g_groups));
+    snprintf(msg, msg_size, "Nie udało się zapisać grup.");
+    return -1;
+  }
+  for (int b = 0; b < n; b++)
+    if (list[b].node != 0 && !bulb_in_use(list[b].node, list[b].endpoint)) loose_add(list[b].node, list[b].endpoint, list[b].kind);
+  snprintf(msg, msg_size, "Zapisano przypisanie do grup (zmiany: %d). Bramka restartuje się.", changes);
+  ESP_LOGI(TAG, "%s", msg);
+  return changes;
+}
+
+// ---- lokalne nazwy kanałów ---------------------------------------------------------------------------------------------------
+// Tylko dla panelu: do SUPLA nie trafiają (tam kanał ma własną nazwę z aplikacji/Cloud). Każda nazwa w osobnym kluczu NVS "cn<nr>".
+constexpr size_t kNameMax = 72;  // bajty UTF-8 z zakończeniem (32 znaki z polskimi literami)
+static char (*g_names)[kNameMax] = nullptr;
+
+static void names_load() {
+  g_names = static_cast<char (*)[kNameMax]>(heap_caps_calloc(kMaxEntries, kNameMax, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!g_names) return;
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READONLY, &h) != ESP_OK) return;
+  for (int i = 0; i < kMaxEntries; i++) {
+    char key[8];
+    snprintf(key, sizeof(key), "cn%d", i);
+    size_t len = kNameMax;
+    if (nvs_get_str(h, key, g_names[i], &len) != ESP_OK) g_names[i][0] = 0;
+  }
+  nvs_close(h);
+}
+
+const char* channel_name(int index) { return (g_names && index >= 0 && index < kMaxEntries) ? g_names[index] : ""; }
+
+bool channel_set_name(int index, const char* name) {
+  if (!g_names || index < 0 || index >= g_count) return false;
+  // Bez znaków sterujących i skrajnych spacji; skrócenie na granicy znaku UTF-8.
+  char clean[kNameMax] = {};
+  size_t n = 0;
+  while (*name == ' ') name++;
+  for (const char* p = name; *p && n < kNameMax - 1; p++) clean[n++] = (static_cast<unsigned char>(*p) < 0x20 || *p == 0x7f) ? ' ' : *p;
+  if (name[n] != 0) {  // ucięto: bez urwanego znaku wielobajtowego na końcu
+    size_t lead = n;
+    while (lead > 0 && (static_cast<unsigned char>(clean[lead - 1]) & 0xC0) == 0x80) lead--;
+    if (lead > 0) {
+      const unsigned char c = static_cast<unsigned char>(clean[lead - 1]);
+      const size_t need = c >= 0xF0 ? 4 : (c >= 0xE0 ? 3 : (c >= 0xC0 ? 2 : 1));
+      if (n - (lead - 1) < need) n = lead - 1;
+    }
+  }
+  clean[n] = 0;
+  while (n > 0 && clean[n - 1] == ' ') clean[--n] = 0;
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return false;
+  char key[8];
+  snprintf(key, sizeof(key), "cn%d", index);
+  esp_err_t err = clean[0] ? nvs_set_str(h, key, clean) : nvs_erase_key(h, key);
+  if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+  if (err == ESP_OK) err = nvs_commit(h);
+  nvs_close(h);
+  if (err != ESP_OK) return false;
+  memcpy(g_names[index], clean, kNameMax);
+  return true;
+}
+
 const char* kind_name(uint8_t kind) {
   switch (kind) {
     case kKindMeter: return "licznik energii";
@@ -215,6 +362,8 @@ int node_detach(uint64_t node) {
   if (node == 0) return 0;
   int changed = 0;
   bool entries_changed = false, groups_changed = false;
+  static LooseBulb removed[kMaxGroups * kMaxMembers];
+  int nremoved = 0;
   for (int i = 0; i < g_count; i++) {
     Entry& e = g_entries[i];
     if (is_group_kind(e.kind) || e.node != node || (e.flags & kEntryDetached)) continue;
@@ -229,6 +378,7 @@ int node_detach(uint64_t node) {
         k++;
         continue;
       }
+      removed[nremoved++] = LooseBulb{node, grp.m[k].endpoint, grp.kind, 0, 0};
       for (int j = k; j + 1 < grp.count; j++) grp.m[j] = grp.m[j + 1];
       grp.count--;
       grp.m[grp.count] = GroupMember{};
@@ -238,6 +388,9 @@ int node_detach(uint64_t node) {
   }
   if (entries_changed) registry_save();
   if (groups_changed) groups_save();
+  // Żarówka usunięta z grup zostaje do ponownego przypisania (Zaawansowane, „Grupy świateł”).
+  for (int r = 0; r < nremoved; r++)
+    if (!bulb_in_use(removed[r].node, removed[r].endpoint)) loose_add(removed[r].node, removed[r].endpoint, removed[r].kind);
   ESP_LOGI(TAG, "węzeł %llu odłączony (kanały i członkostwa: %d)", (unsigned long long)node, changed);
   return changed;
 }
@@ -1289,6 +1442,7 @@ static void supla_task(void*) {
 void supla_start() {
   registry_load();
   groups_load();
+  names_load();
   g_config = new M2sConfig();
   g_config->init();
   MatterCallbacks callbacks = {OnOnOff, OnOnline, OnMeter, OnLight, OnSensor};

@@ -166,6 +166,8 @@ static const char kHead[] =
     // Przyciski akcji w jednej linii; "Zamień w grupę" (zmiana nieodwracalna) jako przycisk drugorzędny z obrysem.
     ".act{display:flex;gap:6px;justify-content:flex-end;align-items:center}.act button{white-space:nowrap}"
     "button.s2{background:#fff;color:#000;border:1px solid #000}p.foot{color:rgba(255,255,255,.9);font-size:12px;text-align:center}"
+    "input[type=checkbox]{width:auto;margin:0 4px 0 0;vertical-align:middle}label.cb{display:inline-block;margin:2px 12px 2px 0;white-space:nowrap}"
+    "form.nm{display:flex;gap:6px;align-items:center}form.nm input{flex:1;min-width:0;padding:4px 6px}"
     // Telefon: wiersz tabeli kanałów jako karta (numer | nazwa nad stanem | przyciski).
     "@media(max-width:600px){body{padding:12px 6px}.box{padding:8px 10px}table.ch,table.ch tbody{display:block}table.ch tr.h{display:none}"
     "table.ch tr{display:grid;grid-template-columns:minmax(22px,auto) 1fr auto;column-gap:8px;padding:6px 0;border-bottom:1px solid #eee}"
@@ -176,7 +178,10 @@ static const char kHead[] =
 
 static Supla::EspIdfWebServer* g_server = nullptr;
 
-static void send(httpd_req_t* req, const char* s) { httpd_resp_sendstr_chunk(req, s); }
+// Pusty fragment kończy odpowiedź chunked (przeglądarka uznaje stronę za kompletną), więc puste napisy pomijamy.
+static void send(httpd_req_t* req, const char* s) {
+  if (s && s[0]) httpd_resp_sendstr_chunk(req, s);
+}
 
 // Formularze POST na stronach własnych muszą zawierać token CSRF serwera supla-device (pole "csrf").
 static void send_csrf(httpd_req_t* req) {
@@ -199,6 +204,49 @@ static void send_escaped(httpd_req_t* req, const char* s) {
       default: buf[0] = *s; buf[1] = 0; send(req, buf);
     }
   }
+}
+
+// Ucieczka HTML do bufora (np. lokalna nazwa kanału w opisie składanym przez snprintf).
+static void escape_to(char* out, size_t size, const char* s) {
+  size_t n = 0;
+  for (; *s && n + 7 < size; s++) {
+    const char* r = *s == '<' ? "&lt;" : *s == '>' ? "&gt;" : *s == '&' ? "&amp;" : *s == '"' ? "&quot;" : nullptr;
+    if (r) {
+      n += snprintf(out + n, size - n, "%s", r);
+    } else {
+      out[n++] = *s;
+    }
+  }
+  out[n] = 0;
+}
+
+// Kanał grupy świateł (numer kanału SUPLA) albo -1.
+static int group_channel(int group) {
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (e && (e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup) && e->endpoint == group) return i;
+  }
+  return -1;
+}
+
+// Komórka tabeli z kanałem: lokalna nazwa pogrubiona, pod nią rodzaj i szczegóły; bez nazwy rodzaj jest tytułem.
+// title i details to gotowy HTML (bez danych od użytkownika); nazwa przechodzi przez ucieczkę.
+static void send_channel_cell(httpd_req_t* req, int index, const char* prefix, const char* title, const char* details) {
+  const char* name = channel_name(index);
+  send(req, "<td>");
+  send(req, prefix);
+  if (name[0]) {
+    send(req, "<b>");
+    send_escaped(req, name);
+    send(req, "</b><br><small>");
+    send(req, title);
+    send(req, ", ");
+  } else {
+    send(req, title);
+    send(req, "<br><small>");
+  }
+  send(req, details);
+  send(req, "</small></td>");
 }
 
 // jsQR 1.4.0 (Apache-2.0, plik web/jsqr.js.gz) do odczytu kodu QR ze zdjęcia w przeglądarce.
@@ -267,13 +315,13 @@ static void send_state(httpd_req_t* req, const char* desc, int32_t color, int le
 
 // Wspólne skrypty strony: „Lokalizuj” w tle i odświeżanie stanów co 30 s (gdy nikt nie wypełnia formularza).
 static const char kMatterScript[] =
-    "<script>window.mb=0;(function(){"
+    "<script>window.mb=0;(function(){var dirty=0;document.addEventListener('input',function(){dirty=1});document.addEventListener('change',function(){dirty=1});"
     "document.querySelectorAll('form.loc').forEach(function(f){f.onsubmit=function(e){e.preventDefault();"
     "var b=f.querySelector('button'),d=new URLSearchParams(new FormData(f));d.append('js','1');b.disabled=true;b.textContent='...';mb++;"
     "fetch('/matter',{method:'POST',body:d}).then(function(r){b.textContent=r.status==204?'Miga (10 s)':'Bez odpowiedzi';})"
     ".catch(function(){b.textContent='Błąd połączenia';}).then(function(){setTimeout(function(){b.disabled=false;b.textContent='Lokalizuj';mb--;},10000);});};});"
     "setInterval(function(){var c=document.getElementById('code'),a=document.activeElement;"
-    "if(document.visibilityState=='visible'&&!mb&&!(c&&c.value)&&!(a&&a.form)&&!document.querySelector('details[open]'))location.reload();},30000);"
+    "if(document.visibilityState=='visible'&&!mb&&!dirty&&!(c&&c.value)&&!(a&&a.form)&&!document.querySelector('details[open]'))location.reload();},30000);"
     "})();</script>";
 
 // Formularz parowania: grupy tylko dla żarówek (i tylko pasującego rodzaju), sprawdzenie i ujednolicenie kodu przed wysłaniem.
@@ -334,7 +382,13 @@ static bool node_summary(uint64_t node, char* buf, size_t size) {
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
     if (!e || e->node != node || e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup) continue;
-    len += snprintf(buf + len, len < size ? size - len : 0, "%skanał %d: %s", any ? ", " : "", i, kind_name(e->kind));
+    char name[160] = {};
+    if (channel_name(i)[0]) {
+      char esc[150];
+      escape_to(esc, sizeof(esc), channel_name(i));
+      snprintf(name, sizeof(name), " „%s”", esc);
+    }
+    len += snprintf(buf + len, len < size ? size - len : 0, "%skanał %d%s: %s", any ? ", " : "", i, name, kind_name(e->kind));
     any = true;
   }
   for (int g = 0; g < group_count(); g++) {
@@ -392,23 +446,23 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
   send(req, "<div class=box><h3>Kanały SUPLA</h3><table class=ch><tr class=h><th>Nr</th><th>Urządzenie</th><th>Stan</th><th></th></tr>");
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
-    char row[320], desc[128];
+    char row[320], desc[128], title[48], details[160];
     entry_describe(i, desc, sizeof(desc));
     const int level = state_level(desc);
     const bool is_group = e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup;
+    // licznik gniazdka pod jego przekaźnikiem, jak w wersji na Linuksa
+    const bool sub = !is_group && e->kind == kKindMeter && i > 0 && registry_get(i - 1)->node == e->node;
     if (is_group) {
       const unsigned n = (unsigned)entry_member_count(i);
-      snprintf(row, sizeof(row), "<tr><td>%d</td><td>grupa świateł %u<br><small>%s, %u %s</small></td>", i, (unsigned)e->endpoint + 1,
-               e->kind == kKindRgbLightGroup ? "RGB" : "biel", n, bulbs_word(n));
-    } else if (e->kind == kKindMeter && i > 0 && registry_get(i - 1)->node == e->node) {
-      // licznik gniazdka pod jego przekaźnikiem, jak w wersji na Linuksa
-      snprintf(row, sizeof(row), "<tr class=sub><td>%d</td><td>&#8627; licznik energii<br><small>węzeł %llu, ep %u%s</small></td>", i,
-               (unsigned long long)e->node, (unsigned)e->endpoint, fallback_note(e->node));
+      snprintf(title, sizeof(title), "grupa świateł %u", (unsigned)e->endpoint + 1);
+      snprintf(details, sizeof(details), "%s, %u %s", e->kind == kKindRgbLightGroup ? "RGB" : "biel", n, bulbs_word(n));
     } else {
-      snprintf(row, sizeof(row), "<tr><td>%d</td><td>%s<br><small>węzeł %llu, ep %u%s</small></td>", i, kind_name(e->kind),
-               (unsigned long long)e->node, (unsigned)e->endpoint, fallback_note(e->node));
+      snprintf(title, sizeof(title), "%s", kind_name(e->kind));
+      snprintf(details, sizeof(details), "węzeł %llu, ep %u%s", (unsigned long long)e->node, (unsigned)e->endpoint, fallback_note(e->node));
     }
+    snprintf(row, sizeof(row), "<tr%s><td>%d</td>", sub ? " class=sub" : "", i);
     send(req, row);
+    send_channel_cell(req, i, sub ? "&#8627; " : "", title, details);
     send_state(req, desc, entry_color(i), level);
     send(req, "<td><div class=act>");
     if (controllable(e) && !(e->flags & kEntryDetached)) send_locate(req, i, -1, level != 2);
@@ -432,7 +486,8 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     }
   }
   if (registry_count() == 0) send(req, "<tr><td colspan=4>Brak kanałów. Sparuj pierwsze urządzenie poniżej.</td></tr>");
-  send(req, "</table><p class=muted>Kolejność kanałów jest trwała (SUPLA): kanały można tylko dopisywać. Stany odświeżają się co 30 s.</p></div>");
+  send(req, "</table><p class=muted>Kolejność kanałów jest trwała (SUPLA): kanały można tylko dopisywać. Stany odświeżają się co 30 s. "
+            "Nazwy kanałów i przypisanie żarówek do grup: <a href=\"/zaawansowane\">Zaawansowane</a>.</p></div>");
 
   send(req, "<div class=box><h3>Parowanie urządzenia Matter</h3>");
   if (st.state == PairState::Running) {
@@ -441,11 +496,11 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     send(req, "<p class=muted>Parowanie wymaga sieci Thread (przycisk wyżej).</p></div>");
   } else {
     // Zamiana urządzenia (z zakładki Zaawansowane): nowe urządzenie przejmuje kanały starego węzła.
-    char places[200];
+    char places[400];
     const uint64_t replace = query_node(req, "replace");
     const bool replacing = replace != 0 && node_summary(replace, places, sizeof(places));
     if (replacing) {
-      char b[400];
+      char b[600];
       snprintf(b, sizeof(b), "<p class=warn id=rp><b>Zamiana urządzenia:</b> nowe urządzenie przejmie miejsca węzła %llu (%s). Typ zostanie rozpoznany "
                "automatycznie; rodzaje kanałów muszą się zgadzać. <a href=\"/matter\">Anuluj</a></p>", (unsigned long long)replace, places);
       send(req, b);
@@ -475,9 +530,16 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
       send(req, "<p id=gp>Kanał SUPLA dla żarówki<select name=group id=grp><option value=-1>osobny kanał</option>");
       for (int g = 0; g < group_count(); g++) {
         const Group* grp = group_get(g);
-        char opt[140];
-        snprintf(opt, sizeof(opt), "<option value=%d data-k=%c>dołącz do grupy %d (%s, %u %s)</option>", g, grp->kind == kKindRgbLight ? 'c' : 'w', g + 1,
-                 grp->kind == kKindRgbLight ? "RGB" : "biel", (unsigned)grp->count, bulbs_word(grp->count));
+        const int gc = group_channel(g);
+        char opt[160];
+        snprintf(opt, sizeof(opt), "<option value=%d data-k=%c>dołącz do grupy %d", g, grp->kind == kKindRgbLight ? 'c' : 'w', g + 1);
+        send(req, opt);
+        if (gc >= 0 && channel_name(gc)[0]) {
+          send(req, " „");
+          send_escaped(req, channel_name(gc));
+          send(req, "”");
+        }
+        snprintf(opt, sizeof(opt), " (%s, %u %s)</option>", grp->kind == kKindRgbLight ? "RGB" : "biel", (unsigned)grp->count, bulbs_word(grp->count));
         send(req, opt);
       }
       send(req, "</select></p>");
@@ -618,6 +680,138 @@ static void send_pair_banner(httpd_req_t* req) {
   send(req, "</p></div>");
 }
 
+// Żarówki do przypisania do grup: z własnym kanałem, z grup i usunięte z grup (bez kanału), bez powtórzeń.
+struct BulbRow {
+  uint64_t node;
+  uint16_t endpoint;
+  uint8_t kind;
+  int own;  // własny kanał albo -1
+};
+static constexpr int kMaxBulbRows = kMaxEntries + kMaxGroups * kMaxMembers + 16;
+
+static int collect_bulbs(BulbRow* out, int max) {
+  int n = 0;
+  auto add = [&](uint64_t node, uint16_t ep, uint8_t kind, int own) {
+    if (node == 0) return;
+    for (int i = 0; i < n; i++)
+      if (out[i].node == node && out[i].endpoint == ep) {
+        if (own >= 0 && out[i].own < 0) out[i].own = own;
+        return;
+      }
+    if (n < max) out[n++] = BulbRow{node, ep, kind, own};
+  };
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (e && (e->kind == kKindLight || e->kind == kKindRgbLight) && !(e->flags & kEntryDetached)) add(e->node, e->endpoint, e->kind, i);
+  }
+  for (int g = 0; g < group_count(); g++) {
+    const Group* grp = group_get(g);
+    for (int k = 0; grp && k < grp->count; k++) add(grp->m[k].node, grp->m[k].endpoint, grp->kind, -1);
+  }
+  LooseBulb loose[16];
+  const int nl = loose_bulbs(loose, 16);
+  for (int i = 0; i < nl; i++) add(loose[i].node, loose[i].endpoint, loose[i].kind, -1);
+  return n;
+}
+
+static bool bulb_in_group(const Group* grp, uint64_t node, uint16_t ep) {
+  for (int k = 0; grp && k < grp->count; k++)
+    if (grp->m[k].node == node && grp->m[k].endpoint == ep) return true;
+  return false;
+}
+
+// Nazwa grupy do etykiet: „grupa N” i lokalna nazwa jej kanału.
+static void send_group_label(httpd_req_t* req, int g) {
+  char b[24];
+  snprintf(b, sizeof(b), "grupa %d", g + 1);
+  send(req, b);
+  const int gc = group_channel(g);
+  if (gc >= 0 && channel_name(gc)[0]) {
+    send(req, " „");
+    send_escaped(req, channel_name(gc));
+    send(req, "”");
+  }
+}
+
+static void send_groups_section(httpd_req_t* req) {
+  send(req, "<div class=box id=grupy><h3>Grupy świateł</h3>");
+  if (group_count() == 0) {
+    send(req, "<p class=muted>Brak grup. Grupę tworzy się na stronie Urządzenia (Nowa grupa świateł) albo przyciskiem „Zamień w grupę” przy świetle.</p></div>");
+    return;
+  }
+  static BulbRow bulbs[kMaxBulbRows];
+  const int n = collect_bulbs(bulbs, kMaxBulbRows);
+  send(req, "<p class=muted>Zaznacz grupy, do których należy żarówka (tylko grupy jej rodzaju: biel albo RGB). Odznaczenie usuwa ją z grupy; "
+            "żarówka bez grupy i bez własnego kanału zostaje na liście do ponownego przypisania. Żarówka z własnym kanałem zachowuje go "
+            "także po dodaniu do grupy. Zapis kończy się restartem bramki.</p>");
+  if (n == 0) {
+    send(req, "<p>Brak żarówek.</p></div>");
+    return;
+  }
+  send(req, "<form method=post onsubmit=\"return confirm('Zapisać przypisanie żarówek do grup? Bramka się zrestartuje.')\">");
+  send_csrf(req);
+  send(req, "<input type=hidden name=action value=groups><table><tr class=h><th>Żarówka</th><th>Grupy</th></tr>");
+  for (int i = 0; i < n; i++) {
+    const BulbRow& b = bulbs[i];
+    char buf[200];
+    snprintf(buf, sizeof(buf), "<tr><td>węzeł %llu, ep %u<br><small>%s, ", (unsigned long long)b.node, (unsigned)b.endpoint, b.kind == kKindRgbLight ? "RGB" : "biel");
+    send(req, buf);
+    bool any = false;
+    for (int g = 0; g < group_count(); g++) any |= bulb_in_group(group_get(g), b.node, b.endpoint);
+    if (b.own >= 0) {
+      snprintf(buf, sizeof(buf), "własny kanał %d", b.own);
+      send(req, buf);
+      if (channel_name(b.own)[0]) {
+        send(req, " „");
+        send_escaped(req, channel_name(b.own));
+        send(req, "”");
+      }
+    } else {
+      send(req, any ? "bez własnego kanału" : "<span class=warn>bez grupy i bez kanału</span>");
+    }
+    snprintf(buf, sizeof(buf), "</small></td><td><input type=hidden name=b%d value=%llu.%u.%u>", i, (unsigned long long)b.node, (unsigned)b.endpoint, (unsigned)b.kind);
+    send(req, buf);
+    int shown = 0;
+    for (int g = 0; g < group_count(); g++) {
+      const Group* grp = group_get(g);
+      if (!grp || grp->kind != b.kind) continue;
+      snprintf(buf, sizeof(buf), "<label class=cb><input type=checkbox name=c%d_%d value=1%s>", i, g, bulb_in_group(grp, b.node, b.endpoint) ? " checked" : "");
+      send(req, buf);
+      send_group_label(req, g);
+      snprintf(buf, sizeof(buf), " <small>(%u/%d)</small></label>", (unsigned)grp->count, kMaxMembers);
+      send(req, buf);
+      shown++;
+    }
+    if (shown == 0) send(req, "<small>brak grup tego rodzaju</small>");
+    send(req, "</td></tr>");
+  }
+  send(req, "</table><button>Zapisz przypisanie do grup</button></form></div>");
+}
+
+static void send_names_section(httpd_req_t* req) {
+  if (registry_count() == 0) return;
+  send(req, "<div class=box id=nazwy><h3>Nazwy kanałów</h3><p class=muted>Nazwa jest widoczna tylko w panelu bramki (lista kanałów, Zaawansowane); "
+            "do SUPLA nie trafia, a nazwy z aplikacji SUPLA nie wracają tutaj. Pusta nazwa usuwa nazwę. Bez restartu.</p>"
+            "<table class=ch><tr class=h><th>Nr</th><th>Kanał</th><th>Nazwa</th></tr>");
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    char b[200];
+    if (e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup)
+      snprintf(b, sizeof(b), "<tr><td>%d</td><td>grupa świateł %u<br><small>%s</small></td>", i, (unsigned)e->endpoint + 1, e->kind == kKindRgbLightGroup ? "RGB" : "biel");
+    else
+      snprintf(b, sizeof(b), "<tr><td>%d</td><td>%s<br><small>węzeł %llu, ep %u%s</small></td>", i, kind_name(e->kind), (unsigned long long)e->node,
+               (unsigned)e->endpoint, (e->flags & kEntryDetached) ? ", odłączony" : "");
+    send(req, b);
+    send(req, "<td><form method=post class=nm>");
+    send_csrf(req);
+    snprintf(b, sizeof(b), "<input type=hidden name=action value=name><input type=hidden name=ch value=%d><input name=name maxlength=32 placeholder=\"bez nazwy\" value=\"", i);
+    send(req, b);
+    send_escaped(req, channel_name(i));
+    send(req, "\"><button class=s>Zapisz</button></form></td></tr>");
+  }
+  send(req, "</table></div>");
+}
+
 static esp_err_t advanced_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   send(req, kHead);
@@ -642,7 +836,7 @@ static esp_err_t advanced_get(httpd_req_t* req, void*) {
   static uint64_t nodes[kMaxEntries + kMaxGroups * kMaxMembers];
   const int n = collect_nodes(nodes, sizeof(nodes) / sizeof(nodes[0]));
   for (int i = 0; i < n; i++) {
-    char places[200], desc[128], b[700];
+    char places[400], desc[128], b[900];
     node_summary(nodes[i], places, sizeof(places));
     bool has_channel = false;
     const bool in_use = node_state(nodes[i], desc, sizeof(desc), &has_channel);
@@ -682,7 +876,7 @@ static esp_err_t advanced_get(httpd_req_t* req, void*) {
     send_csrf(req);
     send(req, "<input type=hidden name=action value=assign><p>Zastępowany węzeł<select name=old>");
     for (int i = 0; i < n; i++) {
-      char places[200], b[300];
+      char places[400], b[600];
       node_summary(nodes[i], places, sizeof(places));
       snprintf(b, sizeof(b), "<option value=%llu>%llu (%s)</option>", (unsigned long long)nodes[i], (unsigned long long)nodes[i], places);
       send(req, b);
@@ -706,6 +900,8 @@ static esp_err_t advanced_get(httpd_req_t* req, void*) {
     }
     send(req, "<button>Przypisz</button></form></div>");
   }
+  send_groups_section(req);
+  send_names_section(req);
   send(req, kMatterScript);
   send(req, "</main></body></html>");
   return httpd_resp_sendstr_chunk(req, nullptr);
@@ -732,6 +928,40 @@ static esp_err_t advanced_post(httpd_req_t* req, const Supla::EspIdfWebServer::C
     } else if (detect_start(new_node, false, -1, old_node) != ESP_OK) {
       snprintf(g_web_msg, sizeof(g_web_msg), "Nie przypisano: trwa inne parowanie.");
     }
+  } else if (strcmp(action, "name") == 0) {
+    char ch[8] = {}, name[200] = {};
+    post.getValue("ch", ch, sizeof(ch));
+    const int index = ch[0] ? atoi(ch) : -1;
+    const bool got = post.getValue("name", name, sizeof(name));
+    if (!got) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano nazwy kanału %d (za długa).", index);
+    else if (!channel_set_name(index, name)) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano nazwy kanału %d.", index);
+    httpd_resp_set_status(req, "303 See Other");
+    httpd_resp_set_hdr(req, "Location", got ? "/zaawansowane#nazwy" : "/zaawansowane");
+    return httpd_resp_send(req, nullptr, 0);
+  } else if (strcmp(action, "groups") == 0) {
+    static BulbAssign list[kMaxBulbRows];
+    int n = 0;
+    for (int i = 0; i < kMaxBulbRows; i++) {
+      char key[12], v[40] = {};
+      snprintf(key, sizeof(key), "b%d", i);
+      if (!post.getValue(key, v, sizeof(v)) || !v[0]) break;
+      char* p = v;
+      BulbAssign a = {};
+      a.node = strtoull(p, &p, 10);
+      if (*p == '.') a.endpoint = static_cast<uint16_t>(strtoul(p + 1, &p, 10));
+      if (*p == '.') a.kind = static_cast<uint8_t>(strtoul(p + 1, &p, 10));
+      for (int g = 0; g < group_count() && g < 32; g++) {
+        char ck[16], cv[4] = {};
+        snprintf(ck, sizeof(ck), "c%d_%d", i, g);
+        if (post.getValue(ck, cv, sizeof(cv)) && cv[0] == '1') a.mask |= 1u << g;
+      }
+      list[n++] = a;
+    }
+    char msg[160];
+    const int changes = n > 0 ? groups_assign(list, n, msg, sizeof(msg)) : 0;
+    if (n == 0) snprintf(msg, sizeof(msg), "Nie zmieniono: brak żarówek w formularzu.");
+    snprintf(g_web_msg, sizeof(g_web_msg), "%s", msg);
+    if (changes > 0) schedule_restart(3000);
   }
   httpd_resp_set_status(req, "303 See Other");
   httpd_resp_set_hdr(req, "Location", "/zaawansowane");

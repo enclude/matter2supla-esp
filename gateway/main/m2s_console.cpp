@@ -82,7 +82,8 @@ static esp_err_t cmd_list(int, char**) {
     const m2s::Entry* e = m2s::registry_get(i);
     char desc[96];
     m2s::entry_describe(i, desc, sizeof(desc));
-    printf("kanal %d: wezel %llu endpoint %u rodzaj %u: %s\n", i, (unsigned long long)e->node, e->endpoint, e->kind, desc);
+    printf("kanal %d: wezel %llu endpoint %u rodzaj %u%s%s%s: %s\n", i, (unsigned long long)e->node, e->endpoint, e->kind,
+           m2s::channel_name(i)[0] ? " \"" : "", m2s::channel_name(i), m2s::channel_name(i)[0] ? "\"" : "", desc);
   }
   printf("razem: %d\n", m2s::registry_count());
   return ESP_OK;
@@ -194,6 +195,14 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     printf(err == ESP_OK ? "m2s: rozpoznaje typ wezla %s; wynik w logu i w panelu, potem restart\n" : "m2s: trwa inne parowanie (%s)\n", argv[2]);
     return err;
   }
+  if (argc >= 2 && strcmp(argv[0], "name") == 0) {  // m2s name <kanał> [nazwa]: lokalna nazwa kanału (tylko panel), bez nazwy = usuń
+    char name[128] = {};
+    size_t len = 0;
+    for (int i = 2; i < argc && len < sizeof(name) - 1; i++) len += snprintf(name + len, sizeof(name) - len, "%s%s", i > 2 ? " " : "", argv[i]);
+    const bool ok = m2s::channel_set_name(atoi(argv[1]), name);
+    printf(ok ? "m2s: nazwa kanalu zapisana\n" : "m2s: nie zapisano (zly numer kanalu?)\n");
+    return ok ? ESP_OK : ESP_FAIL;
+  }
   if (argc >= 1 && strcmp(argv[0], "addr") == 0) {  // zapamiętane adresy węzłów (zapas, gdy węzeł nie zarejestruje się w SRP)
     m2s::addr_dump();
     return ESP_OK;
@@ -202,7 +211,7 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     m2s::supla_request_config_mode();
     return ESP_OK;
   }
-  printf("m2s pair <MT:kod> [auto|grillplats|relay|light] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | replace <stary> <nowy> | addr | passwd | list | supla server|email|status|restart\n");
+  printf("m2s pair <MT:kod> [auto|grillplats|relay|light] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | replace <stary> <nowy> | addr | passwd | list | supla server|email|status|restart\n");
   return ESP_OK;
 }
 
