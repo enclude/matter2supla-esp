@@ -6,7 +6,7 @@
 2. W panelu `/matter` wybierz zdjęcie kodu QR z galerii (albo wpisz kod `MT:...` lub 11 cyfr z naklejki, bez myślników), typ zostaw na „Rozpoznaj automatycznie”, kliknij Paruj.
 3. Parowanie trwa do 2 minut, potem bramka rozpoznaje typ, dodaje kanały i restartuje się, żeby zarejestrować je w SUPLA. Po restarcie kanały są online po 70-100 s.
 
-Kod QR wytrawiony laserem (żarówki) bywa nieczytelny na zdjęciu; wtedy użyj kodu ręcznego z naklejki.
+Panel wzmacnia kontrast zdjęcia, więc odczytuje też blady, szary nadruk (np. piloty BILRESA). Kod QR wytrawiony laserem (żarówki) bywa mimo to nieczytelny na zdjęciu; wtedy użyj kodu ręcznego z naklejki.
 
 ## Z konsoli
 

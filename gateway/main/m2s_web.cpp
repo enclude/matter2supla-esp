@@ -342,21 +342,29 @@ static const char kPairScript[] =
     "m.textContent='Kod musi zaczynać się od MT: albo mieć 11 cyfr (myślniki i spacje można wpisać, zostaną pominięte).';c.focus();return;}"
     "var b=$('pb');b.disabled=true;b.textContent='Rozpoczynam parowanie...';};"
     // Zdjęcie bez HTTPS: <input capture> otwiera aparat telefonu (getUserMedia wymaga HTTPS).
-    // jsQR słabo znajduje mały kod na dużym zdjęciu, więc przeglądamy całe zdjęcie, środek
-    // i 9 zachodzących na siebie ćwiartek w kilku rozdzielczościach, aż trafimy na kod MT:.
+    // jsQR słabo znajduje mały kod na dużym zdjęciu, a szary nadruk na beżowym tle (np. piloty IKEA) ma za mały kontrast.
+    // Dlatego przeglądamy zachodzące na siebie fragmenty zdjęcia (najpierw bliżej środka) w małej rozdzielczości (zmniejszenie
+    // usuwa szum i rozmycie) z rozciągniętym kontrastem, a na końcu bez zmian kontrastu jak dawniej, aż trafimy na kod MT:.
     "$('bcam').onclick=function(){$('pcam').click()};$('bgal').onclick=function(){$('pgal').click()};"
     "function done(cls,t){m.className=cls;m.textContent=t;mb--;}"
+    "function stretch(d){var n=d.length/4,h=new Uint32Array(256),g=new Uint8Array(n),j,lo=0,hi=255,c=0;"
+    "for(j=0;j<n;j++){g[j]=(d[4*j]*77+d[4*j+1]*150+d[4*j+2]*29)>>8;h[g[j]]++}"
+    "while(c+h[lo]<n*.02)c+=h[lo++];c=0;while(c+h[hi]<n*.02)c+=h[hi--];var f=255/Math.max(1,hi-lo);"
+    "for(j=0;j<n;j++){var v=(g[j]-lo)*f;d[4*j]=d[4*j+1]=d[4*j+2]=v<0?0:v>255?255:v}}"
     "function go(e){var f=e.target.files[0];e.target.value='';if(!f)return;mb++;m.className='muted';m.textContent='Odczytuję kod...';"
     "var img=new Image();img.onload=function(){URL.revokeObjectURL(img.src);var W=img.naturalWidth,H=img.naturalHeight,"
-    "R=[[0,0,1],[.2,.2,.6],[.3,.3,.4]],J=[],i=0,other=0;for(var y=0;y<3;y++)for(var x=0;x<3;x++)R.push([x*.25,y*.25,.5]);"
-    "[800,500,1200].forEach(function(t){R.forEach(function(r){J.push([r,t])})});"
+    "J=[],i=0,other=0,y,x;function grp(n,st,sz,ts,k){var G=[];for(y=0;y<n;y++)for(x=0;x<n;x++)ts.forEach(function(t){G.push([[x*st,y*st,sz],t,k])});"
+    "G.sort(function(a,b){function d(e){var c=e[0][2]/2-.5;return Math.abs(e[0][0]+c)+Math.abs(e[0][1]+c)}return d(a)-d(b)});J=J.concat(G)}"
+    "J.push([[0,0,1],800,1],[[0,0,1],500,1]);grp(5,.125,.5,[400],1);grp(7,.1,.4,[400,600],1);"
+    "J.push([[0,0,1],800,0],[[.2,.2,.6],800,0],[[.3,.3,.4],800,0]);grp(3,.25,.5,[800,500,1200],0);"
     "function step(){if(i>=J.length){done('err',other?'Odczytano kod QR, ale to nie jest kod Matter (MT:...).':"
     "'Nie znaleziono kodu QR. Zrób zdjęcie z bliższej odległości, prostopadle i bez odblasków, albo wpisz kod ręcznie.');return;}"
-    "var r=J[i][0],t=J[i][1];i++;m.textContent='Odczytuję kod... '+Math.round(100*i/J.length)+'%';"
+    "var r=J[i][0],t=J[i][1],k=J[i][2];i++;m.textContent='Odczytuję kod... '+Math.round(100*i/J.length)+'%';"
     "var sw=W*r[2],sh=H*r[2],s=Math.min(1,t/Math.max(sw,sh)),cv=document.createElement('canvas');"
     "cv.width=Math.max(1,Math.round(sw*s));cv.height=Math.max(1,Math.round(sh*s));var x=cv.getContext('2d');"
     "x.drawImage(img,W*r[0],H*r[1],sw,sh,0,0,cv.width,cv.height);"
-    "var q=jsQR(x.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height,{inversionAttempts:'attemptBoth'});"
+    "var d=x.getImageData(0,0,cv.width,cv.height).data;if(k)stretch(d);"
+    "var q=jsQR(d,cv.width,cv.height,{inversionAttempts:'attemptBoth'});"
     "if(q&&q.data&&q.data.indexOf('MT:')===0){c.value=q.data;done('ok','Odczytano kod '+q.data.slice(0,5)+'... Sprawdź typ urządzenia i kliknij Paruj.');return;}"
     "if(q&&q.data)other=1;setTimeout(step,0);}step();};"
     "img.onerror=function(){done('err','Nie można otworzyć zdjęcia.');};img.src=URL.createObjectURL(f);}"
