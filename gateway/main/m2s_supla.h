@@ -144,6 +144,9 @@ int32_t entry_color(int index);
 // Lokalizacja: urządzenia kanału sygnalizują się przez 10 s (member -1 = wszystkie żarówki kanału). Zwraca false, gdy kanał nie jest sterowalny.
 bool entry_identify(int index, int member);
 void supla_print_status();
+// Nazwa sieci Wi-Fi, serwer i e-mail konta SUPLA (do anonimizacji danych diagnostycznych).
+void supla_private_strings(char* ssid, size_t ssid_size, char* server, size_t server_size, char* email, size_t email_size);
+int supla_status_code();
 // Wejście w tryb konfiguracji (punkt dostępowy i panel), jak po przytrzymaniu przycisku w supla-device.
 void supla_request_config_mode();
 

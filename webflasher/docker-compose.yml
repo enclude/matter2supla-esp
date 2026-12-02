@@ -4,6 +4,11 @@ services:
     image: matter2supla-esp-webflasher:local
     ports:
       - "${WEBFLASHER_PORT:-3002}:80"
+      # Podgląd zgłoszeń diagnostycznych - tylko w sieci lokalnej, nie podpinać pod serwer pośredniczący.
+      - "${DIAG_VIEW_PORT:-3003}:8081"
+    volumes:
+      - diag-data:/srv/zgloszenia:ro
+    depends_on: [diag]
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -12,3 +17,16 @@ services:
     logging:
       driver: json-file
       options: { max-size: "5m", max-file: "2" }
+  # Zgłoszenia diagnostyczne z bramki (strona /dev w panelu). Port nie jest wystawiony; ruch idzie przez nginx (/api/diag).
+  diag:
+    build: ./diag
+    image: matter2supla-esp-diag:local
+    restart: unless-stopped
+    read_only: true
+    volumes:
+      - diag-data:/data
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+volumes:
+  diag-data:

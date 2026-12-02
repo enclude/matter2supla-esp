@@ -13,7 +13,13 @@
 #include <esp_timer.h>
 #include <esp_ota_ops.h>
 #include <mbedtls/base64.h>
+#include <esp_core_dump.h>
 #include <esp_system.h>
+#include <esp_wifi.h>
+#include <esp_openthread.h>
+#include <esp_openthread_lock.h>
+#include <openthread/link.h>
+#include <openthread/thread.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <ctype.h>
@@ -26,6 +32,7 @@
 #include "m2s_auth.h"
 #include "m2s_boot.h"
 #include "m2s_log.h"
+#include "m2s_dump.h"
 #include "m2s_map.h"
 #include "m2s_matter.h"
 #include "m2s_pair.h"
@@ -1756,6 +1763,333 @@ static esp_err_t map_get_page(httpd_req_t* req, void*) {
   return httpd_resp_send_chunk(req, nullptr, 0);
 }
 
+// ------------------------------------------------------------------------------------------------------------- /dev
+// Ukryta strona (bez odnośnika w panelu): dane diagnostyczne do pobrania albo wysłania. Anonimizacja w przeglądarce, z podglądem.
+
+static void sendf(httpd_req_t* req, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+static void sendf(httpd_req_t* req, const char* fmt, ...) {
+  char b[400];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(b, sizeof(b), fmt, ap);
+  va_end(ap);
+  send(req, b);
+}
+
+static void send_saved_log(httpd_req_t* req, const char* title, size_t (*get)(char*, size_t)) {
+  const size_t cap = log_capacity();
+  char* buf = static_cast<char*>(heap_caps_malloc(cap + 1, MALLOC_CAP_SPIRAM));
+  if (!buf) return;
+  const size_t n = get ? get(buf, cap) : log_copy(buf, cap);
+  sendf(req, "\n=== %s ===\n", title);
+  if (n == 0) send(req, "(brak)\n");
+  else {
+    buf[n] = 0;
+    send(req, buf);
+  }
+  free(buf);
+}
+
+static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "text/plain; charset=utf-8");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"matter2supla-diag.txt\"");
+  const esp_app_desc_t* app = esp_app_get_description();
+  const esp_partition_t* run = esp_ota_get_running_partition();
+  send(req, "=== Matter2Supla: dane diagnostyczne ===\n");
+  sendf(req, "wersja: %s (zbudowano %s %s, ESP-IDF %s), partycja: %s\n", app->version, app->date, app->time, app->idf_ver, run ? run->label : "?");
+  sendf(req, "czas pracy: %llu s, przyczyna startu: %s\n", (unsigned long long)(esp_timer_get_time() / 1000000),
+        reset_reason_name(static_cast<uint8_t>(esp_reset_reason())));
+  sendf(req, "pamięć: wewnętrzna wolna %u KB (minimum %u KB, największy blok %u KB), PSRAM wolna %u KB\n",
+        (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
+        (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+  wifi_ap_record_t ap = {};
+  if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) sendf(req, "Wi-Fi: połączone, sygnał %d dBm, kanał %u\n", ap.rssi, ap.primary);
+  else send(req, "Wi-Fi: brak połączenia\n");
+  {
+    esp_openthread_lock_acquire(portMAX_DELAY);
+    otInstance* inst = esp_openthread_get_instance();
+    if (inst) {
+      static const char* const kRoles[] = {"wyłączony", "odłączony", "dziecko", "router", "lider"};
+      const int role = otThreadGetDeviceRole(inst);
+      sendf(req, "Thread: rola %s, kanał %u, RLOC16 0x%04x\n", role >= 0 && role <= 4 ? kRoles[role] : "?", otLinkGetChannel(inst), otThreadGetRloc16(inst));
+    }
+    esp_openthread_lock_release();
+  }
+  sendf(req, "SUPLA: status %d, kanałów %d\n", supla_status_code(), registry_count());
+
+  send(req, "\n=== Starty (od najnowszego) ===\n");
+  BootRecord hist[kBootHistory];
+  const int boots = boot_history(hist, kBootHistory);
+  for (int i = 0; i < boots; i++)
+    sendf(req, "%d: %s, Wi-Fi %s, czas pracy %u s%s, sygnał %d dBm, rozłączeń %u (ostatnie: %s, %d dBm)\n", i, reset_reason_name(hist[i].reason),
+          hist[i].wifi ? "tak" : "nie", (unsigned)hist[i].uptime_s, hist[i].uptime_s == 65535 ? " (ponad godzinę)" : "", hist[i].rssi,
+          (unsigned)hist[i].disc_count, hist[i].disc_count ? wifi_reason_name(hist[i].disc_reason) : "-", hist[i].disc_rssi);
+
+  send(req, "\n=== Kanały SUPLA ===\n");
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (!e) continue;
+    sendf(req, "%d: %s, węzeł %llu, endpoint %u%s, nazwa \"%s\"\n", i, kind_name(e->kind), (unsigned long long)e->node, e->endpoint,
+          (e->flags & kEntryDetached) ? ", odłączony" : "", channel_name(i));
+  }
+  send(req, "\n=== Grupy świateł ===\n");
+  for (int g = 0; g < group_count(); g++) {
+    const Group* grp = group_get(g);
+    if (!grp) continue;
+    sendf(req, "grupa %d: %s, żarówek %d:", g + 1, kind_name(grp->kind), grp->count);
+    for (int k = 0; k < grp->count; k++) sendf(req, " %llu/%u", (unsigned long long)grp->m[k].node, grp->m[k].endpoint);
+    send(req, "\n");
+  }
+  send(req, "\n=== Piloty ===\n");
+  for (int r = 0; r < remote_count(); r++) {
+    const Remote* rem = remote_get(r);
+    if (!rem) continue;
+    sendf(req, "pilot %d: %s, węzeł %llu, endpointów %u, bateria %d%%, %s, nazwa \"%s\"\n", r + 1, rem->type == kRemoteDual ? "przycisk podwójny" : "pokrętło",
+          (unsigned long long)rem->node, rem->ep_count, remote_battery(r), remote_online(r) ? "połączony" : "brak połączenia", rem->name);
+    for (int g = 0; g < remote_gesture_count(rem->type); g++)
+      if (rem->rule[g].channel >= 0) {
+        char gn[64];
+        remote_gesture_name(rem->type, g, gn, sizeof(gn));
+        sendf(req, "  %s -> kanał %d: %s\n", gn, rem->rule[g].channel, action_name(rem->rule[g].action));
+      }
+  }
+  send(req, "\n=== Reguły czujników ===\n");
+  for (int i = 0; i < rule_count(); i++) {
+    SensorRule rule;
+    if (rule_get(i, &rule))
+      sendf(req, "%d: kanał %u zdarzenie %u -> kanał %d: %s%s\n", i, rule.src, rule.event, rule.dst, action_name(rule.action),
+            (rule.flags & kRuleEnabled) ? "" : " (wyłączona)");
+  }
+
+  MapResult* m = static_cast<MapResult*>(heap_caps_malloc(sizeof(MapResult), MALLOC_CAP_SPIRAM));
+  if (m) {
+    map_get(m);
+    send(req, "\n=== Mapa sieci Thread (ostatnia) ===\n");
+    if (m->state == MapState::None) send(req, "(nie zbierano)\n");
+    for (int i = 0; i < m->routers; i++) {
+      const MapRouter& r = m->router[i];
+      sendf(req, "router 0x%04x%s%s%s, węzeł %llu, sygnał %d dBm, łącza:", r.rloc16, r.self ? " (bramka)" : "", r.leader ? " lider" : "",
+            r.missing ? " BEZ ODPOWIEDZI" : "", (unsigned long long)r.node, r.rssi);
+      for (int k = 0; k < 63; k++)
+        if (r.lq[k]) sendf(req, " %d:%u", k, r.lq[k]);
+      send(req, "\n");
+    }
+    for (int i = 0; i < m->children; i++)
+      sendf(req, "dziecko 0x%04x rodzic 0x%04x, jakość %u, %s, węzeł %llu\n", m->child[i].rloc16, m->child[i].parent, m->child[i].lq,
+            m->child[i].sleepy ? "na baterii" : "zasilane", (unsigned long long)m->child[i].node);
+    free(m);
+  }
+
+  {
+    // Podsumowanie zrzutu pamięci po ostatniej awarii (partycja coredump): adresy do rozwinięcia na pliku ELF tej wersji firmware.
+    send(req, "\n=== Ostatnia awaria (coredump) ===\n");
+    auto* cs = static_cast<esp_core_dump_summary_t*>(heap_caps_malloc(sizeof(esp_core_dump_summary_t), MALLOC_CAP_SPIRAM));
+    if (cs && esp_core_dump_image_check() == ESP_OK && esp_core_dump_get_summary(cs) == ESP_OK) {
+      sendf(req, "zadanie %s, PC 0x%08lx, przyczyna %lu, adres 0x%08lx, ELF %.16s\nślad:", cs->exc_task, (unsigned long)cs->exc_pc,
+            (unsigned long)cs->ex_info.exc_cause, (unsigned long)cs->ex_info.exc_vaddr, cs->app_elf_sha256);
+      for (uint32_t i = 0; i < cs->exc_bt_info.depth && i < 16; i++) sendf(req, " 0x%08lx", (unsigned long)cs->exc_bt_info.bt[i]);
+      send(req, cs->exc_bt_info.corrupted ? " (ślad uszkodzony)\n" : "\n");
+    } else {
+      send(req, "(brak)\n");
+    }
+    free(cs);
+  }
+  {
+    DumpStatus ds;
+    dump_status(&ds);
+    send(req, "\n=== Zrzut urządzenia (do dopisania obsługi nowego typu) ===\n");
+    if (ds.state != DumpState::Done) send(req, "(nie odczytano; strona /dev, sekcja Zrzut urządzenia)\n");
+    else {
+      sendf(req, "węzeł %llu: %s, VID %lu, PID %lu, firmware %s; atrybutów %lu, pominiętych %lu, bez odpowiedzi %lu%s%s\n",
+            (unsigned long long)ds.node, ds.product, (unsigned long)ds.vendor_id, (unsigned long)ds.product_id, ds.software,
+            (unsigned long)ds.attributes, (unsigned long)ds.redacted, (unsigned long)ds.errors, ds.error[0] ? "; " : "", ds.error);
+      char* buf = static_cast<char*>(heap_caps_malloc(dump_capacity(), MALLOC_CAP_SPIRAM));
+      if (buf) {
+        const size_t n = dump_copy(buf, dump_capacity());
+        if (n) httpd_resp_send_chunk(req, buf, n);
+        free(buf);
+      }
+    }
+  }
+  send_saved_log(req, "Dziennik sprzed ostatniego restartu programowego", boot_restart_log);
+  send_saved_log(req, "Dziennik ostatniego startu bez Wi-Fi", boot_fail_log);
+  send_saved_log(req, "Dziennik bieżący", nullptr);
+  return httpd_resp_send_chunk(req, nullptr, 0);
+}
+
+// Teksty do ukrycia przed wysłaniem: sieć Wi-Fi, konto SUPLA, nazwy kanałów i pilotów.
+static esp_err_t dev_private_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "application/json; charset=utf-8");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  char ssid[40], server[80], email[260], j[540];
+  supla_private_strings(ssid, sizeof(ssid), server, sizeof(server), email, sizeof(email));
+  send(req, "[");
+  const char* fixed[] = {ssid, server, email};
+  bool first = true;
+  auto item = [&](const char* s) {
+    if (!s || !s[0]) return;
+    json_str(j, sizeof(j), s);
+    sendf(req, "%s\"%s\"", first ? "" : ",", j);
+    first = false;
+  };
+  for (const char* s : fixed) item(s);
+  for (int i = 0; i < registry_count(); i++) item(channel_name(i));
+  for (int r = 0; r < remote_count(); r++) item(remote_get(r) ? remote_get(r)->name : nullptr);
+  send(req, "]");
+  return httpd_resp_send_chunk(req, nullptr, 0);
+}
+
+static const char kDevScript[] =
+    "<script>"
+    "(function(){"
+    "var $=function(i){return document.getElementById(i)},M=$('dm'),P=$('dp'),A=$('da'),W=$('dw'),C=$('dc'),OUT='';"
+    "var URL_UP='https://matter2supla-esp.zjawa.tech/api/diag';"
+    "function msg(c,t){M.className=c;M.textContent=t}"
+    "function esc(s){return s.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&')}"
+    "function anon(t,priv){"
+    "priv.filter(function(s){return s&&s.length>=3}).sort(function(a,b){return b.length-a.length}).forEach(function(s){t=t.replace(new RegExp(esc(s),'g'),'[ukryte]')});"
+    "return t.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}/g,'[e-mail]')"
+    ".replace(/\\b(?:[0-9a-f]{0,4}:){3,7}[0-9a-f]{1,4}(?:%\\w+)?/gi,'[adres]')"
+    ".replace(/(?<![\\w])[0-9a-f]{0,4}(?::[0-9a-f]{1,4})*::(?:[0-9a-f]{1,4}:)*[0-9a-f]{0,4}/gi,function(m){return m.length>2&&/\\d/.test(m)?'[adres]':m})"
+    ".replace(/\\b(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:\\.(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}\\b/g,'[IPv4]')"
+    ".replace(/\\b[0-9a-f]{32}\\b/gi,'[id]')"
+    ".replace(/\\b(0x)?(?!00000000)[0-9a-f]{16}\\b/gi,'[id]')"
+    ".replace(/OpenThread-[0-9a-f]{4}/gi,'[sieć Thread]')}"
+    "function prep(){msg('muted','Przygotowuję...');A.disabled=W.disabled=true;"
+    "Promise.all([fetch('/dev/diag.txt',{cache:'no-store'}).then(function(r){return r.text()}),fetch('/dev/prywatne.json',{cache:'no-store'}).then(function(r){return r.json()})])"
+    ".then(function(v){OUT=anon(v[0],v[1]);P.value=OUT;P.style.display='';A.disabled=W.disabled=false;"
+    "msg('ok','Gotowe ('+Math.round(OUT.length/1024)+' KB). Sprawdź podgląd: nazwy, adresy, e-mail, sieć Wi-Fi i serwer SUPLA są zastąpione.')})"
+    ".catch(function(e){msg('err','Błąd: '+e.message)})}"
+    "var ZN=$('zn'),ZB=$('zb'),ZS=$('zs'),ZD=$('zd'),ZT=0;"
+    "function zshow(j){clearTimeout(ZT);ZD.style.display='none';ZB.disabled=j.state=='running';"
+    "if(j.state=='running'){ZS.className='muted';ZS.textContent='Odczytuję węzeł '+j.node+'... (atrybutów: '+j.attributes+', '+Math.round(j.bytes/1024)+' KB)';ZT=setTimeout(function(){zpoll('')},1000);return}"
+    "if(j.state=='error'){ZS.className='err';ZS.textContent='Węzeł '+j.node+': '+j.error;return}"
+    "if(j.state!='done'){ZS.className='muted';ZS.textContent='';return}"
+    "ZS.className=j.complete?'ok':'err';"
+    "ZS.textContent='Węzeł '+j.node+': '+(j.product||'?')+' (VID '+j.vid+', PID '+j.pid+(j.software?', firmware '+j.software:'')+'), atrybutów '+j.attributes+', pominiętych '+j.redacted+', bez odpowiedzi '+j.errors+', '+Math.round(j.bytes/1024)+' KB, '+(j.took/1000).toFixed(1)+' s'+(j.error?' - '+j.error:'')+(j.truncated?' - zrzut obcięty':'')+'. Zrzut jest w danych diagnostycznych.';"
+    "ZD.style.display=''}"
+    "function zpoll(q){fetch('/dev/zrzut'+q,{cache:'no-store'}).then(function(r){return r.json()}).then(zshow).catch(function(e){ZS.className='err';ZS.textContent='Błąd: '+e.message})}"
+    "ZB.onclick=function(){ZB.disabled=true;zpoll('?start='+ZN.value)};"
+    "zpoll('');"
+    "$('dg').onclick=prep;"
+    "A.onclick=function(){var b=new Blob([P.value],{type:'text/plain'}),a=document.createElement('a');a.href=URL.createObjectURL(b);"
+    "a.download='matter2supla-diag-anon.txt';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000)};"
+    "W.onclick=function(){if(!confirm('Wysłać zanonimizowane dane z podglądu na matter2supla-esp.zjawa.tech?'))return;W.disabled=true;msg('muted','Wysyłam...');"
+    "var body=(C.value.trim()?'=== Opis problemu ===\\n'+C.value.trim()+'\\n\\n':'')+P.value;"
+    "fetch(URL_UP,{method:'POST',headers:{'Content-Type':'text/plain'},body:body}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j})})"
+    ".then(function(j){msg('ok','Wysłano. Numer zgłoszenia: '+j.id+' (podaj go, opisując problem).')})"
+    ".catch(function(e){W.disabled=false;msg('err','Nie wysłano: '+e.message+'. Możesz pobrać plik i przesłać go inaczej.')})};"
+    "})();"
+    "</script>";
+
+// Stan zrzutu urządzenia; ?start=<węzeł> zaczyna odczyt.
+static esp_err_t dev_dump_status_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "application/json; charset=utf-8");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  const uint64_t start = query_node(req, "start");
+  if (start) dump_start(start);
+  DumpStatus ds;
+  dump_status(&ds);
+  static const char* const kStates[] = {"none", "running", "done", "error"};
+  char product[140], software[80], err[180], b[700];
+  json_str(product, sizeof(product), ds.product);
+  json_str(software, sizeof(software), ds.software);
+  json_str(err, sizeof(err), ds.error);
+  snprintf(b, sizeof(b),
+           "{\"state\":\"%s\",\"node\":\"%llu\",\"bytes\":%lu,\"attributes\":%lu,\"errors\":%lu,\"redacted\":%lu,\"took\":%lu,"
+           "\"age\":%lu,\"truncated\":%s,\"complete\":%s,\"vid\":%lu,\"pid\":%lu,\"product\":\"%s\",\"software\":\"%s\",\"error\":\"%s\"}",
+           kStates[static_cast<int>(ds.state) & 3], (unsigned long long)ds.node, (unsigned long)ds.bytes, (unsigned long)ds.attributes,
+           (unsigned long)ds.errors, (unsigned long)ds.redacted, (unsigned long)ds.took_ms, (unsigned long)ds.age_s, ds.truncated ? "true" : "false",
+           ds.state == DumpState::Done && !ds.error[0] ? "true" : "false", (unsigned long)ds.vendor_id, (unsigned long)ds.product_id, product,
+           software, err);
+  return httpd_resp_send(req, b, HTTPD_RESP_USE_STRLEN);
+}
+
+// Sam zrzut (JSON), do pobrania.
+static esp_err_t dev_dump_get(httpd_req_t* req, void*) {
+  char* buf = static_cast<char*>(heap_caps_malloc(dump_capacity(), MALLOC_CAP_SPIRAM));
+  const size_t n = buf ? dump_copy(buf, dump_capacity()) : 0;
+  if (n == 0) {
+    free(buf);
+    httpd_resp_set_status(req, "404 Not Found");
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    return httpd_resp_send(req, "brak zrzutu", HTTPD_RESP_USE_STRLEN);
+  }
+  DumpStatus ds;
+  dump_status(&ds);
+  char disp[96];
+  snprintf(disp, sizeof(disp), "attachment; filename=\"matter2supla-wezel-%llu.json\"", (unsigned long long)ds.node);
+  httpd_resp_set_type(req, "application/json; charset=utf-8");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  httpd_resp_set_hdr(req, "Content-Disposition", disp);
+  const esp_err_t r = httpd_resp_send(req, buf, n);
+  free(buf);
+  return r;
+}
+
+// Lista węzłów do zrzutu: najpierw sparowane bez kanału (zwykle nieobsługiwane), potem piloty i urządzenia z kanałami.
+static void send_dump_nodes(httpd_req_t* req) {
+  uint64_t seen[64];
+  int n = 0;
+  char b[600], places[400];
+  auto option = [&](uint64_t node, const char* desc) {
+    if (node == 0) return;
+    for (int i = 0; i < n; i++)
+      if (seen[i] == node) return;
+    if (n < 64) seen[n++] = node;
+    snprintf(b, sizeof(b), "<option value=%llu>%llu (%s)</option>", (unsigned long long)node, (unsigned long long)node, desc);
+    send(req, b);
+  };
+  uint64_t spare[8];
+  const int ns = spare_list(spare, 8);
+  for (int i = 0; i < ns; i++) option(spare[i], "sparowane bez kanału");
+  for (int r = 0; r < remote_count(); r++) {
+    const Remote* rem = remote_get(r);
+    if (!rem) continue;
+    char esc[100];
+    escape_to(esc, sizeof(esc), rem->name);
+    snprintf(places, sizeof(places), "pilot %d%s%s", r + 1, rem->name[0] ? ": " : "", esc);
+    option(rem->node, places);
+  }
+  uint64_t nodes[48];
+  const int nn = collect_nodes(nodes, 48);
+  for (int i = 0; i < nn; i++) {
+    node_summary(nodes[i], places, sizeof(places));
+    option(nodes[i], places);
+  }
+}
+
+static esp_err_t dev_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  send(req, kHead);
+  send(req, "</head><body><main><h1>Matter2Supla: diagnostyka</h1>"
+            "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/logi\">Logi</a><a class=b href=\"/mapa\">Mapa</a></nav>"
+            "<div class=box><h3>Zrzut urządzenia</h3><p class=muted>Wszystkie atrybuty wybranego urządzenia Matter (endpointy, typy, klastry, "
+            "obsługiwane funkcje i komendy, wartości): materiał do dopisania obsługi nowego typu urządzenia. Urządzenie na baterii wybudź "
+            "przyciskiem tuż przed odczytem. Zrzut trafia do danych diagnostycznych niżej. Numer seryjny, unikalny identyfikator, nazwa i miejsce "
+            "nadane w innych aplikacjach oraz klastry z danymi sieci i poświadczeniami są pomijane już w bramce.</p>"
+            "<div class=row><select id=zn>");
+  send_dump_nodes(req);
+  send(req, "</select><button type=button class=s id=zb>Odczytaj</button></div><p id=zs class=muted></p>"
+            "<a id=zd class=\"s s2\" href=\"/dev/zrzut.json\" download style=\"display:none\">Pobierz sam zrzut (JSON)</a></div>"
+            "<div class=box><h3>Dane diagnostyczne</h3><p class=muted>Wersja i stan bramki, historia startów, kanały, grupy, piloty, reguły, "
+            "ostatnia mapa sieci, zrzut urządzenia i dzienniki (bieżący, sprzed ostatniego restartu, ze startu bez Wi-Fi). Pełne dane zawierają nazwy, adresy w sieci "
+            "i dane konta SUPLA - zostaw je u siebie. Do wysłania przygotuj wersję zanonimizowaną: przeglądarka zastępuje nazwę sieci Wi-Fi, "
+            "serwer i e-mail SUPLA, nazwy kanałów i pilotów, adresy IP, adresy urządzeń i identyfikatory; przed wysłaniem widać, co wyjdzie. "
+            "Wysłane zgłoszenie trafia do autora projektu, służy tylko do diagnozy i jest usuwane po 90 dniach.</p>"
+            "<div class=row><a class=\"s s2\" href=\"/dev/diag.txt\" download>Pobierz pełne dane</a>"
+            "<button type=button class=s id=dg>Przygotuj zanonimizowane</button></div>"
+            "<p id=dm class=muted></p>"
+            "<textarea id=dp readonly style=\"display:none;width:100%;height:50vh;font:11px monospace;white-space:pre\"></textarea>"
+            "<label for=dc>Opis problemu (opcjonalnie, trafi na początek zgłoszenia)</label><textarea id=dc maxlength=2000 style=\"width:100%;height:5em\"></textarea>"
+            "<div class=row><button type=button class=\"s s2\" id=da disabled>Pobierz zanonimizowane</button>"
+            "<button type=button class=s id=dw disabled>Wyślij na matter2supla-esp.zjawa.tech</button></div></div>");
+  send(req, kDevScript);
+  send(req, "</main></body></html>");
+  return httpd_resp_send_chunk(req, nullptr, 0);
+}
+
 // ------------------------------------------------------------------------------------------------------------- /logi
 // Podgląd dziennika bramki (ostatnie wpisy z pamięci). Strona pobiera tekst z /logi.txt co 2 s.
 static esp_err_t logs_txt_get(httpd_req_t* req, void*) {
@@ -1850,6 +2184,11 @@ static Supla::EspIdfWebServer::CustomPage g_page_logs;
 static Supla::EspIdfWebServer::CustomPage g_page_logs_txt;
 static Supla::EspIdfWebServer::CustomPage g_page_map;
 static Supla::EspIdfWebServer::CustomPage g_page_map_json;
+static Supla::EspIdfWebServer::CustomPage g_page_dev;
+static Supla::EspIdfWebServer::CustomPage g_page_dev_diag;
+static Supla::EspIdfWebServer::CustomPage g_page_dev_private;
+static Supla::EspIdfWebServer::CustomPage g_page_dev_dump_status;
+static Supla::EspIdfWebServer::CustomPage g_page_dev_dump;
 
 void web_register(Supla::EspIdfWebServer* server) {
   g_server = server;
@@ -1889,6 +2228,21 @@ void web_register(Supla::EspIdfWebServer* server) {
   g_page_map_json.uri = "/mapa.json";
   g_page_map_json.getHandler = map_json_get;
   if (!server->registerCustomPage(&g_page_map_json)) ESP_LOGW(TAG, "nie zarejestrowano /mapa.json");
+  g_page_dev.uri = "/dev";
+  g_page_dev.getHandler = dev_get;
+  if (!server->registerCustomPage(&g_page_dev)) ESP_LOGW(TAG, "nie zarejestrowano /dev");
+  g_page_dev_diag.uri = "/dev/diag.txt";
+  g_page_dev_diag.getHandler = dev_diag_get;
+  if (!server->registerCustomPage(&g_page_dev_diag)) ESP_LOGW(TAG, "nie zarejestrowano /dev/diag.txt");
+  g_page_dev_private.uri = "/dev/prywatne.json";
+  g_page_dev_private.getHandler = dev_private_get;
+  if (!server->registerCustomPage(&g_page_dev_private)) ESP_LOGW(TAG, "nie zarejestrowano /dev/prywatne.json");
+  g_page_dev_dump_status.uri = "/dev/zrzut";
+  g_page_dev_dump_status.getHandler = dev_dump_status_get;
+  if (!server->registerCustomPage(&g_page_dev_dump_status)) ESP_LOGW(TAG, "nie zarejestrowano /dev/zrzut");
+  g_page_dev_dump.uri = "/dev/zrzut.json";
+  g_page_dev_dump.getHandler = dev_dump_get;
+  if (!server->registerCustomPage(&g_page_dev_dump)) ESP_LOGW(TAG, "nie zarejestrowano /dev/zrzut.json");
   if (!server->registerCustomPage(&g_page_advanced)) ESP_LOGW(TAG, "nie zarejestrowano /zaawansowane");
   if (!server->registerCustomPage(&g_page_haslo)) ESP_LOGW(TAG, "nie zarejestrowano /haslo");
   if (!server->registerCustomPage(&g_page_jsqr)) ESP_LOGW(TAG, "nie zarejestrowano /jsqr.js");

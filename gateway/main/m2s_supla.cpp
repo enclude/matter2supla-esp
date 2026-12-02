@@ -1634,6 +1634,19 @@ bool channel_run_action(int index, uint8_t action, int amount) {
 
 void supla_request_config_mode() { SuplaDevice.requestCfgMode(); }
 
+void supla_private_strings(char* ssid, size_t ssid_size, char* server, size_t server_size, char* email, size_t email_size) {
+  ssid[0] = server[0] = email[0] = 0;
+  if (!g_config) return;
+  char buf[260] = {};
+  if (g_config->getWiFiSSID(buf)) snprintf(ssid, ssid_size, "%s", buf);
+  memset(buf, 0, sizeof(buf));
+  if (g_config->getSuplaServer(buf)) snprintf(server, server_size, "%s", buf);
+  memset(buf, 0, sizeof(buf));
+  if (g_config->getEmail(buf)) snprintf(email, email_size, "%s", buf);
+}
+
+int supla_status_code() { return static_cast<int>(SuplaDevice.getCurrentStatus()); }
+
 void supla_print_status() {
   char buf[128] = {};
   if (g_config) {

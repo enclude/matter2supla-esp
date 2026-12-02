@@ -32,3 +32,18 @@ Strona nasłuchuje na porcie **3002** (zmiana: `WEBFLASHER_PORT=8080 docker comp
 Po nowym wydaniu uruchom `./fetch-release.sh` i `docker compose up -d --build` (warstwa z `ot_rcp` pochodzi z cache, więc trwa to krótko).
 
 Wersja ESP-IDF, z której powstało radio, jest widoczna na stronie obok przycisku i w `firmware/idf-version.txt` w obrazie.
+
+## Zgłoszenia diagnostyczne
+
+Usługa `diag` (`diag/diag_server.py`, sam Python bez bibliotek) przyjmuje zanonimizowane dane ze strony `/dev` panelu bramki: `POST /api/diag`, treść `text/plain`. Port usługi nie jest wystawiony; ruch idzie przez nginx strony, który dodaje nagłówek CORS (strona bramki ma inne pochodzenie) i ogranicza liczbę zgłoszeń. Usługa sprawdza, czy treść to dane bramki, i zapisuje ją jako plik `<data>-<czas>-<losowe>.txt` w wolumenie `diag-data`; nazwa pliku jest numerem zgłoszenia zwracanym do panelu. Adresów IP i nagłówków nie zapisuje.
+
+Ograniczenia (zmienne środowiskowe usługi): zgłoszenie do 512 KB (`DIAG_MAX_BODY`), 30 zgłoszeń na godzinę łącznie (`DIAG_MAX_PER_HOUR`), najwyżej 1000 plików i 200 MB (`DIAG_MAX_FILES`, `DIAG_MAX_TOTAL_MB`), pliki starsze niż 90 dni są usuwane (`DIAG_KEEP_DAYS`). Dodatkowo nginx: 6 zgłoszeń na minutę.
+
+Podgląd zgłoszeń: `http://<adres-serwera>:3003` (lista plików, tylko do odczytu; port zmienia `DIAG_VIEW_PORT`). Nginx wpuszcza tam tylko adresy prywatne (sieć lokalna), a portu **nie podpina się** pod serwer pośredniczący (NPM) - publiczna domena pokazuje wyłącznie stronę do wgrywania i `/api/diag`. Gdy serwer ma publiczny adres, zablokuj port 3003 na zaporze.
+
+Odczyt z konsoli serwera:
+
+```bash
+docker compose exec diag ls -l /data
+docker compose exec diag cat /data/<numer>.txt
+```

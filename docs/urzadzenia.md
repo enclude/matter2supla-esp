@@ -102,6 +102,10 @@ W Zaawansowanych (sekcja „Nazwy kanałów”) każdy kanał może dostać nazw
 - Limit aktywnych węzłów kontrolera ustawiono na 64 (koszt pamięci ok. 45 B na slot); kanałów w rejestrze jest do 64 (protokół SUPLA dopuszcza 128).
 - **Liczbę urządzeń ogranicza pula sesji Matter**, nie kanały: bramka trzyma stałą sesję z każdym urządzeniem (także gdy jego pakiety idą przez routery Thread). Pula ma 64 miejsca (domyślnie było 17), czyli ok. 60 urządzeń; tyle samo pozycji ma tablica usług mDNS, w której bramka ogłasza urządzenia Thread; grupa świateł nie zajmuje sesji, każda żarówka w niej tak.
 
+## Urządzenie nieobsługiwane
+
+Urządzenie, którego typu bramka nie zna, zostaje sparowane bez kanału. Żeby można było dopisać jego obsługę, otwórz w panelu `http://<adres-bramki>/dev`, wybierz węzeł w sekcji „Zrzut urządzenia” i kliknij „Odczytaj” (urządzenie na baterii najpierw wybudź przyciskiem). Zrzut zawiera wszystkie endpointy, klastry, funkcje i wartości urządzenia, bez numeru seryjnego i danych sieci; dołącz go do zgłoszenia (plik JSON albo wysłane dane diagnostyczne z numerem zgłoszenia). Szczegóły: [panel.md](panel.md#dane-diagnostyczne-dev).
+
 ## Znane ograniczenia
 
 - ALPSTUGA ma klaster OnOff na endpointcie z pomiarami; w jednej z pierwszych wersji rozpoznawania powstał z niego zbędny przekaźnik. Obecne rozpoznawanie pomija przekaźnik dla węzłów z czujnikami.
