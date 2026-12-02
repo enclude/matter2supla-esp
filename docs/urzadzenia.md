@@ -16,6 +16,7 @@ Typ urządzenia bramka rozpoznaje sama po parowaniu: czyta listę klastrów każ
 | BooleanState (0x0045), typ urządzenia „kontaktron” (0x0015) | czujnik otwarcia drzwi (funkcję można zmienić w Cloud na okno itp.) | wartość „zamknięte” = true; **niesprawdzone na sprzęcie**, w razie odwróconego stanu użyj w SUPLA odwrócenia logiki |
 | OccupancySensing (0x0406), bit 0 | czujnik ruchu | **niesprawdzone na sprzęcie** (np. IKEA MYGGSPRAY) |
 | PowerSource (0x002F), BatPercentRemaining | poziom baterii kanału | tylko urządzenia bateryjne |
+| Switch (0x003B), typ Generic Switch | bez kanału: pilot, akcje lokalne | przycisk podwójny i pokrętło BILRESA, patrz [Piloty](#piloty-i-akcje-lokalne) |
 
 ## Grupy świateł (wiele żarówek w jednym kanale)
 
@@ -27,7 +28,7 @@ Grupa to **jeden kanał SUPLA** sterujący kilkoma żarówkami (do 8 w grupie, d
 - **Zmiana przypisania do grup:** Zaawansowane, sekcja „Grupy świateł”: przy każdej żarówce pola wyboru grup jej rodzaju; zaznaczenie dodaje do grupy, odznaczenie usuwa (przeniesienie = odznacz jedną, zaznacz drugą). Zapis jednym przyciskiem, potem restart bramki. Żarówka bez grupy i bez własnego kanału zostaje na liście jako „bez grupy i bez kanału” (do 16 pozycji), więc można ją przypisać z powrotem bez ponownego parowania. Żarówka z własnym kanałem zachowuje go także po dodaniu do grupy. Sprawdzone na bramce (2026-12-01): usunięcie żarówki z grupy i ponowne dodanie.
 - **Dodawanie żarówek:** przy parowaniu wybierz w panelu „Kanał SUPLA dla żarówki” -> „dołącz do grupy N” (konsola: `m2s pair <kod> auto group <N>`). Rodzaj żarówki (biel albo RGB) musi pasować do grupy, inaczej parowanie kończy się komunikatem o niezgodności. Żarówka, która już ma własny kanał, zostaje przy nim; do grupy można dodać ją ręcznie: `m2s group add <N> <węzeł> <endpoint> cct|rgb` (będzie wtedy w obu kanałach). Skład grupy zmienia się po restarcie.
 - **Numeracja:** w panelu grupy są numerowane od 1, w konsoli od 0 (`group 0` to „Grupa 1”).
-- **Nie sprawdzone na sprzęcie z wieloma żarówkami** (testowano tylko pojedyncze światła); `m2s group list` pokazuje skład grup.
+- **Sprawdzone na sprzęcie:** dwie grupy żarówek KAJPLATS WS (4 i 2 żarówki), sterowane z panelu i pilotami BILRESA; grup RGB nie sprawdzano. `m2s group list` pokazuje skład grup.
 
 ## Zamiana i odłączanie urządzeń
 

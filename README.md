@@ -31,7 +31,7 @@ Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome 
 Szczegóły, ograniczenia i to, czego jeszcze nie ma: [docs/urzadzenia.md](docs/urzadzenia.md).
 
 Poza kanałami bramka ma:
-- **panel WWW** (HTTP, hasło): Wi-Fi, konto SUPLA, lista kanałów, parowanie ze zdjęcia kodu QR lub kodem ręcznym, aktualizacja firmware (OTA z adresu HTTPS); patrz [docs/panel.md](docs/panel.md),
+- **panel WWW** (HTTP, hasło): Wi-Fi, konto SUPLA, lista kanałów, parowanie ze zdjęcia kodu QR lub kodem ręcznym, aktualizacja firmware (z wydań GitHub jednym przyciskiem, z własnego adresu HTTPS albo z pliku), dziennik i historia startów; patrz [docs/panel.md](docs/panel.md),
 
   ![Panel: urządzenia Matter](docs/img/panel-matter.png)
 
@@ -41,9 +41,10 @@ Poza kanałami bramka ma:
 - **dane diagnostyczne** na ukrytej stronie `/dev`: plik do pobrania albo zanonimizowane zgłoszenie wysyłane na stronę projektu, zrzut wszystkich atrybutów urządzenia (do dopisania obsługi nowego typu) i ślad ostatniej awarii,
 - **mapę sieci Thread** w panelu (`/mapa`): graf i tabela łączy między bramką, routerami i urządzeniami na baterii z jakością łącza, jak w Zigbee2MQTT,
 - **automatyczne rozpoznawanie typu urządzenia** przy parowaniu (klastry Matter -> rodzaje kanałów),
-- **konsolę szeregową** z komendami `matter esp m2s ...`.
+- **konsolę szeregową** z komendami `matter esp m2s ...` (gdy przy starcie do portu USB S3 podłączony jest komputer),
+- **grupy świateł**: jeden kanał SUPLA dla kilku żarówek; patrz [docs/urzadzenia.md](docs/urzadzenia.md#grupy-świateł-wiele-żarówek-w-jednym-kanale).
 
-Nie ma jeszcze: kopii zapasowych, podpisu OTA. Grupy świateł (jeden kanał SUPLA dla kilku żarówek) już są: [docs/urzadzenia.md](docs/urzadzenia.md).
+Nie ma jeszcze: kopii zapasowych ustawień, podpisu obrazów OTA.
 
 ## Połączenie płytek
 
@@ -59,7 +60,7 @@ Wynik: `out/gateway/gateway-esp32s3.bin` (scalony obraz, wgrywany od adresu 0), 
 
 Wgranie:
 - **z przeglądarki:** <https://matter2supla-esp.zjawa.tech> (źródła strony: `webflasher/`),
-- **aktualizacja bez kasowania ustawień:** sama aplikacja od adresu `0x30000` (`esptool write-flash 0x30000 <app.bin>`) albo przez panel (`/ota`, plik musi być dostępny pod adresem HTTPS). Parowania Matter, dataset Thread i konfiguracja SUPLA zostają.
+- **aktualizacja bez kasowania ustawień:** sama aplikacja od adresu `0x30000` (`esptool write-flash 0x30000 <app.bin>`) albo przez panel (`/ota`: najnowsze wydanie z GitHuba, własny adres HTTPS albo plik `gateway-esp32s3-app.bin` wskazany w przeglądarce). Parowania Matter, dataset Thread i konfiguracja SUPLA zostają.
 
 Układ pamięci flash: aplikacja `ota_0` od `0x30000` (4 MB) i `ota_1` od `0x430000`, dane OTA od `0x29000`.
 

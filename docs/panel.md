@@ -14,7 +14,7 @@ Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powin
 | `/logi` | dziennik bramki: ostatnie wpisy z pamięci (giną po restarcie), odświeżane co 2 s, z przyciskami „Wstrzymaj” i „Pobierz” (`/logi.txt`). Pomija wpisy o każdym pakiecie Matter i skanowaniu Bluetooth; ostrzeżenia i błędy są zawsze. Przydatny przy nieudanym parowaniu. Przy każdym restarcie programowym (aktualizacja, zmiana ustawień, awaria radia) bramka zapisuje koniec dziennika w pamięci trwałej: odnośnik „dziennik sprzed ostatniego restartu” (`/logi.txt?restart`). Pod dziennikiem jest historia ostatnich 16 startów bramki zapisana w pamięci trwałej (przyczyna resetu, czy było Wi-Fi, czas pracy, siła sygnału, liczba i powód rozłączeń Wi-Fi): pokazuje, co działo się, gdy bramka była niedostępna, np. restarty w pętli albo spadki napięcia. Gdy bramka przez 30 s od startu nie dostanie adresu z sieci, zapisuje w pamięci trwałej początek i koniec dziennika oraz etap startu; po następnym starcie jest on pod odnośnikiem „dziennik ostatniego startu bez Wi-Fi” (`/logi.txt?start`). Może zawierać adresy urządzeń w sieci |
 | `/mapa` | mapa sieci Thread: graf połączeń (bramka, routery, urządzenia na baterii przy swoim routerze, linie w kolorze jakości łącza) i tabela łączy. Dane zbiera bramka diagnostyką sieci Thread po otwarciu strony albo przyciskiem „Odśwież mapę” (ok. 0,5-5 s); urządzenia są podpisane nazwami z panelu (dopasowanie po adresach z rejestru SRP). Jakość łącza w skali 0-3 dla obu kierunków, sygnał w dBm dla urządzeń w zasięgu bramki. Router, który nie odpowiada (np. wyłączone gniazdko), jest pokazany osobno. Kliknięcie w urządzenie na grafie zostawia tylko jego łącza; łącza między routerami można ukryć |
 | `/haslo` | hasło panelu |
-| `/dev` | strona ukryta (bez odnośnika w nawigacji, otwiera się po wpisaniu adresu): dane diagnostyczne bramki w jednym pliku tekstowym - wersja, przyczyna startu, pamięć, Wi-Fi, Thread, stan SUPLA, historia startów, kanały, grupy, piloty, reguły, ostatnia mapa sieci, zrzut urządzenia i dzienniki (bieżący, sprzed restartu, ze startu bez Wi-Fi). Szczegóły niżej w sekcji [Dane diagnostyczne](#dane-diagnostyczne-dev) |
+| `/dev` | strona ukryta (bez odnośnika w nawigacji, otwiera się po wpisaniu adresu): dane diagnostyczne bramki w jednym pliku tekstowym - wersja, przyczyna startu, pamięć, Wi-Fi, Thread, stan SUPLA, historia startów, kanały, grupy, piloty, reguły, ostatnia mapa sieci, zrzut urządzenia, ślad ostatniej awarii i dzienniki (bieżący, sprzed restartu, ze startu bez Wi-Fi). Szczegóły niżej w sekcji [Dane diagnostyczne](#dane-diagnostyczne-dev) |
 
 ### Zrzuty ekranu
 
@@ -40,8 +40,6 @@ Akcje lokalne (`/akcje`: gesty przycisku podwójnego i pokrętła BILRESA z przy
 
 <img src="img/panel-akcje-telefon.png" alt="Panel: akcje lokalne na telefonie" width="360">
 
-Aktualizacja firmware (`/ota`) i hasło panelu (`/haslo`). Pod wersją panel podaje przyczynę ostatniego startu bramki (włączenie zasilania, restart programowy, błąd oprogramowania, watchdog) i czas pracy; na zrzucie rozwinięta sekcja „Aktualizacja z pliku”:
-
 Mapa sieci Thread (`/mapa`): bramka w środku, routery (żarówki, gniazdka) na niebiesko, urządzenia na baterii na szaro przy swoim routerze:
 
 ![Panel: mapa sieci Thread](img/panel-mapa.png)
@@ -49,6 +47,12 @@ Mapa sieci Thread (`/mapa`): bramka w środku, routery (żarówki, gniazdka) na 
 Strona ukryta `/dev`: zrzut urządzenia (tu żarówka KAJPLATS) i dane diagnostyczne do pobrania albo wysłania:
 
 ![Panel: diagnostyka /dev](img/panel-dev.png)
+
+Dziennik (`/logi`), tu wstrzymany; na zrzucie adresy w dzienniku są zamaskowane. Pod dziennikiem historia startów:
+
+![Panel: dziennik](img/panel-logi.png)
+
+Aktualizacja firmware (`/ota`) i hasło panelu (`/haslo`). Pod wersją panel podaje przyczynę ostatniego startu bramki (włączenie zasilania, restart programowy, błąd oprogramowania, watchdog) i czas pracy; na zrzucie rozwinięta sekcja „Aktualizacja z pliku”:
 
 ![Panel: OTA](img/panel-ota.png)
 
@@ -60,7 +64,9 @@ Strona `/` (ustawienia SUPLA i Wi-Fi) pochodzi z portu `supla-device` i zawiera 
 
 Strona przydaje się przy zgłaszaniu problemu i przy prośbie o obsługę nowego urządzenia. Wpisz w pasku adresu `http://<adres-bramki>/dev`.
 
-**Zrzut urządzenia** - materiał do dopisania obsługi nowego typu. Wybierz węzeł (na początku listy są urządzenia sparowane bez kanału, czyli zwykle nieobsługiwane) i kliknij „Odczytaj”. Bramka odczytuje z urządzenia wszystkie endpointy, klastry i atrybuty: typy urządzenia, obsługiwane funkcje (FeatureMap), listy atrybutów i komend oraz bieżące wartości (zakresy, jednostki, tryby). Urządzenie na baterii odpowiada dopiero po wybudzeniu, więc naciśnij na nim przycisk tuż przed odczytem (bramka czeka do 1,5 min). Wynik ma format JSON zgodny ze zrzutami projektu [matter2supla-linux-device](https://github.com/enclude/matter2supla-linux-device) (klucze `endpoint/klaster/atrybut`, wczytywane komendą `import_test_node` serwera matter-server), więc obsługę można rozwijać bez fizycznego urządzenia. Już w bramce pomijane są: numer seryjny, unikalny identyfikator, nazwa i miejsce nadane w innych aplikacjach oraz klastry z danymi sieci i poświadczeniami (AccessControl, NetworkCommissioning, diagnostyka sieci, OperationalCredentials, GroupKeyManagement); ich ścieżki są wypisane w `redacted_paths`. Zrzut trafia do danych diagnostycznych (pełnych i zanonimizowanych); osobno można go pobrać jako `/dev/zrzut.json`. Bramka pamięta jeden, ostatni zrzut, do restartu.
+**Zrzut urządzenia** - materiał do dopisania obsługi nowego typu. Wybierz węzeł (na początku listy są urządzenia sparowane bez kanału, czyli zwykle nieobsługiwane) i kliknij „Odczytaj”. Bramka odczytuje z urządzenia wszystkie endpointy, klastry i atrybuty: typy urządzenia, obsługiwane funkcje (FeatureMap), listy atrybutów i komend oraz bieżące wartości (zakresy, jednostki, tryby). Urządzenie na baterii odpowiada dopiero po wybudzeniu, więc naciśnij na nim przycisk tuż przed odczytem (bramka czeka do 1,5 min). Wynik ma format JSON zgodny ze zrzutami projektu [matter2supla-linux-device](https://github.com/enclude/matter2supla-linux-device) (klucze `endpoint/klaster/atrybut`, wczytywane komendą `import_test_node` serwera matter-server), więc obsługę można rozwijać bez fizycznego urządzenia. Już w bramce pomijane są: numer seryjny, unikalny identyfikator, nazwa i miejsce nadane w innych aplikacjach oraz klastry z danymi sieci i poświadczeniami (AccessControl, NetworkCommissioning, diagnostyka sieci, OperationalCredentials, GroupKeyManagement); ich ścieżki są wypisane w `redacted_paths`. Zrzut trafia do danych diagnostycznych (pełnych i zanonimizowanych); osobno można go pobrać jako `/dev/zrzut.json`. Bramka pamięta jeden, ostatni zrzut, do restartu. Sprawdzone na sprzęcie: żarówki KAJPLATS (128 atrybutów, ok. 2 s, te same ścieżki co w zrzutach projektu linuksowego) i pilot BILRESA (135 atrybutów, ok. 10 s po wybudzeniu).
+
+**Ostatnia awaria:** gdy bramka zrestartuje się przez błąd oprogramowania, zapisuje zrzut pamięci (partycja `coredump`). Dane diagnostyczne zawierają z niego nazwę zadania, adres błędu i ślad stosu; adresy rozwija się na pliku `controller.elf` tej samej wersji (np. `xtensa-esp32s3-elf-addr2line -pfiaC -e controller.elf <adresy>`). Zrzut zostaje do następnej awarii.
 
 **Dane diagnostyczne:**
 

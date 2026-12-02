@@ -5,7 +5,7 @@ Opis projektu i szybki start są w [głównym README](../README.md). Tu jest spi
 | Dokument | Zawartość |
 | --- | --- |
 | [urzadzenia.md](urzadzenia.md) | obsługiwane urządzenia, mapowanie na kanały SUPLA, grupy świateł, akcje lokalne pilotów i czujników, ograniczenia |
-| [panel.md](panel.md) | panel WWW (wszystkie strony i zrzuty), hasło, dziennik, komendy konsoli |
+| [panel.md](panel.md) | panel WWW (wszystkie strony i zrzuty), hasło, dziennik, dane diagnostyczne (`/dev`), komendy konsoli |
 | [parowanie.md](parowanie.md) | parowanie z panelu i z konsoli, reset urządzeń |
 | [aktualizacje.md](aktualizacje.md) | wydania GitHub, aktualizacje OTA (z GitHuba, z adresu, z pliku), rollback |
 | [okablowanie.md](okablowanie.md) | połączenie S3 i C5, zasilanie, schemat |
@@ -29,6 +29,14 @@ Zaawansowane (`/zaawansowane`): zamiana i odłączanie urządzeń, grupy świate
 Mapa sieci Thread (`/mapa`): kto z kim jest połączony i jak dobre jest łącze, jak w Zigbee2MQTT.
 
 ![Panel: mapa sieci Thread](img/panel-mapa.png)
+
+Dziennik (`/logi`): ostatnie wpisy z pamięci bramki i historia 16 startów (przyczyna, Wi-Fi, czas pracy, sygnał).
+
+![Panel: dziennik](img/panel-logi.png)
+
+Diagnostyka (`/dev`, strona ukryta): zrzut wszystkich atrybutów urządzenia i dane diagnostyczne do pobrania albo wysłania.
+
+![Panel: diagnostyka](img/panel-dev.png)
 
 Aktualizacja firmware (`/ota`): z wydania GitHub, z własnego adresu albo z pliku.
 

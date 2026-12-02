@@ -17,3 +17,14 @@ Wnioski:
 ## Aktualizacja (stan 2026-11-29)
 
 Firmware z panelem, hasłem, światłami i czujnikami przy siedmiu węzłach (gniazdka, żarówki, czujniki) pracuje stabilnie; wolna pamięć wewnętrzna zmierzona wcześniej przy dwóch gniazdkach wynosiła ok. 100 KB (minimum 83-85 KB, największy blok 43-45 KB). Pomiaru przy pełnym zestawie jeszcze nie wykonano; przed dalszą rozbudową (piloty, grupy) trzeba go powtórzyć. Przełączenie na jeden układ C5 odpada (mniej SRAM, jedna antena).
+
+## Pomiar 2026-12-02 (wersja 0.1.13)
+
+Pełny zestaw z bramki testowej: 8 kanałów SUPLA (dwie grupy świateł z 6 żarówkami, gniazdko z licznikiem, czujnik temperatury i wilgotności, czujnik zalania, dwa pojedyncze światła), 2 piloty BILRESA, 13 węzłów Matter. Odczyt z danych diagnostycznych (`/dev`) po ok. 20 min pracy:
+
+| Wolna pamięć wewnętrzna | Minimum od startu | Największy blok | PSRAM wolna |
+| --- | --- | --- | --- |
+| 128 KB | 96 KB | 68 KB | 7396 KB (z 8 MB) |
+
+Mapa sieci (ok. 8 KB) i zrzut urządzenia (bufor 128 KB) są w PSRAM i nie zmieniają wolnej pamięci wewnętrznej.
+

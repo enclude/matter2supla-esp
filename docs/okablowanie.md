@@ -42,6 +42,8 @@ Pobór: C5 jako radio to ok. 100 mA, S3 z Wi-Fi do ok. 350 mA; zasilacz 5 V / 1 
 
 Wspólna masa (GND) jest wymagana zawsze.
 
+Bramka może pracować z ładowarki USB, bez komputera. Konsola szeregowa jest wtedy wyłączona (włącza się tylko, gdy przy starcie do portu USB S3 podłączony jest komputer), a dziennik jest w panelu (`/logi`). Wersje starsze niż 0.1.11 nie startowały bez komputera na tym porcie.
+
 ## Płytka drukowana
 
 Płytka-nośnik na oba devkity (USB-C do zasilania, reset i boot C5 sterowane z S3, diody blokujące prąd wsteczny) jest w [hardware/](../hardware/README.md), razem z plikami do zamówienia w JLCPCB. **Projekt jest niesprawdzony na sprzęcie.**
