@@ -26,6 +26,10 @@ Zaawansowane (`/zaawansowane`): zamiana i odłączanie urządzeń, grupy świate
 
 ![Panel: zaawansowane](img/panel-zaawansowane.png)
 
+Mapa sieci Thread (`/mapa`): kto z kim jest połączony i jak dobre jest łącze, jak w Zigbee2MQTT.
+
+![Panel: mapa sieci Thread](img/panel-mapa.png)
+
 Aktualizacja firmware (`/ota`): z wydania GitHub, z własnego adresu albo z pliku.
 
 ![Panel: aktualizacja firmware](img/panel-ota.png)

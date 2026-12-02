@@ -48,7 +48,7 @@ Pilot Matter (typ Generic Switch, np. IKEA BILRESA) **nie dostaje kanału SUPLA*
 | Pilot | Gesty | Stan |
 | --- | --- | --- |
 | BILRESA przycisk podwójny (E2489 / E2622) | przyciski I i O: krótko, podwójnie, przytrzymanie (6 gestów) | sprawdzone na sprzęcie |
-| BILRESA pokrętło (E2490 / E2704) | 3 kanały pilota: obrót w prawo, obrót w lewo, wciśnięcie, wciśnięcie podwójne, przytrzymanie (15 gestów) | **niesprawdzone na sprzęcie** (napisane według opisu urządzenia) |
+| BILRESA pokrętło (E2490 / E2704) | 3 kanały pilota: obrót w prawo, obrót w lewo, wciśnięcie, wciśnięcie podwójne, przytrzymanie (15 gestów) | sprawdzone na sprzęcie |
 
 Parowanie jak każdego urządzenia, z typem „rozpoznaj automatycznie”; bramka po nim się nie restartuje. Pilot innego układu (inna liczba przycisków) zostaje sparowany, ale bez obsługi.
 
@@ -61,12 +61,12 @@ Parowanie jak każdego urządzenia, z typem „rozpoznaj automatycznie”; bramk
 | biel: następna (ciepła -> neutralna -> zimna) | tak | - |
 | lokalizuj (urządzenie miga przez 10 s) | tak | tak |
 
-- Każdy gest może sterować innym kanałem. Przycisk „Układ domyślny” wypełnia wszystkie gesty jednym kanałem: I krótko włącza, O krótko wyłącza, przytrzymanie I rozjaśnia, przytrzymanie O ściemnia, podwójne I daje biel zimniejszą, podwójne O cieplejszą.
+- Każdy gest może sterować innym kanałem. Przycisk „Układ domyślny” wypełnia wszystkie gesty jednym kanałem. Przycisk podwójny: I krótko włącza, O krótko wyłącza, przytrzymanie I rozjaśnia, przytrzymanie O ściemnia, podwójne I daje biel zimniejszą, podwójne O cieplejszą. Pokrętło (każdy z 3 kanałów pilota): obrót w prawo rozjaśnia, w lewo ściemnia, wciśnięcie przełącza, podwójne wciśnięcie daje jasność 100 %, przytrzymanie zmienia biel na następną. Każdy kanał pokrętła może sterować innym światłem.
 - Przytrzymanie z akcją krokową (jaśniej, ciemniej, biel cieplej, biel zimniej) powtarza krok co 0,4 s, dopóki przycisk jest trzymany (najdłużej 10 s). Obrót pokrętła z akcją krokową zmienia wartość o 4 % na ząbek.
 - Gdy przycisk ma akcję także na podwójne naciśnięcie, pojedyncze działa z krótkim opóźnieniem, bo pilot czeka na drugie naciśnięcie. Bez akcji „podwójnie” i „przytrzymanie” krótkie naciśnięcie działa od razu.
 - Zmiana wykonana pilotem jest widoczna w SUPLA tak jak zmiana wykonana na samym urządzeniu.
 - Naciśnięcia sprzed startu bramki nie są odtwarzane: po restarcie bramka pomija zdarzenia, które pilot zgłosił wcześniej.
-- „Lokalizuj” przy pilocie wysyła polecenie Identify (10 s): pilot sygnalizuje się diodą. Sprawdzone na przycisku podwójnym, odpowiedź po 0,1-1,5 s.
+- „Lokalizuj” przy pilocie wysyła polecenie Identify (10 s): pilot sygnalizuje się diodą. Pilot śpi, więc reaguje z opóźnieniem (na przycisku podwójnym 0,1-1,5 s).
 - „Usuń pilota” usuwa pilota i jego akcje z bramki, ale go nie rozparowuje: węzeł zostaje na liście urządzeń zapasowych.
 - Pilotów może być do 8. Każdy zajmuje jedną sesję Matter.
 
@@ -107,5 +107,5 @@ W Zaawansowanych (sekcja „Nazwy kanałów”) każdy kanał może dostać nazw
 - ALPSTUGA ma klaster OnOff na endpointcie z pomiarami; w jednej z pierwszych wersji rozpoznawania powstał z niego zbędny przekaźnik. Obecne rozpoznawanie pomija przekaźnik dla węzłów z czujnikami.
 - BooleanState bez typu urządzenia (nieznany typ) zostaje czujnikiem zalania. Typ urządzenia bramka czyta z klastra Descriptor przy parowaniu.
 - Brak obsługi TVOC, PM10 i AirQuality.
-- Piloty: pokrętło BILRESA niesprawdzone na sprzęcie; nie sprawdzono jeszcze opóźnienia pierwszego naciśnięcia po długiej bezczynności pilota; pilot nie ma kanału w SUPLA (nie wyzwala scen w Cloud).
+- Piloty: nie sprawdzono jeszcze opóźnienia pierwszego naciśnięcia po długiej bezczynności pilota; pilot nie ma kanału w SUPLA (nie wyzwala scen w Cloud).
 - Tylko jeden border router (bramka sama jest nim); nie sprawdzano współpracy z innym.

@@ -26,7 +26,7 @@ Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome 
 | IKEA TIMMERFLOTTE | temperatura i wilgotność, bateria |
 | IKEA ALPSTUGA | CO2 (ppm), PM2.5 (µg/m³), temperatura i wilgotność |
 | IKEA KLIPPBOK | czujnik zalania, bateria |
-| IKEA BILRESA przycisk podwójny | bez kanału SUPLA: akcje lokalne na kanałach bramki (pokrętło BILRESA niesprawdzone) |
+| IKEA BILRESA (przycisk podwójny i pokrętło) | bez kanału SUPLA: akcje lokalne na kanałach bramki |
 
 Szczegóły, ograniczenia i to, czego jeszcze nie ma: [docs/urzadzenia.md](docs/urzadzenia.md).
 
@@ -38,6 +38,7 @@ Poza kanałami bramka ma:
   Na telefonie (widok Pixel 9a) wiersze kanałów zamieniają się w karty: [zrzut](docs/img/panel-matter-telefon.png).
 
 - **akcje lokalne** pilotów (IKEA BILRESA) i czujników (zalanie, ruch, otwarcie): gest pilota albo zmiana stanu czujnika steruje wybranym kanałem bramki (włącz, wyłącz, przełącz, jaśniej, ciemniej, zmiana bieli, lokalizuj) bez serwera SUPLA; patrz [docs/urzadzenia.md](docs/urzadzenia.md#piloty-i-akcje-lokalne),
+- **mapę sieci Thread** w panelu (`/mapa`): graf i tabela łączy między bramką, routerami i urządzeniami na baterii z jakością łącza, jak w Zigbee2MQTT,
 - **automatyczne rozpoznawanie typu urządzenia** przy parowaniu (klastry Matter -> rodzaje kanałów),
 - **konsolę szeregową** z komendami `matter esp m2s ...`.
 

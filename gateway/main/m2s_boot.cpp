@@ -7,6 +7,7 @@
 #include <esp_netif.h>
 #include <esp_system.h>
 #include <esp_heap_caps.h>
+#include <esp_log.h>
 #include <esp_wifi.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,13 +87,13 @@ void boot_stage(const char* stage) { g_stage = stage; }
 constexpr size_t kFailHead = 3000, kFailTail = 5000;
 
 // Bez Wi-Fi nie ma jak podejrzeć dziennika, więc jego początek i koniec trafiają do NVS (do odczytu po następnym starcie).
-static void save_fail_log(uint16_t mark) {
+static void save_log(const char* key, const char* header) {
   const size_t cap = log_capacity();
   char* buf = static_cast<char*>(heap_caps_malloc(cap, MALLOC_CAP_SPIRAM));
   char* out = static_cast<char*>(heap_caps_malloc(kFailHead + kFailTail + 96, MALLOC_CAP_SPIRAM));
   if (buf && out) {
     const size_t n = log_copy(buf, cap);
-    size_t o = snprintf(out, 96, "[zapis po %u s pracy bez Wi-Fi, etap startu: %s]\n", (unsigned)mark, g_stage);
+    size_t o = snprintf(out, 96, "%s", header);
     if (n <= kFailHead + kFailTail) {
       memcpy(out + o, buf, n);
       o += n;
@@ -105,12 +106,34 @@ static void save_fail_log(uint16_t mark) {
     }
     nvs_handle_t h;
     if (nvs_open(kNs, NVS_READWRITE, &h) == ESP_OK) {
-      if (nvs_set_blob(h, kFailKey, out, o) == ESP_OK) nvs_commit(h);
+      if (nvs_set_blob(h, key, out, o) == ESP_OK) nvs_commit(h);
       nvs_close(h);
     }
   }
   free(buf);
   free(out);
+}
+
+static void save_fail_log(uint16_t mark) {
+  char header[96];
+  snprintf(header, sizeof(header), "[zapis po %u s pracy bez Wi-Fi, etap startu: %s]\n", (unsigned)mark, g_stage);
+  save_log(kFailKey, header);
+}
+
+// Restart programowy (esp_restart): dziennik sprzed restartu, żeby dało się ustalić, kto i dlaczego zrestartował bramkę.
+static void save_restart_log() {
+  char header[96];
+  snprintf(header, sizeof(header), "[zapis przy restarcie programowym po %lu s pracy]\n", (unsigned long)(esp_log_timestamp() / 1000));
+  save_log("rstlog", header);
+}
+
+size_t boot_restart_log(char* out, size_t max) {
+  nvs_handle_t h;
+  size_t len = max;
+  if (nvs_open(kNs, NVS_READONLY, &h) != ESP_OK) return 0;
+  if (nvs_get_blob(h, "rstlog", out, &len) != ESP_OK) len = 0;
+  nvs_close(h);
+  return len;
 }
 
 size_t boot_fail_log(char* out, size_t max) {
@@ -175,6 +198,7 @@ void boot_log_start() {
   for (int i = 0; i < n && g_count < kBootHistory; i++) g_hist[g_count++] = old[i];
   save();
   xTaskCreate(boot_task, "m2s_boot", 3072, nullptr, 2, nullptr);
+  esp_register_shutdown_handler(save_restart_log);
 }
 
 int boot_history(BootRecord* out, int max) {

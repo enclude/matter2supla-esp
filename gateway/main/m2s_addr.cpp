@@ -323,6 +323,19 @@ bool addr_is_fallback(uint64_t node) {
   return result;
 }
 
+uint64_t addr_own_cfid() { return g_own_cfid; }
+
+uint64_t addr_find_node(const uint8_t* addr) {
+  if (!g_mutex) return 0;
+  uint64_t node = 0;
+  xSemaphoreTake(g_mutex, portMAX_DELAY);
+  for (int i = 0; i < g_count && !node; i++)
+    for (int a = 0; a < g_saved[i].count && a < kMaxAddrs; a++)
+      if (g_saved[i].cfid == g_own_cfid && memcmp(g_saved[i].addr[a], addr, 16) == 0) node = g_saved[i].node;
+  xSemaphoreGive(g_mutex);
+  return node;
+}
+
 void addr_dump() {
   if (!g_mutex) return;
   xSemaphoreTake(g_mutex, portMAX_DELAY);

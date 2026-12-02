@@ -20,5 +20,9 @@ void addr_start();
 void addr_dump();
 // true, gdy węzeł jest teraz osiągany z zapamiętanego adresu (brak go w SRP).
 bool addr_is_fallback(uint64_t node);
+// Skrócony identyfikator fabric bramki (0, dopóki nieznany).
+uint64_t addr_own_cfid();
+// Węzeł, którego zapamiętany adres IPv6 (16 bajtów) jest równy podanemu; 0, gdy brak.
+uint64_t addr_find_node(const uint8_t* addr);
 
 }  // namespace m2s

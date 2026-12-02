@@ -34,5 +34,7 @@ void boot_stage(const char* stage);
 // Zapisany w NVS wycinek dziennika z ostatniego startu, w którym bramka nie dostała adresu z sieci (początek i koniec logu
 // po 30, 60, 120 i 300 s pracy bez Wi-Fi). Zwraca liczbę bajtów, 0 = brak.
 size_t boot_fail_log(char* out, size_t max);
+// Dziennik zapisany przy ostatnim restarcie programowym (esp_restart). Zwraca liczbę bajtów, 0 = brak.
+size_t boot_restart_log(char* out, size_t max);
 
 }  // namespace m2s

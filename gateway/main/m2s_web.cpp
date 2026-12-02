@@ -26,6 +26,7 @@
 #include "m2s_auth.h"
 #include "m2s_boot.h"
 #include "m2s_log.h"
+#include "m2s_map.h"
 #include "m2s_matter.h"
 #include "m2s_pair.h"
 #include "m2s_remote.h"
@@ -373,7 +374,7 @@ static const char kPairScript[] =
 // Odnośnik do akcji lokalnych w nawigacji: widoczny dopiero, gdy jest sparowany jakiś pilot.
 static void send_actions_link(httpd_req_t* req) {
   if (remote_count() > 0 || rules_available()) send(req, "<a class=b href=\"/akcje\">Akcje</a>");
-  send(req, "<a class=b href=\"/logi\">Logi</a>");
+  send(req, "<a class=b href=\"/mapa\">Mapa</a><a class=b href=\"/logi\">Logi</a>");
 }
 
 // Komunikat jednej akcji panelu (np. zamiana kanału w grupę), pokazywany na górze strony do restartu bramki.
@@ -1377,7 +1378,7 @@ static esp_err_t actions_get(httpd_req_t* req, void*) {
   send(req, kHead);
   send(req, "</head><body><main><h1>Matter2Supla: akcje lokalne</h1>"
             "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a>"
-            "<a class=b href=\"/haslo\">Hasło</a><a class=b href=\"/zaawansowane\">Zaawansowane</a><a class=b href=\"/logi\">Logi</a></nav>");
+            "<a class=b href=\"/haslo\">Hasło</a><a class=b href=\"/zaawansowane\">Zaawansowane</a><a class=b href=\"/mapa\">Mapa</a><a class=b href=\"/logi\">Logi</a></nav>");
   if (g_web_msg[0]) {
     send(req, strncmp(g_web_msg, "Nie ", 4) == 0 ? "<div class=box><p class=err>" : "<div class=box><p class=ok>");
     send_escaped(req, g_web_msg);
@@ -1432,7 +1433,7 @@ static esp_err_t actions_get(httpd_req_t* req, void*) {
     snprintf(b, sizeof(b), "<input type=hidden name=action value=remove><input type=hidden name=r value=%d><button class=\"s s2\">Usuń pilota</button></form></div>", r);
     send(req, b);
     snprintf(b, sizeof(b), "<p class=muted>%s, węzeł %llu, %s, bateria: %s, ostatni gest: %s</p><form method=post class=nm>",
-             rem->type == kRemoteDual ? "przycisk podwójny" : "pokrętło (niesprawdzone na sprzęcie)", (unsigned long long)rem->node,
+             rem->type == kRemoteDual ? "przycisk podwójny" : "pokrętło", (unsigned long long)rem->node,
              remote_online(r) ? "<span class=ok>połączony</span>" : "<span class=off>brak połączenia</span>", battery, last);
     send(req, b);
     send_csrf(req);
@@ -1551,6 +1552,210 @@ static esp_err_t actions_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cu
   return httpd_resp_send(req, nullptr, 0);
 }
 
+// ------------------------------------------------------------------------------------------------------------- /mapa
+// Mapa sieci Thread: dane zbiera m2s_map (diagnostyka sieci), strona pobiera je jako JSON i rysuje tabelę.
+
+// Tekst do JSON (cudzysłów, ukośnik wsteczny, znaki sterujące).
+static void json_str(char* out, size_t size, const char* s) {
+  size_t n = 0;
+  for (; *s && n + 7 < size; s++) {
+    const unsigned char c = static_cast<unsigned char>(*s);
+    if (c == '"' || c == '\\') {
+      out[n++] = '\\';
+      out[n++] = c;
+    } else if (c < 0x20) {
+      n += snprintf(out + n, size - n, "\\u%04x", c);
+    } else {
+      out[n++] = c;
+    }
+  }
+  out[n] = 0;
+}
+
+// Opis węzła na mapie (HTML): miejsca w kanałach i grupach albo pilot; pusty, gdy węzeł nie jest używany przez bramkę.
+static void map_label(uint64_t node, char* out, size_t size) {
+  out[0] = 0;
+  if (!node) return;
+  if (node_summary(node, out, size)) return;
+  for (int r = 0; r < remote_count(); r++) {
+    const Remote* rem = remote_get(r);
+    if (!rem || rem->node != node) continue;
+    char esc[150] = {};
+    escape_to(esc, sizeof(esc), rem->name);
+    snprintf(out, size, "pilot %d%s%s", r + 1, esc[0] ? ": " : "", esc);
+    return;
+  }
+}
+
+// Krótki opis węzła na mapie (tekst, bez HTML): pierwszy kanał (nazwa albo rodzaj), miejsce w grupie albo pilot.
+static void map_short(uint64_t node, char* out, size_t size) {
+  out[0] = 0;
+  if (!node) return;
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (!e || e->node != node || e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup || e->kind == kKindMeter) continue;
+    if (channel_name(i)[0]) snprintf(out, size, "kanał %d: %s", i, channel_name(i));
+    else snprintf(out, size, "kanał %d: %s", i, kind_name(e->kind));
+    return;
+  }
+  for (int g = 0; g < group_count(); g++) {
+    const Group* grp = group_get(g);
+    for (int k = 0; grp && k < grp->count; k++)
+      if (grp->m[k].node == node) {
+        snprintf(out, size, "grupa %d, żarówka %d", g + 1, k + 1);
+        return;
+      }
+  }
+  for (int r = 0; r < remote_count(); r++) {
+    const Remote* rem = remote_get(r);
+    if (rem && rem->node == node) {
+      snprintf(out, size, "pilot %d%s%s", r + 1, rem->name[0] ? ": " : "", rem->name);
+      return;
+    }
+  }
+}
+
+static esp_err_t map_json_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "application/json; charset=utf-8");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  char q[24] = "";
+  if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK && strncmp(q, "start", 5) == 0) map_start();
+  MapResult* m = static_cast<MapResult*>(heap_caps_malloc(sizeof(MapResult), MALLOC_CAP_SPIRAM));
+  if (!m) return httpd_resp_send(req, "{\"state\":\"error\",\"error\":\"brak pamięci\"}", HTTPD_RESP_USE_STRLEN);
+  map_get(m);
+  static const char* const kStates[] = {"none", "running", "done", "error"};
+  char b[900], err[140];
+  json_str(err, sizeof(err), m->error);
+  const uint32_t now = esp_log_timestamp();
+  snprintf(b, sizeof(b), "{\"state\":\"%s\",\"error\":\"%s\",\"age\":%lu,\"took\":%lu,\"partial\":%s,\"missing\":%d,\"routers\":[",
+           kStates[static_cast<int>(m->state) & 3], err, m->taken_ms ? (unsigned long)((now - m->taken_ms) / 1000) : 0UL, (unsigned long)m->duration_ms,
+           m->children_partial ? "true" : "false", m->missing);
+  send(req, b);
+  char label[400], jl[480], sl[120], js[160];
+  for (int i = 0; i < m->routers; i++) {
+    const MapRouter& r = m->router[i];
+    map_label(r.node, label, sizeof(label));
+    json_str(jl, sizeof(jl), label);
+    map_short(r.node, sl, sizeof(sl));
+    json_str(js, sizeof(js), sl);
+    int n = snprintf(b, sizeof(b), "%s{\"rloc\":%u,\"id\":%u,\"self\":%s,\"leader\":%s,\"missing\":%s,\"node\":\"%llu\",\"label\":\"%s\",\"short\":\"%s\",\"rssi\":%d,\"lq\":[",
+                     i ? "," : "", r.rloc16, r.id, r.self ? "true" : "false", r.leader ? "true" : "false", r.missing ? "true" : "false",
+                     (unsigned long long)r.node, jl, js, r.rssi);
+    bool first = true;
+    for (int k = 0; k < 63 && n < (int)sizeof(b) - 16; k++) {
+      if (!r.lq[k]) continue;
+      n += snprintf(b + n, sizeof(b) - n, "%s[%d,%u]", first ? "" : ",", k, r.lq[k]);
+      first = false;
+    }
+    snprintf(b + n, sizeof(b) - n, "]}");
+    send(req, b);
+  }
+  send(req, "],\"children\":[");
+  for (int i = 0; i < m->children; i++) {
+    const MapChild& c = m->child[i];
+    map_label(c.node, label, sizeof(label));
+    json_str(jl, sizeof(jl), label);
+    map_short(c.node, sl, sizeof(sl));
+    json_str(js, sizeof(js), sl);
+    snprintf(b, sizeof(b), "%s{\"rloc\":%u,\"parent\":%u,\"lq\":%u,\"sleepy\":%s,\"node\":\"%llu\",\"label\":\"%s\",\"short\":\"%s\",\"rssi\":%d}",
+             i ? "," : "", c.rloc16, c.parent, c.lq, c.sleepy ? "true" : "false", (unsigned long long)c.node, jl, js, c.rssi);
+    send(req, b);
+  }
+  send(req, "]}");
+  free(m);
+  return httpd_resp_send_chunk(req, nullptr, 0);
+}
+
+static const char kMapScript[] =
+    "<script>"
+    "(function(){"
+    "var $=function(i){return document.getElementById(i)},T=$('mt'),S=$('ms'),B=$('mb'),G=$('mg'),CK=$('mrr'),D=null,SEL=null;"
+    "function hx(v){return '0x'+('000'+v.toString(16)).slice(-4)}"
+    "function q(l){return l==3?'dobra':l==2?'średnia':l==1?'słaba':'brak'}"
+    "function qc(l){return l==3?'#0a7a2f':l==2?'#d08000':'#c00000'}"
+    "function qs(a,b){var m=Math.min(a||b,b||a);return '<span class=q'+m+'>'+q(m)+'</span> <small>('+a+'/'+b+')</small>'}"
+    "function sh(x){return x.self?'<b>bramka</b>':(x.short||(x.node!='0'?'węzeł '+x.node:(x.missing?'nieznany router':'nieznane urządzenie')))}"
+    "function txt(h){var d=document.createElement('div');d.innerHTML=h;return d.textContent}"
+    "function desc(x,role,sig){var t=x.self?'<b>bramka</b>':(x.label||(x.node!='0'?'węzeł '+x.node+' <small>(nieużywany przez bramkę)</small>':(x.missing?'nieznany router':'nieznane urządzenie')));"
+    "return t+'<br><small>'+(x.node!='0'&&!x.self?'węzeł '+x.node+', ':'')+'RLOC '+hx(x.rloc)+' · '+role+(sig?' · sygnał od bramki '+sig+' dBm':'')+'</small>'}"
+    "function lq(r,id){var v=0;r.lq.forEach(function(e){if(e[0]==id)v=e[1]});return v}"
+    "function table(d){var R=d.routers,C=d.children,h='',byId={};R.forEach(function(r){byId[r.id]=r});"
+    "R.forEach(function(r){var L=[];"
+    "if(r.missing)L.push('<span class=q1>nie odpowiada</span> <small>(wyłączone, bez zasilania albo poza zasięgiem)</small>');"
+    "R.filter(function(o){return o!==r&&!o.missing&&(lq(r,o.id)||lq(o,r.id))}).sort(function(a,b){return (b.self-a.self)||txt(sh(a)).localeCompare(txt(sh(b)))})"
+    ".forEach(function(o){L.push(sh(o)+': '+qs(lq(r,o.id),lq(o,r.id)))});"
+    "var role=r.self?'bramka, router'+(r.leader?', lider':''):'router'+(r.leader?', lider':'');"
+    "h+='<tr'+(r.missing?' class=dead':'')+'><td>'+desc(r,role,r.rssi)+'</td><td>'+(L.join('<br>')||'-')+'</td></tr>';"
+    "C.filter(function(c){return c.parent==r.rloc}).forEach(function(c){"
+    "h+='<tr class=sub><td>↳ '+desc(c,c.sleepy?'na baterii':'podrzędne',c.rssi)+'</td><td>'+sh(r)+': <span class=q'+c.lq+'>'+q(c.lq)+'</span> <small>('+c.lq+')</small></td></tr>'})});"
+    "T.innerHTML='<tr><th>Urządzenie</th><th>Łącza (jakość)</th></tr>'+h}"
+    "function graph(d){var R=d.routers,C=d.children,N=[],E=[],ix={};"
+    "R.forEach(function(r){ix['r'+r.rloc]=N.length;N.push({o:r,k:r.self?'g':(r.missing?'m':'r'),fix:r.self})});"
+    "C.forEach(function(c){ix['c'+c.rloc]=N.length;N.push({o:c,k:c.sleepy?'s':'c'})});"
+    "for(var i=0;i<R.length;i++)for(var j=i+1;j<R.length;j++){var a=lq(R[i],R[j].id),b=lq(R[j],R[i].id);"
+    "if(a||b)E.push({a:ix['r'+R[i].rloc],b:ix['r'+R[j].rloc],q:Math.min(a||b,b||a),rr:1,t:a+'/'+b})}"
+    "C.forEach(function(c){if(ix['r'+c.parent]!==undefined)E.push({a:ix['c'+c.rloc],b:ix['r'+c.parent],q:c.lq,rr:0,t:''+c.lq})});"
+    "var n=N.length;N.forEach(function(v,i){var a=i*2.399,r=v.fix?0:60+8*i;v.x=v.fix?0:Math.cos(a)*r;v.y=v.fix?0:Math.sin(a)*r});"
+    "for(var it=0;it<500;it++){var t=1-it/500;"
+    "for(i=0;i<n;i++){N[i].fx=-N[i].x*.01;N[i].fy=-N[i].y*.01}"
+    "for(i=0;i<n;i++)for(j=i+1;j<n;j++){var dx=N[i].x-N[j].x,dy=N[i].y-N[j].y,d2=dx*dx+dy*dy+.01,f=4000/d2,dd=Math.sqrt(d2);"
+    "N[i].fx+=f*dx/dd;N[i].fy+=f*dy/dd;N[j].fx-=f*dx/dd;N[j].fy-=f*dy/dd}"
+    "E.forEach(function(e){var A=N[e.a],Bn=N[e.b],dx=Bn.x-A.x,dy=Bn.y-A.y,dd=Math.sqrt(dx*dx+dy*dy)+.01,L=e.rr?150:55,k=e.rr?.02:.08,f=(dd-L)*k;"
+    "A.fx+=f*dx/dd;A.fy+=f*dy/dd;Bn.fx-=f*dx/dd;Bn.fy-=f*dy/dd});"
+    "N.forEach(function(v){if(v.fix)return;var m=Math.sqrt(v.fx*v.fx+v.fy*v.fy),s=Math.min(m,20*t+1)/(m||1);v.x+=v.fx*s;v.y+=v.fy*s})}"
+    "var x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;N.forEach(function(v){x0=Math.min(x0,v.x);y0=Math.min(y0,v.y);x1=Math.max(x1,v.x);y1=Math.max(y1,v.y)});"
+    "var P=70,s='<svg viewBox=\"'+(x0-P)+' '+(y0-P/2)+' '+(x1-x0+2*P)+' '+(y1-y0+P)+'\" style=\"width:100%;height:70vh;min-height:480px;touch-action:manipulation\">';"
+    "E.forEach(function(e,i){s+='<line data-a='+e.a+' data-b='+e.b+(e.rr?' class=rr':'')+' x1='+N[e.a].x.toFixed(1)+' y1='+N[e.a].y.toFixed(1)+' x2='+N[e.b].x.toFixed(1)+' y2='+N[e.b].y.toFixed(1)+"
+    "' stroke=\"'+qc(e.q)+'\" stroke-width='+(e.rr?1.2:2)+(e.rr?' stroke-opacity=.55':'')+'><title>'+txt(sh(N[e.a].o))+' - '+txt(sh(N[e.b].o))+': '+q(e.q)+' ('+e.t+')</title></line>'});"
+    "N.forEach(function(v,i){var r=v.k=='g'?13:(v.k=='r'||v.k=='m')?9:6,f=v.k=='g'?'#000':v.k=='r'?'#1565c0':v.k=='m'?'#fff':'#777';"
+    "s+='<g data-i='+i+' style=\"cursor:pointer\"><circle cx='+v.x.toFixed(1)+' cy='+v.y.toFixed(1)+' r='+r+' fill=\"'+f+'\" stroke=\"'+(v.k=='m'?'#c00000':'#fff')+'\" stroke-width=2'+(v.k=='m'?' stroke-dasharray=\"3 2\"':'')+'>'+"
+    "'<title>'+txt(v.o.self?'bramka':(v.o.label||sh(v.o)))+(v.o.rssi?' · sygnał od bramki '+v.o.rssi+' dBm':'')+(v.k=='m'?' · nie odpowiada':'')+'</title></circle>'+"
+    "'<text x='+v.x.toFixed(1)+' y='+(v.y+r+11).toFixed(1)+' text-anchor=middle font-size=10 paint-order=stroke stroke=\"#fff\" stroke-width=3>'+txt(sh(v.o)).replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</text></g>'});"
+    "G.innerHTML=s+'</svg>';rr();"
+    "G.querySelectorAll('g[data-i]').forEach(function(g){g.onclick=function(){var i=+g.getAttribute('data-i');SEL=SEL===i?null:i;hl()}});hl()}"
+    "function rr(){G.querySelectorAll('line.rr').forEach(function(l){l.style.display=CK.checked?'':'none'})}"
+    "function hl(){G.querySelectorAll('line').forEach(function(l){var on=SEL===null||+l.getAttribute('data-a')===SEL||+l.getAttribute('data-b')===SEL;"
+    "l.style.opacity=on?'':'.08';if(SEL!==null&&on&&l.classList.contains('rr'))l.style.display=''; else if(l.classList.contains('rr')&&!CK.checked)l.style.display='none'});"
+    "G.querySelectorAll('g[data-i]').forEach(function(g){g.style.opacity=SEL===null||+g.getAttribute('data-i')===SEL||"
+    "[].some.call(G.querySelectorAll('line'),function(l){var a=+l.getAttribute('data-a'),b=+l.getAttribute('data-b'),i=+g.getAttribute('data-i');return (a===SEL&&b===i)||(b===SEL&&a===i)})?'':'.25'})}"
+    "CK.onchange=function(){rr();hl()};"
+    "function draw(d){D=d;var R=d.routers,C=d.children;"
+    "R.sort(function(a,b){return (b.self-a.self)||(a.missing-b.missing)||txt(sh(a)).localeCompare(txt(sh(b)))});"
+    "if(d.state!='none'&&R.length){table(d);graph(d)}"
+    "S.className=d.state=='error'?'err':'muted';"
+    "S.textContent=d.state=='running'?'Zbieram dane z sieci Thread...':d.state=='error'?'Błąd: '+d.error:d.state=='none'?'Brak danych.':"
+    "'Stan sprzed '+(d.age<120?d.age+' s':Math.round(d.age/60)+' min')+': '+(R.length-d.missing)+' routerów, '+C.length+' urządzeń podrzędnych (zbieranie '+(d.took/1000).toFixed(1)+' s).'+"
+    "(d.missing?' Bez odpowiedzi: '+d.missing+' (na mapie białe kółko z czerwoną obwódką).':'')+(d.partial?' Część routerów nie podała listy urządzeń podrzędnych - niektóre mogą być bez nazwy.':'');"
+    "B.disabled=d.state=='running'}"
+    "function get(start){fetch('/mapa.json'+(start?'?start':''),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){"
+    "draw(d);if(d.state=='running')setTimeout(get,1000);else if(d.state=='none'&&!start)get(1)}).catch(function(){S.className='err';S.textContent='Błąd połączenia z bramką.'})}"
+    "B.onclick=function(){B.disabled=true;get(1)};get(0);"
+    "})();"
+    "</script>";
+
+static esp_err_t map_get_page(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  send(req, kHead);
+  send(req, "<style>main{max-width:1200px}.q3{color:#0a7a2f}.q2{color:#b36b00}.q1,.q0{color:#a30000}</style></head><body><main><h1>Matter2Supla: mapa sieci</h1>"
+            "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a>"
+            "<a class=b href=\"/haslo\">Hasło</a><a class=b href=\"/zaawansowane\">Zaawansowane</a>");
+  if (remote_count() > 0 || rules_available()) send(req, "<a class=b href=\"/akcje\">Akcje</a>");
+  send(req, "<a class=b href=\"/logi\">Logi</a></nav>"
+            "<div class=box><h3>Sieć Thread</h3><p class=muted>Urządzenia zasilane z sieci (żarówki, gniazdka) są routerami i przekazują dane dalej; "
+            "urządzenia na baterii (czujniki, piloty) łączą się z jednym routerem, wypisanym pod nim. Jakość łącza w skali 0-3 (3 = najlepsza), "
+            "w nawiasie dla obu kierunków: odbiór w tym urządzeniu / odbiór po drugiej stronie. Sygnał w dBm jest znany tylko dla urządzeń w zasięgu "
+            "bramki (poniżej ok. -80 dBm słaby). Mapa pokazuje stan z chwili zbierania; trasy w sieci Thread zmieniają się same.</p>"
+            "<div class=row style=\"align-items:center\"><button type=button class=s id=mb>Odśwież mapę</button><span id=ms class=muted>wczytuję...</span></div>"
+            "<div id=mg></div><p class=muted><label style=\"display:inline\"><input type=checkbox id=mrr checked style=\"width:auto\"> łącza między routerami</label> · "
+            "kliknięcie w urządzenie pokazuje tylko jego łącza · "
+            "<span style=\"color:#000\">●</span> bramka <span style=\"color:#1565c0\">●</span> router <span style=\"color:#777\">●</span> na baterii · "
+            "łącze: <span class=q3>dobre</span>, <span class=q2>średnie</span>, <span class=q1>słabe</span></p></div>"
+            "<div class=box><h3>Łącza</h3><table id=mt></table></div>");
+  send(req, kMapScript);
+  send(req, "</main></body></html>");
+  return httpd_resp_send_chunk(req, nullptr, 0);
+}
+
 // ------------------------------------------------------------------------------------------------------------- /logi
 // Podgląd dziennika bramki (ostatnie wpisy z pamięci). Strona pobiera tekst z /logi.txt co 2 s.
 static esp_err_t logs_txt_get(httpd_req_t* req, void*) {
@@ -1561,9 +1766,11 @@ static esp_err_t logs_txt_get(httpd_req_t* req, void*) {
   if (!buf) return httpd_resp_send(req, "brak pamięci", HTTPD_RESP_USE_STRLEN);
   // /logi.txt?start - zapisany dziennik ostatniego startu bez Wi-Fi.
   char q[16] = "";
-  const bool fail = httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK && strncmp(q, "start", 5) == 0;
-  size_t n = fail ? boot_fail_log(buf, cap) : log_copy(buf, cap);
+  const bool has_q = httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK;
+  const bool fail = has_q && strncmp(q, "start", 5) == 0, rst = has_q && strncmp(q, "restart", 7) == 0;
+  size_t n = fail ? boot_fail_log(buf, cap) : rst ? boot_restart_log(buf, cap) : log_copy(buf, cap);
   if (fail && n == 0) n = snprintf(buf, cap, "(brak - nie było jeszcze startu bez Wi-Fi)");
+  if (rst && n == 0) n = snprintf(buf, cap, "(brak - nie było jeszcze restartu programowego)");
   const esp_err_t err = httpd_resp_send(req, buf, n);
   free(buf);
   return err;
@@ -1576,6 +1783,7 @@ static esp_err_t logs_get(httpd_req_t* req, void*) {
             "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a>"
             "<a class=b href=\"/haslo\">Hasło</a><a class=b href=\"/zaawansowane\">Zaawansowane</a>");
   if (remote_count() > 0 || rules_available()) send(req, "<a class=b href=\"/akcje\">Akcje</a>");
+  send(req, "<a class=b href=\"/mapa\">Mapa</a>");
   send(req, "</nav><div class=box><h3>Dziennik bramki</h3><p class=muted>Ostatnie wpisy z pamięci bramki (giną po restarcie), odświeżane co 2 s. "
             "Pominięte są wpisy o każdym pakiecie Matter i skanowaniu Bluetooth; ostrzeżenia i błędy są zawsze. Czas w nawiasie to milisekundy "
             "od startu bramki. Dziennik może zawierać adresy urządzeń w sieci: nie publikuj go w całości.</p>"
@@ -1610,7 +1818,8 @@ static esp_err_t logs_get(httpd_req_t* req, void*) {
     send(req, row);
   }
   send(req, "</table><p class=muted>Gdy bramka przez 30 s nie dostanie adresu z sieci, zapisuje początek i koniec dziennika: "
-            "<a href=\"/logi.txt?start\" target=_blank>dziennik ostatniego startu bez Wi-Fi</a>.</p></div>"
+            "<a href=\"/logi.txt?start\" target=_blank>dziennik ostatniego startu bez Wi-Fi</a>. Przy restarcie programowym (aktualizacja, zmiana "
+            "ustawień, awaria radia) zapisuje koniec dziennika: <a href=\"/logi.txt?restart\" target=_blank>dziennik sprzed ostatniego restartu</a>.</p></div>"
             "<script>(function(){var p=document.getElementById('lg'),b=document.getElementById('lp'),on=true;"
             "function g(){if(!on)return;fetch('/logi.txt',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){"
             "var end=p.scrollTop+p.clientHeight>=p.scrollHeight-20;p.textContent=t||'(pusto)';if(end)p.scrollTop=p.scrollHeight;}).catch(function(){})}"
@@ -1624,6 +1833,7 @@ class M2sLinks : public Supla::HtmlElement {
   M2sLinks() : Supla::HtmlElement(Supla::HTML_SECTION_BUTTON_BEFORE) {}
   void send(Supla::WebSender* sender) override {
     if (remote_count() > 0 || rules_available()) sender->send("<a class=\"wide-link\" href=\"/akcje\">Akcje lokalne (piloty, czujniki)</a>");
+    sender->send("<a class=\"wide-link\" href=\"/mapa\">Mapa sieci Thread</a>");
     sender->send("<a class=\"wide-link\" href=\"/matter\">Matter: urządzenia i parowanie</a>"
                  "<a class=\"wide-link\" href=\"/ota\">Aktualizacja firmware</a>"
                  "<a class=\"wide-link\" href=\"/haslo\">Hasło panelu</a>");
@@ -1638,6 +1848,8 @@ static Supla::EspIdfWebServer::CustomPage g_page_advanced;
 static Supla::EspIdfWebServer::CustomPage g_page_actions;
 static Supla::EspIdfWebServer::CustomPage g_page_logs;
 static Supla::EspIdfWebServer::CustomPage g_page_logs_txt;
+static Supla::EspIdfWebServer::CustomPage g_page_map;
+static Supla::EspIdfWebServer::CustomPage g_page_map_json;
 
 void web_register(Supla::EspIdfWebServer* server) {
   g_server = server;
@@ -1671,6 +1883,12 @@ void web_register(Supla::EspIdfWebServer* server) {
   g_page_logs_txt.uri = "/logi.txt";
   g_page_logs_txt.getHandler = logs_txt_get;
   if (!server->registerCustomPage(&g_page_logs_txt)) ESP_LOGW(TAG, "nie zarejestrowano /logi.txt");
+  g_page_map.uri = "/mapa";
+  g_page_map.getHandler = map_get_page;
+  if (!server->registerCustomPage(&g_page_map)) ESP_LOGW(TAG, "nie zarejestrowano /mapa");
+  g_page_map_json.uri = "/mapa.json";
+  g_page_map_json.getHandler = map_json_get;
+  if (!server->registerCustomPage(&g_page_map_json)) ESP_LOGW(TAG, "nie zarejestrowano /mapa.json");
   if (!server->registerCustomPage(&g_page_advanced)) ESP_LOGW(TAG, "nie zarejestrowano /zaawansowane");
   if (!server->registerCustomPage(&g_page_haslo)) ESP_LOGW(TAG, "nie zarejestrowano /haslo");
   if (!server->registerCustomPage(&g_page_jsqr)) ESP_LOGW(TAG, "nie zarejestrowano /jsqr.js");
