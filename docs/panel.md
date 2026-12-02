@@ -32,7 +32,7 @@ Zaawansowane (`/zaawansowane`: zamiana i odłączanie urządzeń, grupy świate�
 
 <img src="img/panel-zaawansowane-telefon.png" alt="Panel: zaawansowane na telefonie" width="360">
 
-Akcje lokalne (`/akcje`: gesty pilota i przypisane im kanały z akcjami), na komputerze i na telefonie:
+Akcje lokalne (`/akcje`: gesty przycisku podwójnego i pokrętła BILRESA z przypisanymi kanałami i akcjami, reguły czujników), na komputerze i na telefonie. Na zrzutach wszystkie sekcje są rozwinięte; domyślnie strona otwiera się ze zwiniętymi:
 
 ![Panel: akcje lokalne](img/panel-akcje.png)
 

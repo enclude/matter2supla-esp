@@ -18,7 +18,7 @@ Urządzenia (`/matter`): lista kanałów SUPLA ze stanem, lokalizacja urządzeń
 
 ![Panel: urządzenia Matter](img/panel-matter.png)
 
-Akcje lokalne (`/akcje`): gesty pilota i zmiany stanu czujników sterują kanałami bramki bez serwera SUPLA.
+Akcje lokalne (`/akcje`): gesty pilotów (przycisk podwójny i pokrętło BILRESA) i zmiany stanu czujników sterują kanałami bramki bez serwera SUPLA. Na zrzucie sekcje są rozwinięte; domyślnie są zwinięte.
 
 ![Panel: akcje lokalne](img/panel-akcje.png)
 
