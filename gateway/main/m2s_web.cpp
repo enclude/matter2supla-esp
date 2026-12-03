@@ -14,6 +14,7 @@
 #include <esp_ota_ops.h>
 #include <mbedtls/base64.h>
 #include <esp_core_dump.h>
+#include <esp_flash.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
 #include <esp_openthread.h>
@@ -244,6 +245,17 @@ static int group_channel(int group) {
   return -1;
 }
 
+// Odnośnik do kanału w SUPLA Cloud (nowa karta) pod szczegółami kanału, gdy numer jest wpisany. Mały bufor: stos serwera WWW ma 6 KB.
+static void send_cloud_link(httpd_req_t* req, int index) {
+  const uint32_t id = cloud_channel_id(index);
+  if (!id) return;
+  char b[144];
+  send(req, "<br><a href=\"");
+  send(req, cloud_base_url());
+  snprintf(b, sizeof(b), "/channels/%lu/reactions\" target=_blank rel=\"noopener noreferrer\">SUPLA Cloud: kanał %lu &#8599;</a>", (unsigned long)id, (unsigned long)id);
+  send(req, b);
+}
+
 // Komórka tabeli z kanałem: lokalna nazwa pogrubiona, pod nią rodzaj i szczegóły; bez nazwy rodzaj jest tytułem.
 // title i details to gotowy HTML (bez danych od użytkownika); nazwa przechodzi przez ucieczkę.
 static void send_channel_cell(httpd_req_t* req, int index, const char* prefix, const char* title, const char* details) {
@@ -261,6 +273,7 @@ static void send_channel_cell(httpd_req_t* req, int index, const char* prefix, c
     send(req, "<br><small>");
   }
   send(req, details);
+  send_cloud_link(req, index);
   send(req, "</small></td>");
 }
 
@@ -474,7 +487,16 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     send(req, "<input type=hidden name=action value=thread><button>Utwórz sieć Thread</button></form></div>");
   }
 
-  send(req, "<div class=box><h3>Kanały SUPLA</h3><table class=ch><tr class=h><th>Nr</th><th>Urządzenie</th><th>Stan</th><th></th></tr>");
+  send(req, "<div class=box><h3>Kanały SUPLA</h3>");
+  if (cloud_device_id()) {
+    char b[160];
+    send(req, "<p><a href=\"");
+    send(req, cloud_base_url());
+    snprintf(b, sizeof(b), "/devices/%lu/channels\" target=_blank rel=\"noopener noreferrer\">Bramka w SUPLA Cloud: urządzenie %lu, lista kanałów &#8599;</a></p>",
+             (unsigned long)cloud_device_id(), (unsigned long)cloud_device_id());
+    send(req, b);
+  }
+  send(req, "<table class=ch><tr class=h><th>Nr</th><th>Urządzenie</th><th>Stan</th><th></th></tr>");
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
     char row[320], desc[128], title[48], details[160];
@@ -518,7 +540,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
   }
   if (registry_count() == 0) send(req, "<tr><td colspan=4>Brak kanałów. Sparuj pierwsze urządzenie poniżej.</td></tr>");
   send(req, "</table><p class=muted>Kolejność kanałów jest trwała (SUPLA): kanały można tylko dopisywać. Stany odświeżają się co 30 s. "
-            "Nazwy kanałów i przypisanie żarówek do grup: <a href=\"/zaawansowane\">Zaawansowane</a>.</p></div>");
+            "Nazwy kanałów, przypisanie żarówek do grup i odnośniki do SUPLA Cloud: <a href=\"/zaawansowane\">Zaawansowane</a>.</p></div>");
 
   send(req, "<div class=box><h3>Parowanie urządzenia Matter</h3>");
   if (st.state == PairState::Running) {
@@ -843,6 +865,83 @@ static void send_names_section(httpd_req_t* req) {
   send(req, "</table></div>");
 }
 
+// Numery z SUPLA Cloud: pole przyjmuje liczbę albo wklejony adres; „Uzupełnij” wpisuje pustym polom kolejne numery względem pierwszego wpisanego.
+static const char kCloudScript[] =
+    "<script>(function(){var f=document.getElementById('cf');if(!f)return;"
+    "function num(v,k){v=v.trim();var m=v.match(new RegExp('/'+k+'/(\\\\d+)'));return m?m[1]:v;}"
+    "var cs=f.querySelectorAll('input[data-ch]');"
+    "document.getElementById('cfill').onclick=function(){var b=-1,bi=0;cs.forEach(function(c,i){var v=num(c.value,'channels');c.value=v;"
+    "if(b<0&&/^\\d+$/.test(v)){b=+v;bi=i;}});if(b<0){alert('Wpisz najpierw numer co najmniej jednego kanału.');return;}"
+    "cs.forEach(function(c,i){if(!c.value.trim()&&b+i-bi>0)c.value=b+i-bi;});};"
+    "f.onsubmit=function(){f.dev.value=num(f.dev.value,'devices');cs.forEach(function(c){c.value=num(c.value,'channels')});};})();</script>";
+
+static void send_cloud_section(httpd_req_t* req) {
+  if (registry_count() == 0) return;
+  char b[240];
+  send(req, "<div class=box id=cloud><h3>Odnośniki do SUPLA Cloud</h3><p class=muted>SUPLA Cloud nadaje urządzeniu i kanałom własne numery, a protokół "
+            "urządzenia ich nie przesyła, więc bramka zna je tylko stąd. Wpisz numer albo wklej adres z Cloud: urządzenia (");
+  send(req, cloud_base_url());
+  send(req, "/devices/<b>1234</b>/channels) i kanału (");
+  send(req, cloud_base_url());
+  send(req, "/channels/<b>56789</b>). ");
+  send(req, "Kanały jednego urządzenia zwykle mają w Cloud numery po kolei, więc wystarczy wpisać jeden i kliknąć „Uzupełnij puste”; kanały dopisane później "
+            "mogą mieć inne numery (lista kanałów urządzenia w Cloud). Puste pole usuwa odnośnik. Po zmianie serwera albo e-maila konta odnośniki nie są pokazywane. "
+            "Odnośniki pojawiają się na stronie Urządzenia.</p><form method=post id=cf>");
+  send_csrf(req);
+  char dev[16] = {};
+  if (cloud_device_id()) snprintf(dev, sizeof(dev), "%lu", (unsigned long)cloud_device_id());
+  snprintf(b, sizeof(b), "<input type=hidden name=action value=cloud><p>Urządzenie (bramka)<input name=dev maxlength=120 autocomplete=off placeholder=\"numer albo adres\" value=\"%s\"></p>", dev);
+  send(req, b);
+  send(req, "<table class=ch><tr class=h><th>Nr</th><th>Kanał</th><th>Numer w Cloud</th></tr>");
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    char kind[48];
+    if (e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup)
+      snprintf(kind, sizeof(kind), "grupa świateł %u", (unsigned)e->endpoint + 1);
+    else
+      snprintf(kind, sizeof(kind), "%s", kind_name(e->kind));
+    snprintf(b, sizeof(b), "<tr><td>%d</td><td>", i);
+    send(req, b);
+    if (channel_name(i)[0]) {
+      send(req, "<b>");
+      send_escaped(req, channel_name(i));
+      send(req, "</b><br><small>");
+      send(req, kind);
+      send(req, "</small>");
+    } else {
+      send(req, kind);
+    }
+    const uint32_t id = cloud_channel_id(i);
+    char val[16] = {};
+    if (id) snprintf(val, sizeof(val), "%lu", (unsigned long)id);
+    snprintf(b, sizeof(b), "</td><td><input name=c%d data-ch=1 maxlength=120 autocomplete=off placeholder=\"brak\" value=\"%s\"></td></tr>", i, val);
+    send(req, b);
+  }
+  send(req, "</table><div class=row><button type=button id=cfill>Uzupełnij puste</button><button>Zapisz odnośniki</button></div></form></div>");
+  send(req, kCloudScript);
+}
+
+// Numer z pola formularza: sama liczba albo adres z Cloud zawierający /<what>/<liczba>. -1 = błędna wartość, 0 = puste pole.
+static long parse_cloud_id(const char* v, const char* what) {
+  while (*v == ' ') v++;
+  if (!*v) return 0;
+  char pat[16];
+  snprintf(pat, sizeof(pat), "/%s/", what);
+  const char* p = strstr(v, pat);
+  const char* d = p ? p + strlen(pat) : v;
+  char* end = nullptr;
+  if (*d < '0' || *d > '9') return -1;
+  const unsigned long n = strtoul(d, &end, 10);
+  if (n == 0 || n > 2147483647UL) return -1;
+  if (!p) {  // sama liczba: bez innych znaków poza spacjami na końcu
+    while (*end == ' ') end++;
+    if (*end) return -1;
+  } else if (*end && *end != '/' && *end != '?' && *end != '#') {
+    return -1;
+  }
+  return static_cast<long>(n);
+}
+
 static esp_err_t advanced_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   send(req, kHead);
@@ -935,6 +1034,7 @@ static esp_err_t advanced_get(httpd_req_t* req, void*) {
   }
   send_groups_section(req);
   send_names_section(req);
+  send_cloud_section(req);
   send(req, kMatterScript);
   send(req, "</main></body></html>");
   return httpd_resp_sendstr_chunk(req, nullptr);
@@ -970,6 +1070,30 @@ static esp_err_t advanced_post(httpd_req_t* req, const Supla::EspIdfWebServer::C
     else if (!channel_set_name(index, name)) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano nazwy kanału %d.", index);
     httpd_resp_set_status(req, "303 See Other");
     httpd_resp_set_hdr(req, "Location", got ? "/zaawansowane#nazwy" : "/zaawansowane");
+    return httpd_resp_send(req, nullptr, 0);
+  } else if (strcmp(action, "cloud") == 0) {
+    static uint32_t ids[kMaxEntries];
+    char v[128] = {};
+    int bad = -2;  // -2 = brak błędu, -1 = pole urządzenia, >= 0 = numer kanału
+    post.getValue("dev", v, sizeof(v));
+    const long dev = parse_cloud_id(v, "devices");
+    if (dev < 0) bad = -1;
+    const int n = registry_count();
+    for (int i = 0; i < n; i++) {
+      char key[8];
+      snprintf(key, sizeof(key), "c%d", i);
+      v[0] = 0;
+      post.getValue(key, v, sizeof(v));
+      const long id = parse_cloud_id(v, "channels");
+      if (id < 0 && bad == -2) bad = i;
+      ids[i] = id > 0 ? static_cast<uint32_t>(id) : 0;
+    }
+    if (bad == -1) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano: numer urządzenia to liczba albo adres …/devices/LICZBA/… z SUPLA Cloud.");
+    else if (bad >= 0) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano: przy kanale %d wpisz liczbę albo adres …/channels/LICZBA z SUPLA Cloud.", bad);
+    else if (!cloud_set_ids(static_cast<uint32_t>(dev), ids, n)) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano odnośników (błąd pamięci NVS).");
+    else snprintf(g_web_msg, sizeof(g_web_msg), "Zapisano odnośniki do SUPLA Cloud.");
+    httpd_resp_set_status(req, "303 See Other");
+    httpd_resp_set_hdr(req, "Location", "/zaawansowane#cloud");
     return httpd_resp_send(req, nullptr, 0);
   } else if (strcmp(action, "groups") == 0) {
     static BulbAssign list[kMaxBulbRows];
@@ -1803,6 +1927,7 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
   sendf(req, "pamięć: wewnętrzna wolna %u KB (minimum %u KB, największy blok %u KB), PSRAM wolna %u KB\n",
         (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
         (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+  if (TaskHandle_t t = xTaskGetHandle("httpd")) sendf(req, "stos serwera WWW: najmniej wolnego %u B (z 6144)\n", (unsigned)uxTaskGetStackHighWaterMark(t));
   wifi_ap_record_t ap = {};
   if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) sendf(req, "Wi-Fi: połączone, sygnał %d dBm, kanał %u\n", ap.rssi, ap.primary);
   else send(req, "Wi-Fi: brak połączenia\n");
@@ -1961,8 +2086,8 @@ static const char kDevScript[] =
     ".then(function(v){OUT=anon(v[0],v[1]);P.value=OUT;P.style.display='';A.disabled=W.disabled=false;"
     "msg('ok','Gotowe ('+Math.round(OUT.length/1024)+' KB). Sprawdź podgląd: nazwy, adresy, e-mail, sieć Wi-Fi i serwer SUPLA są zastąpione.')})"
     ".catch(function(e){msg('err','Błąd: '+e.message)})}"
-    "var ZN=$('zn'),ZB=$('zb'),ZS=$('zs'),ZD=$('zd'),ZT=0;"
-    "function zshow(j){clearTimeout(ZT);ZD.style.display='none';ZB.disabled=j.state=='running';"
+    "var ZN=$('zn'),ZB=$('zb'),ZS=$('zs'),ZD=$('zd'),ZW=$('zw'),ZM=$('zm'),ZT=0,ZJ=null;"
+    "function zshow(j){clearTimeout(ZT);ZD.style.display='none';ZJ=j.state=='done'?j:null;ZB.disabled=j.state=='running';"
     "if(j.state=='running'){ZS.className='muted';ZS.textContent='Odczytuję węzeł '+j.node+'... (atrybutów: '+j.attributes+', '+Math.round(j.bytes/1024)+' KB)';ZT=setTimeout(function(){zpoll('')},1000);return}"
     "if(j.state=='error'){ZS.className='err';ZS.textContent='Węzeł '+j.node+': '+j.error;return}"
     "if(j.state!='done'){ZS.className='muted';ZS.textContent='';return}"
@@ -1972,12 +2097,20 @@ static const char kDevScript[] =
     "function zpoll(q){fetch('/dev/zrzut'+q,{cache:'no-store'}).then(function(r){return r.json()}).then(zshow).catch(function(e){ZS.className='err';ZS.textContent='Błąd: '+e.message})}"
     "ZB.onclick=function(){ZB.disabled=true;zpoll('?start='+ZN.value)};"
     "zpoll('');"
+    "function desc(){return C.value.trim()?'=== Opis problemu ===\\n'+C.value.trim()+'\\n\\n':''}"
+    "function post(body){return fetch(URL_UP,{method:'POST',headers:{'Content-Type':'text/plain'},body:body}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j})})}"
+    "ZW.onclick=function(){var j=ZJ;if(!j)return;"
+    "if(!confirm('Wysłać sam zrzut węzła '+j.node+' ('+(j.product||'?')+') na matter2supla-esp.zjawa.tech?'+(C.value.trim()?' Opis problemu z pola niżej też zostanie dołączony.':'')))return;"
+    "ZW.disabled=true;ZM.className='muted';ZM.textContent='Wysyłam...';"
+    "Promise.all([fetch('/dev/zrzut.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('brak zrzutu');return r.text()}),fetch('/dev/prywatne.json',{cache:'no-store'}).then(function(r){return r.json()})])"
+    ".then(function(v){return post(desc()+'=== Matter2Supla: dane diagnostyczne ===\\nzawartość: sam zrzut urządzenia\\n\\n=== Zrzut urządzenia (do dopisania obsługi nowego typu) ===\\nwęzeł '+j.node+': '+(j.product||'?')+', VID '+j.vid+', PID '+j.pid+', firmware '+(j.software||'?')+'; atrybutów '+j.attributes+', pominiętych '+j.redacted+', bez odpowiedzi '+j.errors+'\\n'+anon(v[0],v[1]))})"
+    ".then(function(r){ZW.disabled=false;ZM.className='ok';ZM.textContent='Wysłano. Numer zgłoszenia: '+r.id+' (podaj go, opisując urządzenie).'})"
+    ".catch(function(e){ZW.disabled=false;ZM.className='err';ZM.textContent='Nie wysłano: '+e.message+'. Możesz pobrać plik i przesłać go inaczej.'})};"
     "$('dg').onclick=prep;"
     "A.onclick=function(){var b=new Blob([P.value],{type:'text/plain'}),a=document.createElement('a');a.href=URL.createObjectURL(b);"
     "a.download='matter2supla-diag-anon.txt';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000)};"
     "W.onclick=function(){if(!confirm('Wysłać zanonimizowane dane z podglądu na matter2supla-esp.zjawa.tech?'))return;W.disabled=true;msg('muted','Wysyłam...');"
-    "var body=(C.value.trim()?'=== Opis problemu ===\\n'+C.value.trim()+'\\n\\n':'')+P.value;"
-    "fetch(URL_UP,{method:'POST',headers:{'Content-Type':'text/plain'},body:body}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j})})"
+    "post(desc()+P.value)"
     ".then(function(j){msg('ok','Wysłano. Numer zgłoszenia: '+j.id+' (podaj go, opisując problem).')})"
     ".catch(function(e){W.disabled=false;msg('err','Nie wysłano: '+e.message+'. Możesz pobrać plik i przesłać go inaczej.')})};"
     "})();"
@@ -2007,6 +2140,27 @@ static esp_err_t dev_dump_status_get(httpd_req_t* req, void*) {
 }
 
 // Sam zrzut (JSON), do pobrania.
+// Surowy zapis ostatniej awarii (partycja coredump) do analizy narzędziem esp-coredump z plikiem ELF tej wersji.
+static esp_err_t dev_coredump_get(httpd_req_t* req, void*) {
+  size_t addr = 0, size = 0;
+  if (esp_core_dump_image_get(&addr, &size) != ESP_OK || size == 0) {
+    httpd_resp_set_status(req, "404 Not Found");
+    return httpd_resp_sendstr(req, "brak zapisu awarii");
+  }
+  char* buf = static_cast<char*>(heap_caps_malloc(4096, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!buf) return httpd_resp_send_500(req);
+  httpd_resp_set_type(req, "application/octet-stream");
+  httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"coredump.bin\"");
+  esp_err_t err = ESP_OK;
+  for (size_t off = 0; off < size && err == ESP_OK; off += 4096) {
+    const size_t n = size - off < 4096 ? size - off : 4096;
+    err = esp_flash_read(nullptr, buf, addr + off, n);
+    if (err == ESP_OK) err = httpd_resp_send_chunk(req, buf, n);
+  }
+  heap_caps_free(buf);
+  return err == ESP_OK ? httpd_resp_send_chunk(req, nullptr, 0) : err;
+}
+
 static esp_err_t dev_dump_get(httpd_req_t* req, void*) {
   char* buf = static_cast<char*>(heap_caps_malloc(dump_capacity(), MALLOC_CAP_SPIRAM));
   const size_t n = buf ? dump_copy(buf, dump_capacity()) : 0;
@@ -2072,7 +2226,8 @@ static esp_err_t dev_get(httpd_req_t* req, void*) {
             "<div class=row><select id=zn>");
   send_dump_nodes(req);
   send(req, "</select><button type=button class=s id=zb>Odczytaj</button></div><p id=zs class=muted></p>"
-            "<a id=zd class=\"s s2\" href=\"/dev/zrzut.json\" download style=\"display:none\">Pobierz sam zrzut (JSON)</a></div>"
+            "<div id=zd class=row style=\"display:none\"><a class=\"s s2\" href=\"/dev/zrzut.json\" download>Pobierz sam zrzut (JSON)</a>"
+            "<button type=button class=s id=zw>Wyślij sam zrzut</button></div><p id=zm class=muted></p></div>"
             "<div class=box><h3>Dane diagnostyczne</h3><p class=muted>Wersja i stan bramki, historia startów, kanały, grupy, piloty, reguły, "
             "ostatnia mapa sieci, zrzut urządzenia i dzienniki (bieżący, sprzed ostatniego restartu, ze startu bez Wi-Fi). Pełne dane zawierają nazwy, adresy w sieci "
             "i dane konta SUPLA - zostaw je u siebie. Do wysłania przygotuj wersję zanonimizowaną: przeglądarka zastępuje nazwę sieci Wi-Fi, "
@@ -2189,6 +2344,7 @@ static Supla::EspIdfWebServer::CustomPage g_page_dev_diag;
 static Supla::EspIdfWebServer::CustomPage g_page_dev_private;
 static Supla::EspIdfWebServer::CustomPage g_page_dev_dump_status;
 static Supla::EspIdfWebServer::CustomPage g_page_dev_dump;
+static Supla::EspIdfWebServer::CustomPage g_page_dev_coredump;
 
 void web_register(Supla::EspIdfWebServer* server) {
   g_server = server;
@@ -2240,6 +2396,9 @@ void web_register(Supla::EspIdfWebServer* server) {
   g_page_dev_dump_status.uri = "/dev/zrzut";
   g_page_dev_dump_status.getHandler = dev_dump_status_get;
   if (!server->registerCustomPage(&g_page_dev_dump_status)) ESP_LOGW(TAG, "nie zarejestrowano /dev/zrzut");
+  g_page_dev_coredump.uri = "/dev/coredump.bin";
+  g_page_dev_coredump.getHandler = dev_coredump_get;
+  if (!server->registerCustomPage(&g_page_dev_coredump)) ESP_LOGW(TAG, "nie zarejestrowano /dev/coredump.bin");
   g_page_dev_dump.uri = "/dev/zrzut.json";
   g_page_dev_dump.getHandler = dev_dump_get;
   if (!server->registerCustomPage(&g_page_dev_dump)) ESP_LOGW(TAG, "nie zarejestrowano /dev/zrzut.json");

@@ -31,14 +31,14 @@ Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome 
 Szczegóły, ograniczenia i to, czego jeszcze nie ma: [docs/urzadzenia.md](docs/urzadzenia.md).
 
 Poza kanałami bramka ma:
-- **panel WWW** (HTTP, hasło): Wi-Fi, konto SUPLA, lista kanałów, parowanie ze zdjęcia kodu QR lub kodem ręcznym, aktualizacja firmware (z wydań GitHub jednym przyciskiem, z własnego adresu HTTPS albo z pliku), dziennik i historia startów; patrz [docs/panel.md](docs/panel.md),
+- **panel WWW** (HTTP, hasło): Wi-Fi, konto SUPLA, lista kanałów (z odnośnikami do kanałów w SUPLA Cloud), parowanie ze zdjęcia kodu QR lub kodem ręcznym, aktualizacja firmware (z wydań GitHub jednym przyciskiem, z własnego adresu HTTPS albo z pliku), dziennik i historia startów; patrz [docs/panel.md](docs/panel.md),
 
   ![Panel: urządzenia Matter](docs/img/panel-matter.png)
 
   Na telefonie (widok Pixel 9a) wiersze kanałów zamieniają się w karty: [zrzut](docs/img/panel-matter-telefon.png).
 
 - **akcje lokalne** pilotów (IKEA BILRESA) i czujników (zalanie, ruch, otwarcie): gest pilota albo zmiana stanu czujnika steruje wybranym kanałem bramki (włącz, wyłącz, przełącz, jaśniej, ciemniej, zmiana bieli, lokalizuj) bez serwera SUPLA; patrz [docs/urzadzenia.md](docs/urzadzenia.md#piloty-i-akcje-lokalne),
-- **dane diagnostyczne** na ukrytej stronie `/dev`: plik do pobrania albo zanonimizowane zgłoszenie wysyłane na stronę projektu, zrzut wszystkich atrybutów urządzenia (do dopisania obsługi nowego typu) i ślad ostatniej awarii,
+- **dane diagnostyczne** na ukrytej stronie `/dev`: plik do pobrania albo zanonimizowane zgłoszenie wysyłane na stronę projektu, zrzut wszystkich atrybutów urządzenia do pobrania albo wysłania (do dopisania obsługi nowego typu) i ślad ostatniej awarii,
 - **mapę sieci Thread** w panelu (`/mapa`): graf i tabela łączy między bramką, routerami i urządzeniami na baterii z jakością łącza, jak w Zigbee2MQTT,
 - **automatyczne rozpoznawanie typu urządzenia** przy parowaniu (klastry Matter -> rodzaje kanałów),
 - **konsolę szeregową** z komendami `matter esp m2s ...` (gdy przy starcie do portu USB S3 podłączony jest komputer),

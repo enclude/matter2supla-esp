@@ -4,6 +4,7 @@
 #include "m2s_addr.h"
 #include "m2s_supla.h"
 
+#include <esp_timer.h>
 #include <esp_log.h>
 #include <esp_matter.h>
 #include <esp_matter_controller_client.h>
@@ -32,7 +33,11 @@ static const char kKey[] = "naddr";
 
 constexpr int kMaxNodes = 48;       // tyle, ile sesji CASE (CHIP_CONFIG_SECURE_SESSION_POOL_SIZE)
 constexpr int kMaxAddrs = 2;
-constexpr uint32_t kPeriodMs = 3000;  // co tyle podajemy adres: wyszukiwanie adresu w CHIP trwa do 45 s, więc każde zostanie trafione
+constexpr uint32_t kPeriodMs = 3000;
+// Po starcie (pusta tablica SRP) nie podajemy adresów: urządzenia same rejestrują się ponownie, a podanie adresów wszystkich węzłów naraz
+// zestawiało w wątku Matter kilkanaście sesji CASE jednocześnie i zapełniało jego kolejkę zdarzeń (awaria przy starcie).
+constexpr int64_t kGraceUs = 60 * 1000000LL;
+constexpr int kMaxPerCycle = 3;  // najwyżej tyle węzłów na cykl, po kolei  // co tyle podajemy adres: wyszukiwanie adresu w CHIP trwa do 45 s, więc każde zostanie trafione
 
 struct Saved {
   uint64_t cfid;  // skrócony identyfikator fabric (część nazwy usługi _matter._tcp)
@@ -222,6 +227,9 @@ static void addr_task(void*) {
     }
     const int n = scan_srp(seen, kMaxNodes, cfid);
     if (n < 0) continue;
+    static int64_t thread_since = 0;  // pierwsze udane przejrzenie SRP (bramka w sieci Thread)
+    if (thread_since == 0) thread_since = esp_timer_get_time();
+    const bool grace = esp_timer_get_time() - thread_since < kGraceUs;
 
     xSemaphoreTake(g_mutex, portMAX_DELAY);
     g_own_cfid = cfid;
@@ -285,8 +293,12 @@ static void addr_task(void*) {
     // Kopia na stercie, zwalniana w inject_work.
     InjectBatch* batch = static_cast<InjectBatch*>(calloc(1, sizeof(InjectBatch)));
     int todo_count = 0;
-    for (int i = 0; i < g_count && batch; i++) {
+    static int next = 0;  // od którego wpisu zacząć w tym cyklu (po kolei, po kMaxPerCycle)
+    if (next >= g_count) next = 0;
+    for (int k = 0; k < g_count && batch && !grace && todo_count < kMaxPerCycle; k++) {
+      const int i = (next + k) % g_count;
       if (g_state[i].in_srp || g_saved[i].cfid != cfid || g_saved[i].count == 0) continue;
+      if (todo_count + 1 == kMaxPerCycle) next = i + 1;
       if (!g_state[i].fallback) {
         g_state[i].fallback = true;
         char a[48];

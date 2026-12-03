@@ -14,9 +14,11 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <nvs.h>
+#include <ctype.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <supla/control/lighting_pwm_base.h>
 #include <supla/control/virtual_relay.h>
@@ -330,6 +332,76 @@ bool channel_set_name(int index, const char* name) {
   memcpy(g_names[index], clean, kNameMax);
   return true;
 }
+
+// ---- odnośniki do SUPLA Cloud -------------------------------------------------------------------------------------------------
+// Numery urządzenia i kanałów nadaje Cloud; protokół urządzenia ich nie przesyła (wynik rejestracji ma tylko kody per kanał),
+// więc wpisuje się je w panelu. Odcisk serwera i e-maila konta: po zmianie konta stare numery przestają być pokazywane.
+struct CloudIds {
+  uint32_t fp;
+  uint32_t device;
+  uint32_t ch[kMaxEntries];
+};
+static CloudIds g_cloud = {};
+static const char kCloudKey[] = "cloud";
+
+// Odcisk konta i adres Cloud liczone raz (start, zmiana serwera albo e-maila), a nie przy każdej stronie: serwer WWW ma mały stos (6 KB).
+static uint32_t g_account_fp = 0;
+static char g_cloud_base[80] = "https://cloud.supla.org";
+
+static void cloud_refresh_account() {
+  if (!g_config) return;
+  char* buf = static_cast<char*>(heap_caps_calloc(1, 260, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!buf) return;
+  uint32_t h = 2166136261u;  // FNV-1a z serwera i e-maila (bez rozróżniania wielkości liter)
+  if (g_config->getSuplaServer(buf)) {
+    for (const char* p = buf; *p; p++) h = (h ^ static_cast<uint8_t>(tolower(static_cast<unsigned char>(*p)))) * 16777619u;
+  }
+  // Konta na serwerach svrNN.supla.org obsługuje cloud.supla.org (przekierowuje na serwer konta); serwer prywatny ma Cloud pod własnym adresem.
+  const size_t n = strlen(buf), sfx = strlen(".supla.org");
+  const bool official = n == 0 || strcasecmp(buf, "supla.org") == 0 || (n > sfx && strcasecmp(buf + n - sfx, ".supla.org") == 0);
+  if (official || n > sizeof(g_cloud_base) - 9) snprintf(g_cloud_base, sizeof(g_cloud_base), "https://cloud.supla.org");
+  else snprintf(g_cloud_base, sizeof(g_cloud_base), "https://%s", buf);
+  h = (h ^ '\n') * 16777619u;
+  memset(buf, 0, 260);
+  if (g_config->getEmail(buf)) {
+    for (const char* p = buf; *p; p++) h = (h ^ static_cast<uint8_t>(tolower(static_cast<unsigned char>(*p)))) * 16777619u;
+  }
+  heap_caps_free(buf);
+  g_account_fp = h ? h : 1;
+}
+
+static void cloud_load() {
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READONLY, &h) != ESP_OK) return;
+  size_t len = sizeof(g_cloud);
+  if (nvs_get_blob(h, kCloudKey, &g_cloud, &len) != ESP_OK || len != sizeof(g_cloud)) memset(&g_cloud, 0, sizeof(g_cloud));
+  nvs_close(h);
+}
+
+static bool cloud_valid() { return g_cloud.fp != 0 && g_cloud.fp == g_account_fp; }
+
+uint32_t cloud_device_id() { return cloud_valid() ? g_cloud.device : 0; }
+
+uint32_t cloud_channel_id(int index) {
+  return (cloud_valid() && index >= 0 && index < g_count && index < kMaxEntries) ? g_cloud.ch[index] : 0;
+}
+
+bool cloud_set_ids(uint32_t device, const uint32_t* ch, int n) {
+  static CloudIds next;  // poza stosem (wywołanie z serwera WWW)
+  memset(&next, 0, sizeof(next));
+  if (!g_account_fp) return false;
+  next.fp = g_account_fp;
+  next.device = device;
+  for (int i = 0; i < n && i < kMaxEntries; i++) next.ch[i] = ch[i];
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return false;
+  const bool ok = nvs_set_blob(h, kCloudKey, &next, sizeof(next)) == ESP_OK && nvs_commit(h) == ESP_OK;
+  nvs_close(h);
+  if (ok) g_cloud = next;
+  return ok;
+}
+
+const char* cloud_base_url() { return g_cloud_base; }
 
 const char* kind_name(uint8_t kind) {
   switch (kind) {
@@ -1383,6 +1455,15 @@ static void OnOnline(uint64_t node, bool online) {
     if (g_sensors[i]) g_sensors[i]->setOnline(online);
     g_subscribed[i].store(online);
   }
+  // Do dziennika tylko zmiana stanu: każda subskrypcja węzła zgłasza go osobno, a wypisywanie spowalniało wątek Matter przy starcie.
+  static struct { uint64_t node; int8_t online; } last[32] = {};
+  int slot = -1;
+  for (int k = 0; k < 32 && slot < 0; k++)
+    if (last[k].node == node) slot = k;
+  for (int k = 0; k < 32 && slot < 0; k++)
+    if (last[k].node == 0) slot = k;
+  if (slot >= 0 && last[slot].node == node && last[slot].online == (online ? 1 : 0)) return;
+  if (slot >= 0) last[slot] = {node, static_cast<int8_t>(online ? 1 : 0)};
   ESP_LOGI(TAG, "węzeł 0x%llx: %s", (unsigned long long)node, online ? "online" : "offline");
 }
 
@@ -1527,17 +1608,27 @@ void supla_start() {
   registry_load();
   groups_load();
   names_load();
+  cloud_load();
   remotes_load();
   rules_load();
   g_config = new M2sConfig();
   g_config->init();
+  cloud_refresh_account();
   MatterCallbacks callbacks = {OnOnOff, OnOnline, OnMeter, OnLight, OnSensor, remote_on_switch};
   matter_set_callbacks(callbacks);
   xTaskCreate(supla_task, "supla", 10240, nullptr, 5, nullptr);
 }
 
-bool supla_set_server(const char* server) { return g_config && g_config->setSuplaServer(server); }
-bool supla_set_email(const char* email) { return g_config && g_config->setEmail(email); }
+bool supla_set_server(const char* server) {
+  const bool ok = g_config && g_config->setSuplaServer(server);
+  if (ok) cloud_refresh_account();
+  return ok;
+}
+bool supla_set_email(const char* email) {
+  const bool ok = g_config && g_config->setEmail(email);
+  if (ok) cloud_refresh_account();
+  return ok;
+}
 
 void entry_describe(int index, char* buf, size_t size) {
   if (index < 0 || index >= g_count) {

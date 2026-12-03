@@ -39,3 +39,6 @@ CONFIG_ESP_COREDUMP_CHECKSUM_CRC32=y
 
 # Usługi mDNS: każde urządzenie Thread zarejestrowane w SRP zajmuje jedną pozycję (domyślne 10 nie wystarcza przy kilkunastu urządzeniach).
 CONFIG_MDNS_MAX_SERVICES=64
+
+# Zapas w kolejce zdarzeń CHIP (domyślnie 40): przy starcie bramki ruch z sieci i sesje CASE do wielu węzłów naraz potrafiły ją zapełnić (abort).
+CONFIG_MAX_EVENT_QUEUE_SIZE=80

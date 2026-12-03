@@ -89,6 +89,13 @@ int loose_bulbs(LooseBulb* out, int max);
 const char* channel_name(int index);
 bool channel_set_name(int index, const char* name);
 
+// Numery z SUPLA Cloud (do odnośników w panelu), 0 = nieznany. Wpisywane w panelu; po zmianie serwera albo e-maila konta zwracają 0.
+uint32_t cloud_device_id();
+uint32_t cloud_channel_id(int index);
+bool cloud_set_ids(uint32_t device, const uint32_t* channels, int n);
+// Adres SUPLA Cloud konta (bez ukośnika na końcu), np. https://cloud.supla.org.
+const char* cloud_base_url();
+
 // Oczyszcza nazwę wpisaną przez użytkownika: bez znaków sterujących i skrajnych spacji, skrócona do size-1 bajtów na granicy znaku UTF-8.
 void clean_name(const char* name, char* out, size_t size);
 
