@@ -7,6 +7,7 @@
 #include <esp_matter.h>
 #include <esp_matter_controller_cluster_command.h>
 #include <esp_matter_controller_subscribe_command.h>
+#include <esp_matter_controller_write_command.h>
 #include <esp_timer.h>
 
 using namespace esp_matter::controller;
@@ -392,6 +393,76 @@ esp_err_t matter_set_onoff(uint64_t node, uint16_t endpoint, bool on) {
   if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
   esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
   return send_invoke_cluster_command(node, endpoint, kClusterOnOff, on ? kCmdOn : kCmdOff, nullptr);
+}
+
+// ---- rolety (klaster WindowCovering 0x0102) -------------------------------------------------------------------------------
+constexpr uint32_t kClusterCover = 0x0102;
+constexpr uint32_t kAttrCoverLiftPercentage = 0x0008;     // CurrentPositionLiftPercentage, percent (nullable)
+constexpr uint32_t kAttrCoverOperational = 0x000A;        // OperationalStatus, bitmap8
+constexpr uint32_t kAttrCoverLiftPercent100ths = 0x000E;  // CurrentPositionLiftPercent100ths, percent100ths (nullable)
+constexpr uint32_t kAttrCoverConfigStatus = 0x0007;       // ConfigStatus, bitmap8 (bit 0 = Operational; zgaszony w trakcie kalibracji)
+constexpr uint32_t kAttrCoverMode = 0x0017;               // Mode, bitmap8 (bit 1 = CalibrationMode)
+constexpr uint32_t kAttrFeatureMap = 0xFFFC;
+
+static void OnCoverAttr(uint64_t n, const chip::app::ConcreteDataAttributePath& path, chip::TLV::TLVReader* data,
+                        const chip::app::StatusIB& status) {
+  if (data == nullptr || !status.IsSuccess() || !g_callbacks.on_cover || path.mClusterId != kClusterCover) return;
+  int what = 0;
+  switch (path.mAttributeId) {
+    case kAttrCoverLiftPercent100ths: what = kCoverPosition100ths; break;
+    case kAttrCoverLiftPercentage: what = kCoverPositionPercent; break;
+    case kAttrCoverOperational: what = kCoverOperational; break;
+    case kAttrFeatureMap: what = kCoverFeatures; break;
+    case kAttrCoverConfigStatus: what = kCoverConfigStatus; break;
+    case kAttrCoverMode: what = kCoverMode; break;
+    default: return;
+  }
+  if (data->GetType() == chip::TLV::kTLVType_Null) {  // pozycja nieznana (np. roleta nieskalibrowana)
+    if (what == kCoverPosition100ths || what == kCoverPositionPercent) g_callbacks.on_cover(n, path.mEndpointId, what, -1);
+    return;
+  }
+  uint32_t value = 0;
+  if (data->Get(value) != CHIP_NO_ERROR) return;
+  if (what == kCoverPositionPercent) value = value > 100 ? 10000 : value * 100;
+  if (what == kCoverPosition100ths && value > 10000) value = 10000;
+  g_callbacks.on_cover(n, path.mEndpointId, what, static_cast<int32_t>(value));
+}
+
+esp_err_t matter_subscribe_cover(uint64_t node, uint16_t endpoint) {
+  if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
+  esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
+  // Cały klaster na endpoincie: raport początkowy niesie też FeatureMap (czy roleta zna swoją pozycję), dalej przychodzą tylko zmiany.
+  auto* cmd = chip::Platform::New<subscribe_command>(
+      node, endpoint, kClusterCover, kAnyAttribute, SUBSCRIBE_ATTRIBUTE,
+      /*min_interval=*/static_cast<uint16_t>(0), /*max_interval=*/static_cast<uint16_t>(60),
+      /*auto_resubscribe=*/true, attribute_report_cb_t(OnCoverAttr), /*event_cb=*/event_report_cb_t(),
+      /*established=*/+[](uint64_t n, uint32_t) { ReportOnline(n, true); },
+      /*terminated=*/+[](uint64_t n, uint32_t) { ReportOnline(n, false); },
+      on_connect_failure_cb_t([](void*, const chip::ScopedNodeId& id, CHIP_ERROR) { ReportOnline(id.GetNodeId(), false); }),
+      /*keep_subscription=*/true);
+  if (cmd == nullptr) return ESP_ERR_NO_MEM;
+  esp_err_t err = cmd->send_command();
+  if (err != ESP_OK) ESP_LOGW(TAG, "subskrypcja rolety 0x%llx: %s", (unsigned long long)node, esp_err_to_name(err));
+  return err;
+}
+
+esp_err_t matter_cover_command(uint64_t node, uint16_t endpoint, CoverCommand command, uint16_t percent100ths) {
+  if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
+  esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
+  if (command == kCoverGoToLiftPercentage) {
+    char json[32];
+    snprintf(json, sizeof(json), "{\"0:U16\": %u}", (unsigned)(percent100ths > 10000 ? 10000 : percent100ths));
+    return send_invoke_cluster_command(node, endpoint, kClusterCover, static_cast<uint32_t>(command), json);
+  }
+  return send_invoke_cluster_command(node, endpoint, kClusterCover, static_cast<uint32_t>(command), nullptr);
+}
+
+esp_err_t matter_cover_set_mode(uint64_t node, uint16_t endpoint, uint8_t mode) {
+  if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
+  esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
+  char json[24];
+  snprintf(json, sizeof(json), "{\"0:U8\": %u}", (unsigned)mode);
+  return esp_matter::controller::send_write_attr_command(node, endpoint, kClusterCover, kAttrCoverMode, json);
 }
 
 // Identify (klaster 0x0003, komenda 0): urządzenie miga/sygnalizuje się przez podaną liczbę sekund.

@@ -245,17 +245,6 @@ static int group_channel(int group) {
   return -1;
 }
 
-// Odnośnik do kanału w SUPLA Cloud (nowa karta) pod szczegółami kanału, gdy numer jest wpisany. Mały bufor: stos serwera WWW ma 6 KB.
-static void send_cloud_link(httpd_req_t* req, int index) {
-  const uint32_t id = cloud_channel_id(index);
-  if (!id) return;
-  char b[144];
-  send(req, "<br><a href=\"");
-  send(req, cloud_base_url());
-  snprintf(b, sizeof(b), "/channels/%lu/reactions\" target=_blank rel=\"noopener noreferrer\">SUPLA Cloud: kanał %lu &#8599;</a>", (unsigned long)id, (unsigned long)id);
-  send(req, b);
-}
-
 // Komórka tabeli z kanałem: lokalna nazwa pogrubiona, pod nią rodzaj i szczegóły; bez nazwy rodzaj jest tytułem.
 // title i details to gotowy HTML (bez danych od użytkownika); nazwa przechodzi przez ucieczkę.
 static void send_channel_cell(httpd_req_t* req, int index, const char* prefix, const char* title, const char* details) {
@@ -273,7 +262,6 @@ static void send_channel_cell(httpd_req_t* req, int index, const char* prefix, c
     send(req, "<br><small>");
   }
   send(req, details);
-  send_cloud_link(req, index);
   send(req, "</small></td>");
 }
 
@@ -413,7 +401,8 @@ static void send_to_group(httpd_req_t* req, int channel) {
 
 static bool controllable(const Entry* e) {
   return e->kind != kKindMeter && (e->kind <= kKindRelay || e->kind == kKindLight || e->kind == kKindRgbLight ||
-                                   e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup);
+                                   e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup || e->kind == kKindCover ||
+                                   e->kind == kKindCoverRelays);
 }
 
 // Opis miejsc węzła: kanały SUPLA (z rodzajem) i grupy świateł; false, gdy węzeł nigdzie nie występuje.
@@ -479,7 +468,14 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     send(req, st.state == PairState::Success ? "<div class=box><p class=ok>" : (st.state == PairState::Failed ? "<div class=box><p class=err>" : "<div class=box><p>"));
     send_escaped(req, st.message);
     if (st.state == PairState::Running) send(req, " <small>Strona odświeża się sama.</small>");
-    send(req, "</p></div>");
+    send(req, "</p>");
+    if (st.state == PairState::Failed && pair_can_retry()) {
+      send(req, "<form method=post>");
+      send_csrf(req);
+      send(req, "<input type=hidden name=action value=pairretry><button>Ponów ostatnie parowanie</button> "
+                "<small class=muted>ten sam kod i ustawienia; najpierw włącz w urządzeniu tryb parowania</small></form>");
+    }
+    send(req, "</div>");
   }
   if (!thread) {
     send(req, "<div class=box><h3>Sieć Thread</h3><p class=err>Brak sieci Thread. Utwórz ją przed parowaniem pierwszego urządzenia.</p><form method=post>");
@@ -487,16 +483,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     send(req, "<input type=hidden name=action value=thread><button>Utwórz sieć Thread</button></form></div>");
   }
 
-  send(req, "<div class=box><h3>Kanały SUPLA</h3>");
-  if (cloud_device_id()) {
-    char b[160];
-    send(req, "<p><a href=\"");
-    send(req, cloud_base_url());
-    snprintf(b, sizeof(b), "/devices/%lu/channels\" target=_blank rel=\"noopener noreferrer\">Bramka w SUPLA Cloud: urządzenie %lu, lista kanałów &#8599;</a></p>",
-             (unsigned long)cloud_device_id(), (unsigned long)cloud_device_id());
-    send(req, b);
-  }
-  send(req, "<table class=ch><tr class=h><th>Nr</th><th>Urządzenie</th><th>Stan</th><th></th></tr>");
+  send(req, "<div class=box><h3>Kanały SUPLA</h3><table class=ch><tr class=h><th>Nr</th><th>Urządzenie</th><th>Stan</th><th></th></tr>");
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
     char row[320], desc[128], title[48], details[160];
@@ -540,11 +527,13 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
   }
   if (registry_count() == 0) send(req, "<tr><td colspan=4>Brak kanałów. Sparuj pierwsze urządzenie poniżej.</td></tr>");
   send(req, "</table><p class=muted>Kolejność kanałów jest trwała (SUPLA): kanały można tylko dopisywać. Stany odświeżają się co 30 s. "
-            "Nazwy kanałów, przypisanie żarówek do grup i odnośniki do SUPLA Cloud: <a href=\"/zaawansowane\">Zaawansowane</a>.</p></div>");
+            "Nazwy kanałów i przypisanie żarówek do grup: <a href=\"/zaawansowane\">Zaawansowane</a>.</p></div>");
 
   send(req, "<div class=box><h3>Parowanie urządzenia Matter</h3>");
   if (st.state == PairState::Running) {
-    send(req, "<p class=muted>Formularz wróci po zakończeniu parowania.</p></div>");
+    send(req, "<p class=muted>Formularz wróci po zakończeniu parowania.</p><form method=post>");
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=paircancel><button>Przerwij parowanie</button></form></div>");
   } else if (!thread) {
     send(req, "<p class=muted>Parowanie wymaga sieci Thread (przycisk wyżej).</p></div>");
   } else {
@@ -578,6 +567,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
          "<option value=grillplats>GRILLPLATS (przekaźnik + licznik energii), wymuś</option>"
          "<option value=light>Żarówka z regulacją bieli (KAJPLATS WS)</option><option value=rgb>Żarówka kolorowa RGB (KAJPLATS CWS)</option>"
          "<option value=relay>Gniazdko / przełącznik (sam przekaźnik)</option>"
+         "<option value=cover2>Roleta na dwóch przekaźnikach (góra/dół, czasy przejazdu w SUPLA Cloud)</option>"
          "<option value=none>Bez kanału (na zapas, do późniejszej zamiany)</option></select></p>");
     if (group_count() > 0 && !replacing) {
       send(req, "<p id=gp>Kanał SUPLA dla żarówki<select name=group id=grp><option value=-1>osobny kanał</option>");
@@ -645,6 +635,10 @@ static esp_err_t matter_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
     char rep[24] = {};
     post.getValue("replace", rep, sizeof(rep));
     pair_start(code, profile, groupv[0] ? atoi(groupv) : -1, rep[0] ? strtoull(rep, nullptr, 10) : 0);
+  } else if (strcmp(action, "paircancel") == 0) {
+    pair_cancel();
+  } else if (strcmp(action, "pairretry") == 0) {
+    pair_retry();
   } else if (strcmp(action, "identify") == 0) {
     char ch[8] = {}, mm[8] = {}, js[4] = {};
     post.getValue("ch", ch, sizeof(ch));
@@ -865,81 +859,24 @@ static void send_names_section(httpd_req_t* req) {
   send(req, "</table></div>");
 }
 
-// Numery z SUPLA Cloud: pole przyjmuje liczbę albo wklejony adres; „Uzupełnij” wpisuje pustym polom kolejne numery względem pierwszego wpisanego.
-static const char kCloudScript[] =
-    "<script>(function(){var f=document.getElementById('cf');if(!f)return;"
-    "function num(v,k){v=v.trim();var m=v.match(new RegExp('/'+k+'/(\\\\d+)'));return m?m[1]:v;}"
-    "var cs=f.querySelectorAll('input[data-ch]');"
-    "document.getElementById('cfill').onclick=function(){var b=-1,bi=0;cs.forEach(function(c,i){var v=num(c.value,'channels');c.value=v;"
-    "if(b<0&&/^\\d+$/.test(v)){b=+v;bi=i;}});if(b<0){alert('Wpisz najpierw numer co najmniej jednego kanału.');return;}"
-    "cs.forEach(function(c,i){if(!c.value.trim()&&b+i-bi>0)c.value=b+i-bi;});};"
-    "f.onsubmit=function(){f.dev.value=num(f.dev.value,'devices');cs.forEach(function(c){c.value=num(c.value,'channels')});};})();</script>";
-
-static void send_cloud_section(httpd_req_t* req) {
-  if (registry_count() == 0) return;
-  char b[240];
-  send(req, "<div class=box id=cloud><h3>Odnośniki do SUPLA Cloud</h3><p class=muted>SUPLA Cloud nadaje urządzeniu i kanałom własne numery, a protokół "
-            "urządzenia ich nie przesyła, więc bramka zna je tylko stąd. Wpisz numer albo wklej adres z Cloud: urządzenia (");
-  send(req, cloud_base_url());
-  send(req, "/devices/<b>1234</b>/channels) i kanału (");
-  send(req, cloud_base_url());
-  send(req, "/channels/<b>56789</b>). ");
-  send(req, "Kanały jednego urządzenia zwykle mają w Cloud numery po kolei, więc wystarczy wpisać jeden i kliknąć „Uzupełnij puste”; kanały dopisane później "
-            "mogą mieć inne numery (lista kanałów urządzenia w Cloud). Puste pole usuwa odnośnik. Po zmianie serwera albo e-maila konta odnośniki nie są pokazywane. "
-            "Odnośniki pojawiają się na stronie Urządzenia.</p><form method=post id=cf>");
+// Urządzenie sparowane bez kanału (np. roleta sparowana „na zapas”, zanim bramka obsługiwała rolety): rozpoznanie typu i dopisanie kanałów.
+static void send_spare_add_section(httpd_req_t* req) {
+  if (pair_status().state == PairState::Running) return;
+  uint64_t spare[8];
+  const int ns = spare_list(spare, 8);
+  if (ns == 0) return;
+  send(req, "<div class=box id=dodaj><h3>Dodaj kanały sparowanemu urządzeniu</h3><p class=muted>Urządzenie sparowane bez kanału: bramka odczyta jego "
+            "typ i dopisze kanały na końcu listy (kanałów SUPLA nie da się potem usunąć). Urządzenie z dwoma przekaźnikami może dostać jeden kanał "
+            "rolety (góra/dół) zamiast dwóch kanałów przekaźnika.</p><form method=post onsubmit=\"return confirm('Dopisać kanały? Bramka się zrestartuje.')\">");
   send_csrf(req);
-  char dev[16] = {};
-  if (cloud_device_id()) snprintf(dev, sizeof(dev), "%lu", (unsigned long)cloud_device_id());
-  snprintf(b, sizeof(b), "<input type=hidden name=action value=cloud><p>Urządzenie (bramka)<input name=dev maxlength=120 autocomplete=off placeholder=\"numer albo adres\" value=\"%s\"></p>", dev);
-  send(req, b);
-  send(req, "<table class=ch><tr class=h><th>Nr</th><th>Kanał</th><th>Numer w Cloud</th></tr>");
-  for (int i = 0; i < registry_count(); i++) {
-    const Entry* e = registry_get(i);
-    char kind[48];
-    if (e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup)
-      snprintf(kind, sizeof(kind), "grupa świateł %u", (unsigned)e->endpoint + 1);
-    else
-      snprintf(kind, sizeof(kind), "%s", kind_name(e->kind));
-    snprintf(b, sizeof(b), "<tr><td>%d</td><td>", i);
-    send(req, b);
-    if (channel_name(i)[0]) {
-      send(req, "<b>");
-      send_escaped(req, channel_name(i));
-      send(req, "</b><br><small>");
-      send(req, kind);
-      send(req, "</small>");
-    } else {
-      send(req, kind);
-    }
-    const uint32_t id = cloud_channel_id(i);
-    char val[16] = {};
-    if (id) snprintf(val, sizeof(val), "%lu", (unsigned long)id);
-    snprintf(b, sizeof(b), "</td><td><input name=c%d data-ch=1 maxlength=120 autocomplete=off placeholder=\"brak\" value=\"%s\"></td></tr>", i, val);
+  send(req, "<input type=hidden name=action value=addspare><p>Węzeł<select name=node>");
+  char b[96];
+  for (int i = 0; i < ns; i++) {
+    snprintf(b, sizeof(b), "<option value=%llu>%llu</option>", (unsigned long long)spare[i], (unsigned long long)spare[i]);
     send(req, b);
   }
-  send(req, "</table><div class=row><button type=button id=cfill>Uzupełnij puste</button><button>Zapisz odnośniki</button></div></form></div>");
-  send(req, kCloudScript);
-}
-
-// Numer z pola formularza: sama liczba albo adres z Cloud zawierający /<what>/<liczba>. -1 = błędna wartość, 0 = puste pole.
-static long parse_cloud_id(const char* v, const char* what) {
-  while (*v == ' ') v++;
-  if (!*v) return 0;
-  char pat[16];
-  snprintf(pat, sizeof(pat), "/%s/", what);
-  const char* p = strstr(v, pat);
-  const char* d = p ? p + strlen(pat) : v;
-  char* end = nullptr;
-  if (*d < '0' || *d > '9') return -1;
-  const unsigned long n = strtoul(d, &end, 10);
-  if (n == 0 || n > 2147483647UL) return -1;
-  if (!p) {  // sama liczba: bez innych znaków poza spacjami na końcu
-    while (*end == ' ') end++;
-    if (*end) return -1;
-  } else if (*end && *end != '/' && *end != '?' && *end != '#') {
-    return -1;
-  }
-  return static_cast<long>(n);
+  send(req, "</select></p><p>Kanały<select name=mode><option value=auto>rozpoznaj automatycznie</option>"
+            "<option value=cover2>roleta na dwóch przekaźnikach (góra/dół)</option></select></p><button>Dodaj kanały</button></form></div>");
 }
 
 static esp_err_t advanced_get(httpd_req_t* req, void*) {
@@ -1032,9 +969,9 @@ static esp_err_t advanced_get(httpd_req_t* req, void*) {
     }
     send(req, "<button>Przypisz</button></form></div>");
   }
+  send_spare_add_section(req);
   send_groups_section(req);
   send_names_section(req);
-  send_cloud_section(req);
   send(req, kMatterScript);
   send(req, "</main></body></html>");
   return httpd_resp_sendstr_chunk(req, nullptr);
@@ -1051,6 +988,16 @@ static esp_err_t advanced_post(httpd_req_t* req, const Supla::EspIdfWebServer::C
       schedule_restart(3000);
     } else {
       snprintf(g_web_msg, sizeof(g_web_msg), "Nie odłączono węzła %llu (nie ma go w kanałach ani grupach).", (unsigned long long)node);
+    }
+  } else if (strcmp(action, "addspare") == 0) {
+    char mode[8] = {};
+    post.getValue("node", a, sizeof(a));
+    post.getValue("mode", mode, sizeof(mode));
+    const uint64_t node = strtoull(a, nullptr, 10);
+    if (node == 0 || node_in_use(node)) {
+      snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano: węzeł %llu jest już w użyciu albo numer jest błędny.", (unsigned long long)node);
+    } else if (detect_start(node, false, -1, 0, strcmp(mode, "cover2") == 0) != ESP_OK) {
+      snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano: trwa inne parowanie.");
     }
   } else if (strcmp(action, "assign") == 0) {
     post.getValue("old", a, sizeof(a));
@@ -1070,30 +1017,6 @@ static esp_err_t advanced_post(httpd_req_t* req, const Supla::EspIdfWebServer::C
     else if (!channel_set_name(index, name)) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano nazwy kanału %d.", index);
     httpd_resp_set_status(req, "303 See Other");
     httpd_resp_set_hdr(req, "Location", got ? "/zaawansowane#nazwy" : "/zaawansowane");
-    return httpd_resp_send(req, nullptr, 0);
-  } else if (strcmp(action, "cloud") == 0) {
-    static uint32_t ids[kMaxEntries];
-    char v[128] = {};
-    int bad = -2;  // -2 = brak błędu, -1 = pole urządzenia, >= 0 = numer kanału
-    post.getValue("dev", v, sizeof(v));
-    const long dev = parse_cloud_id(v, "devices");
-    if (dev < 0) bad = -1;
-    const int n = registry_count();
-    for (int i = 0; i < n; i++) {
-      char key[8];
-      snprintf(key, sizeof(key), "c%d", i);
-      v[0] = 0;
-      post.getValue(key, v, sizeof(v));
-      const long id = parse_cloud_id(v, "channels");
-      if (id < 0 && bad == -2) bad = i;
-      ids[i] = id > 0 ? static_cast<uint32_t>(id) : 0;
-    }
-    if (bad == -1) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano: numer urządzenia to liczba albo adres …/devices/LICZBA/… z SUPLA Cloud.");
-    else if (bad >= 0) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano: przy kanale %d wpisz liczbę albo adres …/channels/LICZBA z SUPLA Cloud.", bad);
-    else if (!cloud_set_ids(static_cast<uint32_t>(dev), ids, n)) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano odnośników (błąd pamięci NVS).");
-    else snprintf(g_web_msg, sizeof(g_web_msg), "Zapisano odnośniki do SUPLA Cloud.");
-    httpd_resp_set_status(req, "303 See Other");
-    httpd_resp_set_hdr(req, "Location", "/zaawansowane#cloud");
     return httpd_resp_send(req, nullptr, 0);
   } else if (strcmp(action, "groups") == 0) {
     static BulbAssign list[kMaxBulbRows];

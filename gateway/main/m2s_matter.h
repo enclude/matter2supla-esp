@@ -23,12 +23,20 @@ struct MatterCallbacks {
   // Zdarzenie klastra Switch (0x003B) pilota: event = numer zdarzenia (1 InitialPress, 2 LongPress, 3 ShortRelease, 4 LongRelease,
   // 5 MultiPressOngoing, 6 MultiPressComplete), count = licznik naciśnięć (zdarzenia 5 i 6, w pozostałych 0).
   void (*on_switch)(uint64_t node, uint16_t endpoint, uint8_t event, uint8_t count);
+  // Roleta (klaster WindowCovering 0x0102). what: CoverValue; value -1 = atrybut null (np. pozycja nieznana).
+  void (*on_cover)(uint64_t node, uint16_t endpoint, int what, int32_t value);
 };
 
 // Temperatura w °C, wilgotność w %, CO2 w ppm, PM2.5 w ug/m3.
 enum SensorValue { kSensorTemperature = 1, kSensorHumidity = 2, kSensorCo2 = 3, kSensorPm25 = 4, kSensorBool = 5, kSensorBattery = 6, kSensorOccupancy = 7 };  // bateria: procent 0-100
 
 enum LightValue { kLightLevel = 1, kLightMireds = 2, kLightHue = 3, kLightSaturation = 4, kLightColorMode = 5 };
+
+// Roleta: pozycja w setnych procenta (0 = otwarta, 10000 = zamknięta, jak w Matter i w SUPLA), ta sama pozycja z atrybutu w procentach
+// (przeliczona na setne), OperationalStatus (bity 0-1 całość, 2-3 podnoszenie: 0 stoi, 1 otwiera, 2 zamyka) i FeatureMap klastra.
+enum CoverValue { kCoverPosition100ths = 1, kCoverPositionPercent = 2, kCoverOperational = 3, kCoverFeatures = 4, kCoverConfigStatus = 5, kCoverMode = 6 };
+// Komendy klastra WindowCovering.
+enum CoverCommand { kCoverUpOrOpen = 0x00, kCoverDownOrClose = 0x01, kCoverStop = 0x02, kCoverGoToLiftPercentage = 0x05 };
 
 // Jednostki jak w specyfikacji Matter: mV, mA, mW, mWh.
 enum MeterValue { kMeterVoltage = 1, kMeterCurrent = 2, kMeterPower = 3, kMeterEnergy = 4 };
@@ -49,6 +57,12 @@ esp_err_t matter_subscribe_remote(uint64_t node);
 // Zamyka wszystkie subskrypcje węzła (np. po usunięciu pilota).
 void matter_unsubscribe(uint64_t node);
 esp_err_t matter_set_onoff(uint64_t node, uint16_t endpoint, bool on);
+// Subskrypcja rolety: wszystkie atrybuty klastra WindowCovering na endpoincie (pozycja, stan ruchu, FeatureMap).
+esp_err_t matter_subscribe_cover(uint64_t node, uint16_t endpoint);
+// Komenda rolety; percent100ths tylko dla kCoverGoToLiftPercentage (0 = otwarta, 10000 = zamknięta).
+esp_err_t matter_cover_command(uint64_t node, uint16_t endpoint, CoverCommand command, uint16_t percent100ths = 0);
+// Atrybut Mode (0x0017) rolety: bit 1 = tryb kalibracji (CalibrationMode); kalibrację przeprowadza samo urządzenie.
+esp_err_t matter_cover_set_mode(uint64_t node, uint16_t endpoint, uint8_t mode);
 // Subskrypcja światła z regulacją bieli: OnOff, LevelControl (CurrentLevel), ColorControl (ColorTemperatureMireds).
 esp_err_t matter_subscribe_light(uint64_t node, uint16_t endpoint, bool color = false);
 // level 1-254 (zapala światło, jeśli było zgaszone) oraz temperatura w miredach (0 = bez zmiany barwy).

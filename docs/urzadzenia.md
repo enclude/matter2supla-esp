@@ -1,6 +1,6 @@
 # Obsługiwane urządzenia
 
-Typ urządzenia bramka rozpoznaje sama po parowaniu: czyta listę klastrów każdego endpointu (Descriptor `ServerList`) i dobiera kanały. Ręcznie: `matter esp m2s add <węzeł> <endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact`. Próba rozpoznawania bez zapisu: `matter esp m2s detect <węzeł> dry` (loguje, co zostałoby dodane; kanały SUPLA są trwałe), albo wymuszenie typu przy parowaniu w panelu.
+Typ urządzenia bramka rozpoznaje sama po parowaniu: czyta listę klastrów każdego endpointu (Descriptor `ServerList`) i dobiera kanały. Ręcznie: `matter esp m2s add <węzeł> <endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover` albo `matter esp m2s add <węzeł> <endpoint góra> cover2 <endpoint dół>`. Próba rozpoznawania bez zapisu: `matter esp m2s detect <węzeł> dry` (loguje, co zostałoby dodane; kanały SUPLA są trwałe), albo wymuszenie typu przy parowaniu w panelu.
 
 | Klaster Matter | Kanał SUPLA | Uwagi |
 | --- | --- | --- |
@@ -17,6 +17,43 @@ Typ urządzenia bramka rozpoznaje sama po parowaniu: czyta listę klastrów każ
 | OccupancySensing (0x0406), bit 0 | czujnik ruchu | **niesprawdzone na sprzęcie** (np. IKEA MYGGSPRAY) |
 | PowerSource (0x002F), BatPercentRemaining | poziom baterii kanału | tylko urządzenia bateryjne |
 | Switch (0x003B), typ Generic Switch | bez kanału: pilot, akcje lokalne | przycisk podwójny i pokrętło BILRESA, patrz [Piloty](#piloty-i-akcje-lokalne) |
+| WindowCovering (0x0102) | roleta („sterowanie roletą”) | pozycję prowadzi urządzenie, patrz [Rolety](#rolety); **niesprawdzone na sprzęcie** |
+| dwa endpointy OnOff, wybór „Roleta na dwóch przekaźnikach” | roleta, pozycja liczona z czasu przejazdu | patrz [Rolety](#rolety); **niesprawdzone na sprzęcie** |
+
+## Urządzenia Matter na Wi-Fi
+
+Bramka paruje także urządzenia Matter łączące się przez Wi-Fi (np. Sonoff MINI-R4M, MINI-RBS). Przy parowaniu przekazuje urządzeniu nazwę i hasło sieci Wi-Fi, z którą sama jest połączona; urządzenie Thread dostaje jak dotąd dataset sieci Thread. Kanały są dobierane tak samo jak dla urządzeń Thread (np. MINI-R4M: przekaźnik).
+- Urządzenie musi mieć zasięg sieci Wi-Fi bramki (2,4 GHz).
+- Urządzenie obsługujące i Wi-Fi, i Thread łączy się z siecią, którą wskazuje jako główną (endpoint 0).
+- Komunikat o etapie 40 („urządzenie łączy się przez Wi-Fi”) oznacza, że bramka nie ma zapisanych danych swojej sieci Wi-Fi.
+- Rolety (WindowCovering, 0x0102, np. MINI-RBS) dostają kanał rolety, patrz [Rolety](#rolety). Roletę sparowaną wcześniej „na zapas” dodaje się w Zaawansowanych („Dodaj kanały sparowanemu urządzeniu”) bez ponownego parowania.
+- **Niesprawdzone na sprzęcie** (0.1.16-dev2).
+
+## Rolety
+
+**Niesprawdzone na sprzęcie** (0.1.16-rolety1): kod skompilowany, żadnej rolety jeszcze nie sterowano.
+
+Pozycja ma w Matter i w SUPLA ten sam kierunek: **0 = otwarta (podniesiona), 100 % = zamknięta**. Matter podaje ją w setnych procenta (`CurrentPositionLiftPercent100ths`, 0-10000; stałe `WC_PERCENT100THS_MIN_OPEN = 0` i `WC_PERCENT100THS_MAX_CLOSED = 10000` w connectedhomeip, `WindowCoveringCluster.h`), SUPLA w procentach (`RollerShutterInterface`: „0 = open; 100 = closed”, `TDSC_RollerShutterValue` w `proto.h`). Bramka tylko dzieli przez 100 (z zaokrągleniem), bez odwracania.
+
+### Roleta Matter (klaster WindowCovering, np. Sonoff MINI-RBS)
+
+- Rozpoznawana automatycznie po klastrze 0x0102; dostaje kanał „sterowanie roletą” (w Cloud można zmienić funkcję na markizę, zasłonę, bramę rolowaną itp.).
+- Z SUPLA: otwórz, zamknij, stop, „otwórz albo stop” / „zamknij albo stop”, krok po kroku i ustawienie pozycji. Komendy Matter: `UpOrOpen`, `DownOrClose`, `StopMotion`, `GoToLiftPercentage`. Pozycja 0 i 100 % idzie jako `UpOrOpen` / `DownOrClose`, pośrednia jako `GoToLiftPercentage`, o ile urządzenie zgłasza funkcję pozycjonowania (FeatureMap, bit PA_LF); bez niej pozycja pośrednia jest pomijana (wpis w dzienniku).
+- Do SUPLA: pozycja (`CurrentPositionLiftPercent100ths`, a gdy go brak, `CurrentPositionLiftPercentage`), ruch (`OperationalStatus`: otwiera / zamyka, potrzebne do „zamknij albo stop”), online/offline jak w innych kanałach. Pozycja nieznana (null, np. roleta nieskalibrowana) = w SUPLA pozycja -1 (aplikacja pokazuje brak kalibracji).
+- **Kalibracja i czasy przejazdu są po stronie urządzenia.** Kanał ma flagę `SUPLA_CHANNEL_FLAG_TIME_SETTING_NOT_AVAILABLE`, więc Cloud nie powinien pytać o czasy otwierania i zamykania; opcji odwrócenia silnika i przycisków bramka nie zgłasza (ustawia się je w samym urządzeniu).
+- **Kalibracja z SUPLA Cloud:** kanał ma flagę `SUPLA_CHANNEL_FLAG_CALCFG_RECALIBRATE`; polecenie kalibracji z Cloud lub aplikacji bramka zamienia na zapis atrybutu `Mode` (0x0017) z bitem 1 (CalibrationMode), a kalibrację przeprowadza urządzenie. Dopóki urządzenie zgłasza tryb kalibracji (`Mode` bit 1 albo `ConfigStatus` bez bitu Operational), kanał ma flagę „kalibracja w toku”, a panel pokazuje „kalibracja w toku”. Sprawdzone na MINI-RBS bez silnika (2026-12-04): zapis `Mode` = 2 przyjęty, `ConfigStatus` 25 -> 24; przebiegu kalibracji z silnikiem i przycisku w Cloud jeszcze nie sprawdzano. Świeży MINI-RBS (nieskalibrowany) zgłasza pozycję 50 % i nie zmienia jej podczas ruchu.
+- Do urządzenia trafiają tylko polecenia z serwera SUPLA; konfiguracja kanału przy rejestracji (supla-device wysyła wtedy „stop”) nie jest przekazywana.
+- Rolet nie da się (jeszcze) przypisać do akcji pilotów.
+
+### Roleta na dwóch przekaźnikach (podwójny przekaźnik)
+
+Urządzenie z dwoma endpointami OnOff domyślnie dostaje **dwa osobne kanały** (przekaźnik albo światło, jak dotąd). Przy parowaniu można zamiast tego wybrać typ **„Roleta na dwóch przekaźnikach (góra/dół)”** (konsola: `m2s pair <kod> cover2`; urządzenie już sparowane bez kanału: Zaawansowane, „Dodaj kanały sparowanemu urządzeniu”, albo `m2s detect <węzeł> cover2`). Wtedy powstaje **jeden kanał rolety**:
+- przekaźnik o niższym numerze endpointu = góra, wyższy = dół (odwrotne podłączenie silnika poprawia się w Cloud opcją „odwrócony silnik”); kolejne przekaźniki urządzenia zostają osobnymi kanałami,
+- pozycję liczy bramka z **czasów otwierania i zamykania ustawionych w SUPLA Cloud** (silnik czasowy `Supla::Control::RollerShutter` z supla-device, ten sam co w sterownikach rolet SUPLA: kalibracja przejazdem do krańca, margines czasu, odwrócenie silnika, ponowna kalibracja z Cloud). Do czasu ustawienia czasów roleta jedzie tylko do końca (otwórz / zamknij) i zatrzymuje się po 60 s,
+- **blokada**: przekaźnik jest włączany dopiero, gdy drugi potwierdzi raportem, że jest wyłączony; bez potwierdzenia w ciągu 3 s ruch jest przerywany. Oba włączone naraz (np. przyciski na urządzeniu bez własnej blokady) = bramka natychmiast wyłącza oba,
+- przekaźnik włączony albo wyłączony nie przez bramkę (przycisk na urządzeniu, przekaźnik włączony w chwili restartu bramki) jest traktowany jak ruch w tę stronę albo stop, więc pozycja dalej się liczy, a limit czasu ruchu wyłącza zapomniany przekaźnik,
+- pozycja i czasy są zapisywane w NVS po zatrzymaniu, więc po restarcie bramki roleta nie wymaga kalibracji (jeśli Cloud przyśle inne czasy niż zapisane, kalibracja jest potrzebna jak w każdym sterowniku),
+- **ograniczenia**: dokładność pozycji zależy od opóźnień Matter/Wi-Fi (zwykle dziesiątki-setki ms) i od tego, czy bramka ma łączność w chwili zatrzymania; przy utracie łączności w trakcie ruchu przekaźnik zostaje włączony do czasu, aż sam silnik zatrzyma się na wyłączniku krańcowym, a pozycja jest potem nieznana (kalibracja przy następnym ruchu). Silnik musi mieć wyłączniki krańcowe (standard w silnikach rurowych). Jeśli urządzenie ma własną blokadę przekaźników albo automatyczne wyłączenie, warto je włączyć.
 
 ## Grupy świateł (wiele żarówek w jednym kanale)
 
@@ -34,9 +71,10 @@ Grupa to **jeden kanał SUPLA** sterujący kilkoma żarówkami (do 8 w grupie, d
 
 Kanałów SUPLA nie wolno usuwać ani zmieniać ich typu (patrz Zasady), ale **urządzenie za kanałem można zmienić**: wpis rejestru jest przepisywany w miejscu, a numer kanału, nazwa i historia w SUPLA zostają. Wszystko jest w zakładce **Zaawansowane** (`/zaawansowane`); każda zmiana kończy się restartem bramki.
 
-- **Zamień** (np. gniazdko po awarii): przycisk przy węźle otwiera formularz parowania w trybie zamiany. Nowe urządzenie jest parowane, bramka rozpoznaje jego typ i podpina je pod wszystkie kanały i miejsca w grupach starego węzła (gniazdko: przekaźnik i licznik). Rodzaje muszą się zgadzać (przekaźnik za przekaźnik, światło z bielą za takie samo, RGB za RGB, czujnik za taki sam czujnik), inaczej nic się nie zmienia, a nowe urządzenie zostaje sparowane bez kanału. Dodatkowe funkcje nowego urządzenia są pomijane. Konsola: `m2s pair <kod> auto replace <stary węzeł>`.
+- **Zamień** (np. gniazdko po awarii): przycisk przy węźle otwiera formularz parowania w trybie zamiany. Nowe urządzenie jest parowane, bramka rozpoznaje jego typ i podpina je pod wszystkie kanały i miejsca w grupach starego węzła (gniazdko: przekaźnik i licznik). Rodzaje muszą się zgadzać (przekaźnik za przekaźnik, światło z bielą za takie samo, RGB za RGB, czujnik za taki sam czujnik, roleta za roletę; roleta na dwóch przekaźnikach wymaga urządzenia z dwoma przekaźnikami), inaczej nic się nie zmienia, a nowe urządzenie zostaje sparowane bez kanału. Dodatkowe funkcje nowego urządzenia są pomijane. Konsola: `m2s pair <kod> auto replace <stary węzeł>`.
 - **Odłącz**: kanały węzła zostają w SUPLA jako wolne (stale offline, bez subskrypcji i bez poleceń), a żarówka znika z grup („Usuń z grupy” dla żarówek tylko w grupie). Wolne kanały przejmuje potem nowe urządzenie przez „Podłącz nowe”, a to samo urządzenie wraca przez „Podłącz ponownie”. Konsola: `m2s detach <węzeł>`, `m2s group remove <grupa> <żarówka>`.
 - **Parowanie bez kanału** (na zapas): w formularzu parowania typ „Bez kanału (na zapas, do późniejszej zamiany)”, konsola `m2s pair <kod> none`. Urządzenie jest sparowane, ale nie dostaje kanału SUPLA i bramka się nie restartuje; jego numer węzła trafia na listę „sparowane bez kanału” w Zaawansowanych (do 8 pozycji, najstarsza wypada). Gdy stare urządzenie się zepsuje, wystarczy „Przypisz” bez ponownego parowania.
+- **Dodaj kanały sparowanemu urządzeniu**: urządzenie sparowane bez kanału (np. roleta sparowana „na zapas”) dostaje kanały jak przy parowaniu (rozpoznanie typu albo roleta na dwóch przekaźnikach); kanały dopisują się na końcu listy. Konsola: `m2s detect <węzeł> [cover2]`.
 - **Przypisz sparowane urządzenie**: urządzenie sparowane bez kanału albo takie, które przy zamianie nie przejęło kanałów (np. nie udało się odczytać typu): wybierz zastępowany węzeł i numer nowego (pole podpowiada węzły sparowane bez kanału). Konsola: `m2s replace <stary> <nowy>`.
 - **Bramka nie rozparowuje urządzeń** (nie wysyła RemoveFabric). Odłączone urządzenie, jeśli działa, zachowuje wpis fabric bramki; przed parowaniem gdzie indziej zresetuj je do ustawień fabrycznych.
 - Numery węzłów nie są używane ponownie: bramka zapisuje ostatni nadany numer, więc urządzenie sparowane bez kanału nie zderzy się z kolejnym.
@@ -114,3 +152,4 @@ Urządzenie, którego typu bramka nie zna, zostaje sparowane bez kanału. Żeby 
 - Brak obsługi TVOC, PM10 i AirQuality.
 - Piloty: nie sprawdzono jeszcze opóźnienia pierwszego naciśnięcia po długiej bezczynności pilota; pilot nie ma kanału w SUPLA (nie wyzwala scen w Cloud).
 - Tylko jeden border router (bramka sama jest nim); nie sprawdzano współpracy z innym.
+- Rolety: bez nachylenia lamel (żaluzje fasadowe) i bez akcji lokalnych pilotów. **Powrót do firmware bez obsługi rolet po dodaniu kanału rolety** kończy się konfliktem kanałów w SUPLA (starsza wersja nie zna tego rodzaju i tworzy w jego miejscu przekaźnik). Ta wersja tworzy dla rodzaju, którego nie zna, kanał przekaźnika bez urządzenia (bez poleceń), żeby nie przesuwać numerów kolejnych kanałów.

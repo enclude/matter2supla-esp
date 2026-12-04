@@ -42,3 +42,7 @@ CONFIG_MDNS_MAX_SERVICES=64
 
 # Zapas w kolejce zdarzeń CHIP (domyślnie 40): przy starcie bramki ruch z sieci i sesje CASE do wielu węzłów naraz potrafiły ją zapełnić (abort).
 CONFIG_MAX_EVENT_QUEUE_SIZE=80
+
+# Pula timerów CHIP (domyślnie 32): każda subskrypcja trzyma timer, do tego sesje CASE i ponowienia. Przy ok. 18 subskrypcjach pula
+# kończyła się przy jednoczesnym ponawianiu kilku i bramka padała w StartTimer (abort w zadaniu supla, 0.1.16-dev1, co kilka godzin).
+CONFIG_NUM_TIMERS=128

@@ -29,7 +29,7 @@ using namespace esp_matter;
 
 static esp_err_t cmd_pair(int argc, char** argv) {
   if (argc < 2) {
-    printf("uzycie: m2s pair <MT:kod|11 cyfr> [auto|grillplats|relay|light|rgb|none] [group <numer>] [replace <wezel>]   (none = bez kanalu, na zapas; group = do grupy swiatel; replace = zamiana urzadzenia)\n");
+    printf("uzycie: m2s pair <MT:kod|11 cyfr> [auto|cover2|grillplats|relay|light|rgb|none] [group <numer>] [replace <wezel>]   (cover2 = dwa przekazniki jako roleta gora/dol; none = bez kanalu, na zapas; group = do grupy swiatel; replace = zamiana urzadzenia)\n");
     return ESP_ERR_INVALID_ARG;
   }
   // m2s pair <kod> [profil] [group <numer grupy>] [replace <węzeł>]
@@ -54,7 +54,7 @@ static void restart_task(void*) {
 
 static esp_err_t cmd_add(int argc, char** argv) {
   if (argc < 3) {
-    printf("uzycie: m2s add <node-id> grillplats | m2s add <node-id> <endpoint> relay|meter\n");
+    printf("uzycie: m2s add <node-id> grillplats | m2s add <node-id> <endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover | m2s add <node-id> <endpoint gora> cover2 <endpoint dol>\n");
     return ESP_ERR_INVALID_ARG;
   }
   uint64_t node = strtoull(argv[1], nullptr, 0);
@@ -63,6 +63,16 @@ static esp_err_t cmd_add(int argc, char** argv) {
     // GRILLPLATS: przekaźnik na endpoincie 1 i licznik energii na endpoincie 2 (kolejność = numery kanałów SUPLA).
     added |= m2s::registry_add(node, 1, m2s::kKindRelay);
     added |= m2s::registry_add(node, 2, m2s::kKindMeter);
+  } else if (argc >= 5 && strcmp(argv[3], "cover2") == 0) {
+    // Roleta na dwóch przekaźnikach: endpoint „góra” i „dół”.
+    const uint16_t up = static_cast<uint16_t>(strtoul(argv[2], nullptr, 0)), down = static_cast<uint16_t>(strtoul(argv[4], nullptr, 0));
+    if (up == down) {
+      printf("m2s: endpointy gora i dol musza byc rozne\n");
+      return ESP_ERR_INVALID_ARG;
+    }
+    added = m2s::registry_add(node, up, m2s::kKindCoverRelays, down);
+  } else if (argc >= 4 && strcmp(argv[3], "cover") == 0) {
+    added = m2s::registry_add(node, static_cast<uint16_t>(strtoul(argv[2], nullptr, 0)), m2s::kKindCover);
   } else {
     uint16_t endpoint = static_cast<uint16_t>(strtoul(argv[2], nullptr, 0));
     uint8_t kind = (argc >= 4 && strcmp(argv[3], "meter") == 0) ? m2s::kKindMeter : ((argc >= 4 && strcmp(argv[3], "light") == 0) ? m2s::kKindLight : ((argc >= 4 && strcmp(argv[3], "rgb") == 0) ? m2s::kKindRgbLight :
@@ -123,16 +133,17 @@ static esp_err_t cmd_passwd(int argc, char** argv) {
 
 static esp_err_t cmd_detect(int argc, char** argv) {
   if (argc < 2) {
-    printf("uzycie: m2s detect <node-id> [dry]   (rozpoznaje typ sparowanego urzadzenia i dodaje kanaly; dry = tylko log, bez zapisu)\n");
+    printf("uzycie: m2s detect <node-id> [dry] [cover2]   (rozpoznaje typ sparowanego urzadzenia i dodaje kanaly; dry = tylko log, bez zapisu; cover2 = dwa przekazniki jako roleta)\n");
     return ESP_ERR_INVALID_ARG;
   }
-  bool dry = false;
+  bool dry = false, cover2 = false;
   int group = -1;
   for (int i = 2; i < argc; i++) {
     if (strcmp(argv[i], "dry") == 0) dry = true;
+    else if (strcmp(argv[i], "cover2") == 0) cover2 = true;
     else if (strcmp(argv[i], "group") == 0 && i + 1 < argc) group = atoi(argv[++i]);
   }
-  return m2s::detect_start(strtoull(argv[1], nullptr, 10), dry, group);
+  return m2s::detect_start(strtoull(argv[1], nullptr, 10), dry, group, 0, cover2);
 }
 
 // m2s group new cct|rgb | add <grupa> <wezel> <endpoint> cct|rgb | convert <kanal> | list
@@ -282,7 +293,7 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     m2s::supla_request_config_mode();
     return ESP_OK;
   }
-  printf("m2s pair <MT:kod> [auto|grillplats|relay|light] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | passwd | list | supla server|email|status|restart\n");
+  printf("m2s pair <MT:kod> [auto|cover2|grillplats|relay|light|rgb|none] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover|<ep gora> cover2 <ep dol> | detect <wezel> [dry] [cover2] | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | passwd | list | supla server|email|status|restart\n");
   return ESP_OK;
 }
 

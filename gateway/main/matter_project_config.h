@@ -17,4 +17,9 @@
 // plus zapas na parowanie (PASE) i sesje chwilowe. Pula jest statyczna (pamięć wewnętrzna).
 #define CHIP_CONFIG_SECURE_SESSION_POOL_SIZE 64
 
+// Sesje nieuwierzytelnione: na nich idzie każde zestawianie sesji CASE (Sigma1-3, do 16 naraz) i parowanie (PASE). Domyślne 4 kończyły się,
+// gdy bramka ponawiała połączenia z kilkoma nieosiągalnymi urządzeniami (np. uśpione piloty): parowanie padało tuż po połączeniu przez
+// Bluetooth z CHIP_ERROR_NO_MEMORY (CreateUnauthenticatedSession), a zestawianie CASE z tym samym błędem. Pula leży w PSRAM.
+#define CHIP_CONFIG_UNAUTHENTICATED_CONNECTION_POOL_SIZE 24
+
 #endif // CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER

@@ -28,10 +28,12 @@ Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome 
 | IKEA KLIPPBOK | czujnik zalania, bateria |
 | IKEA BILRESA (przycisk podwójny i pokrętło) | bez kanału SUPLA: akcje lokalne na kanałach bramki |
 
+Rolety (klaster WindowCovering, np. Sonoff MINI-RBS, oraz roleta na dwóch przekaźnikach) mają już kanał SUPLA, ale są **niesprawdzone na sprzęcie**: [docs/urzadzenia.md](docs/urzadzenia.md#rolety).
+
 Szczegóły, ograniczenia i to, czego jeszcze nie ma: [docs/urzadzenia.md](docs/urzadzenia.md).
 
 Poza kanałami bramka ma:
-- **panel WWW** (HTTP, hasło): Wi-Fi, konto SUPLA, lista kanałów (z odnośnikami do kanałów w SUPLA Cloud), parowanie ze zdjęcia kodu QR lub kodem ręcznym, aktualizacja firmware (z wydań GitHub jednym przyciskiem, z własnego adresu HTTPS albo z pliku), dziennik i historia startów; patrz [docs/panel.md](docs/panel.md),
+- **panel WWW** (HTTP, hasło): Wi-Fi, konto SUPLA, lista kanałów, parowanie ze zdjęcia kodu QR lub kodem ręcznym, aktualizacja firmware (z wydań GitHub jednym przyciskiem, z własnego adresu HTTPS albo z pliku), dziennik i historia startów; patrz [docs/panel.md](docs/panel.md),
 
   ![Panel: urządzenia Matter](docs/img/panel-matter.png)
 

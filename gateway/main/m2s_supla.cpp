@@ -14,13 +14,12 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <nvs.h>
-#include <ctype.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <time.h>
 #include <supla/control/lighting_pwm_base.h>
+#include <supla/control/roller_shutter.h>
 #include <supla/control/virtual_relay.h>
 #include <supla/sensor/electricity_meter.h>
 #include <supla/sensor/binary_base.h>
@@ -84,12 +83,12 @@ static bool registry_save() {
 int registry_count() { return g_count; }
 const Entry* registry_get(int index) { return (index >= 0 && index < g_count) ? &g_entries[index] : nullptr; }
 
-bool registry_add(uint64_t node, uint16_t endpoint, uint8_t kind) {
+bool registry_add(uint64_t node, uint16_t endpoint, uint8_t kind, uint32_t extra) {
   for (int i = 0; i < g_count; i++) {
     if (g_entries[i].node == node && g_entries[i].endpoint == endpoint && g_entries[i].kind == kind) return false;
   }
   if (g_count >= kMaxEntries) return false;
-  g_entries[g_count] = Entry{node, endpoint, kind, 0, 0};
+  g_entries[g_count] = Entry{node, endpoint, kind, 0, extra};
   g_count++;
   return registry_save();
 }
@@ -333,76 +332,6 @@ bool channel_set_name(int index, const char* name) {
   return true;
 }
 
-// ---- odnośniki do SUPLA Cloud -------------------------------------------------------------------------------------------------
-// Numery urządzenia i kanałów nadaje Cloud; protokół urządzenia ich nie przesyła (wynik rejestracji ma tylko kody per kanał),
-// więc wpisuje się je w panelu. Odcisk serwera i e-maila konta: po zmianie konta stare numery przestają być pokazywane.
-struct CloudIds {
-  uint32_t fp;
-  uint32_t device;
-  uint32_t ch[kMaxEntries];
-};
-static CloudIds g_cloud = {};
-static const char kCloudKey[] = "cloud";
-
-// Odcisk konta i adres Cloud liczone raz (start, zmiana serwera albo e-maila), a nie przy każdej stronie: serwer WWW ma mały stos (6 KB).
-static uint32_t g_account_fp = 0;
-static char g_cloud_base[80] = "https://cloud.supla.org";
-
-static void cloud_refresh_account() {
-  if (!g_config) return;
-  char* buf = static_cast<char*>(heap_caps_calloc(1, 260, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  if (!buf) return;
-  uint32_t h = 2166136261u;  // FNV-1a z serwera i e-maila (bez rozróżniania wielkości liter)
-  if (g_config->getSuplaServer(buf)) {
-    for (const char* p = buf; *p; p++) h = (h ^ static_cast<uint8_t>(tolower(static_cast<unsigned char>(*p)))) * 16777619u;
-  }
-  // Konta na serwerach svrNN.supla.org obsługuje cloud.supla.org (przekierowuje na serwer konta); serwer prywatny ma Cloud pod własnym adresem.
-  const size_t n = strlen(buf), sfx = strlen(".supla.org");
-  const bool official = n == 0 || strcasecmp(buf, "supla.org") == 0 || (n > sfx && strcasecmp(buf + n - sfx, ".supla.org") == 0);
-  if (official || n > sizeof(g_cloud_base) - 9) snprintf(g_cloud_base, sizeof(g_cloud_base), "https://cloud.supla.org");
-  else snprintf(g_cloud_base, sizeof(g_cloud_base), "https://%s", buf);
-  h = (h ^ '\n') * 16777619u;
-  memset(buf, 0, 260);
-  if (g_config->getEmail(buf)) {
-    for (const char* p = buf; *p; p++) h = (h ^ static_cast<uint8_t>(tolower(static_cast<unsigned char>(*p)))) * 16777619u;
-  }
-  heap_caps_free(buf);
-  g_account_fp = h ? h : 1;
-}
-
-static void cloud_load() {
-  nvs_handle_t h;
-  if (nvs_open(kNs, NVS_READONLY, &h) != ESP_OK) return;
-  size_t len = sizeof(g_cloud);
-  if (nvs_get_blob(h, kCloudKey, &g_cloud, &len) != ESP_OK || len != sizeof(g_cloud)) memset(&g_cloud, 0, sizeof(g_cloud));
-  nvs_close(h);
-}
-
-static bool cloud_valid() { return g_cloud.fp != 0 && g_cloud.fp == g_account_fp; }
-
-uint32_t cloud_device_id() { return cloud_valid() ? g_cloud.device : 0; }
-
-uint32_t cloud_channel_id(int index) {
-  return (cloud_valid() && index >= 0 && index < g_count && index < kMaxEntries) ? g_cloud.ch[index] : 0;
-}
-
-bool cloud_set_ids(uint32_t device, const uint32_t* ch, int n) {
-  static CloudIds next;  // poza stosem (wywołanie z serwera WWW)
-  memset(&next, 0, sizeof(next));
-  if (!g_account_fp) return false;
-  next.fp = g_account_fp;
-  next.device = device;
-  for (int i = 0; i < n && i < kMaxEntries; i++) next.ch[i] = ch[i];
-  nvs_handle_t h;
-  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return false;
-  const bool ok = nvs_set_blob(h, kCloudKey, &next, sizeof(next)) == ESP_OK && nvs_commit(h) == ESP_OK;
-  nvs_close(h);
-  if (ok) g_cloud = next;
-  return ok;
-}
-
-const char* cloud_base_url() { return g_cloud_base; }
-
 const char* kind_name(uint8_t kind) {
   switch (kind) {
     case kKindMeter: return "licznik energii";
@@ -417,7 +346,10 @@ const char* kind_name(uint8_t kind) {
     case kKindLeak: return "czujnik zalania";
     case kKindMotion: return "czujnik ruchu";
     case kKindContact: return "czujnik otwarcia";
-    default: return "przekaźnik";
+    case kKindCover: return "roleta";
+    case kKindCoverRelays: return "roleta (2 przekaźniki)";
+    case kKindRelay: return "przekaźnik";
+    default: return "nieznany rodzaj";
   }
 }
 
@@ -522,6 +454,7 @@ int node_replace(uint64_t old_node, uint64_t new_node, const FoundChannel* found
       Entry& e = g_entries[t[x].entry];
       e.node = new_node;
       e.endpoint = f.endpoint;
+      if (e.kind == kKindCoverRelays) e.reserved2 = f.endpoint2;  // endpoint przekaźnika „dół”
       e.flags &= ~kEntryDetached;
     } else {
       g_groups[t[x].group].m[t[x].member].node = new_node;
@@ -1128,6 +1061,380 @@ class MatterLight : public Supla::Control::LightingPwmBase {
   uint32_t localOnMs_ = 0, localBrightMs_ = 0, localTempMs_ = 0;
 };
 
+// ---- rolety ----------------------------------------------------------------------------------------------------------------
+// Konwencja pozycji jest w obu systemach ta sama: 0 = otwarta (podniesiona), 100 % = zamknięta. Matter: Percent100ths 0 = MIN_OPEN,
+// 10000 = MAX_CLOSED (connectedhomeip WindowCoveringCluster.h); SUPLA: RollerShutterInterface „0 = open; 100 = closed”
+// (roller_shutter_interface.h) i TDSC_RollerShutterValue „0% (open) - 100% (closed)” (proto.h). Przeliczenie: SUPLA = (Matter + 50) / 100.
+
+// Kierunek ruchu z OperationalStatus (bity 2-3 podnoszenie, a gdy zero, bity 0-1 całość): 1 = otwiera, 2 = zamyka.
+static Supla::Control::Directions cover_direction(int op) {
+  int lift = (op >> 2) & 3;
+  if (lift == 0) lift = op & 3;
+  return lift == 1 ? Supla::Control::Directions::UP_DIR
+                   : (lift == 2 ? Supla::Control::Directions::DOWN_DIR : Supla::Control::Directions::STOP_DIR);
+}
+
+static void cover_position_text(char* buf, size_t size, int pos, Supla::Control::Directions dir) {
+  const char* move = dir == Supla::Control::Directions::UP_DIR ? ", otwiera się" : (dir == Supla::Control::Directions::DOWN_DIR ? ", zamyka się" : "");
+  if (pos < 0) snprintf(buf, size, "pozycja nieznana%s", move);
+  else if (pos == 0) snprintf(buf, size, "otwarta%s", move);
+  else if (pos >= 100) snprintf(buf, size, "zamknięta%s", move);
+  else snprintf(buf, size, "zamknięta w %d%%%s", pos, move);
+}
+
+// Roleta Matter (klaster WindowCovering, np. Sonoff MINI-RBS): pozycję, kalibrację i czasy przejazdu prowadzi samo urządzenie, więc kanał
+// ma flagę TIME_SETTING_NOT_AVAILABLE (Cloud nie pyta o czasy). Kalibracja z Cloud (CALCFG_RECALIBRATE) włącza w urządzeniu tryb kalibracji
+// Matter (Mode bit 1); w trakcie (ConfigStatus bez bitu Operational albo Mode z bitem 1) kanał ma flagę „kalibracja w toku”. Polecenia z serwera SUPLA trafiają do
+// urządzenia w zadaniu SUPLA (iterateAlways); stan wraca raportami subskrypcji (atomowo z wątku Matter). Do urządzenia idą wyłącznie
+// polecenia, które przyszły z serwera (konfiguracja kanału przy rejestracji też woła stop(), a tego nie przekazujemy).
+class MatterCover : public Supla::Control::RollerShutterInterface {
+ public:
+  static constexpr int kNoCommand = -100;
+  static constexpr uint32_t kFeaturePositionAwareLift = 0x4;  // PA_LF: GoToLiftPercentage i bieżąca pozycja
+  static constexpr int32_t kModeCalibration = 0x2;            // Mode: CalibrationMode
+  static constexpr int32_t kConfigOperational = 0x1;          // ConfigStatus: Operational
+
+  MatterCover(uint64_t node, uint16_t endpoint) : RollerShutterInterface(false), node_(node), endpoint_(endpoint) {
+    channel.setFlag(SUPLA_CHANNEL_FLAG_TIME_SETTING_NOT_AVAILABLE);
+    channel.setFlag(SUPLA_CHANNEL_FLAG_RS_SBS_AND_STOP_ACTIONS);
+    channel.setFlag(SUPLA_CHANNEL_FLAG_CALCFG_RECALIBRATE);
+    // Kierunek silnika i przyciski ustawia się w samym urządzeniu; bramka ich nie obsługuje, więc Cloud ich nie pokazuje.
+    setRsConfigMotorUpsideDownEnabled(false);
+    setRsConfigButtonsUpsideDownEnabled(false);
+    setRsConfigTimeMarginEnabled(false);
+    channel.setStateOffline();
+  }
+
+  uint64_t node() const { return node_; }
+  uint16_t endpoint() const { return endpoint_; }
+  bool online() const { return online_.load(); }
+  void setOnline(bool online) {
+    online_.store(online);
+    pendingOnline_.store(online ? 1 : 0);
+  }
+  // Raporty z wątku stosu Matter.
+  void setFromMatter(int what, int32_t value) {
+    switch (what) {
+      case kCoverPosition100ths: pos100ths_.store(value); break;
+      case kCoverPositionPercent: if (!has100ths_.load()) posPercent_.store(value); return;
+      case kCoverOperational: operational_.store(value < 0 ? 0 : value); break;
+      case kCoverFeatures: features_.store(value); return;
+      case kCoverConfigStatus: configStatus_.store(value); return;
+      case kCoverMode: mode_.store(value); return;
+      default: return;
+    }
+    if (what == kCoverPosition100ths) has100ths_.store(true);
+    seen_.store(true);
+  }
+  void describe(char* buf, size_t size) const {
+    if (!online_.load()) { snprintf(buf, size, "offline"); return; }
+    if (!seen_.load()) { snprintf(buf, size, "brak danych"); return; }
+    if (isCalibrationInProgress()) { snprintf(buf, size, "kalibracja w toku"); return; }
+    cover_position_text(buf, size, devicePosition(), cover_direction(operational_.load()));
+  }
+
+  // Kalibracja z SUPLA Cloud: urządzenie kalibruje się samo (np. MINI-RBS mierzy prąd silnika na krańcach), bramka tylko włącza tryb.
+  void triggerCalibration() override { pendingCalibrate_ = true; }
+  bool isCalibrationInProgress() const override {
+    if (!online_.load()) return false;
+    const int32_t cs = configStatus_.load(), mode = mode_.load();
+    return (mode >= 0 && (mode & kModeCalibration)) || (cs >= 0 && !(cs & kConfigOperational));
+  }
+
+  int32_t handleNewValueFromServer(TSD_SuplaChannelNewValue* newValue) override {
+    fromServer_ = true;
+    int32_t result = RollerShutterInterface::handleNewValueFromServer(newValue);
+    fromServer_ = false;
+    return result;
+  }
+  void setTargetPosition(int newPosition, int newTilt = UNKNOWN_POSITION) override {
+    RollerShutterInterface::setTargetPosition(newPosition, newTilt);
+    if (fromServer_) pendingCommand_ = newPosition;
+  }
+
+  void iterateAlways() override {
+    const int8_t online = pendingOnline_.exchange(-1);
+    if (online == 0) getChannel()->setStateOffline();
+    if (online_.load() && seen_.load()) {
+      // Stan z urządzenia: pozycja i kierunek ruchu (inMove() jest potrzebne poleceniom „zamknij albo stop” i „krok po kroku”).
+      setCurrentPosition(devicePosition());
+      currentDirection = cover_direction(operational_.load());
+      getChannel()->setStateOnline();
+    }
+    const int command = pendingCommand_;
+    pendingCommand_ = kNoCommand;
+    if (command != kNoCommand && online_.load()) sendCommand(command);
+    if (pendingCalibrate_ && online_.load()) {
+      pendingCalibrate_ = false;
+      const int32_t mode = mode_.load();
+      const uint8_t m = static_cast<uint8_t>((mode < 0 ? 0 : mode) | kModeCalibration);
+      const esp_err_t err = matter_cover_set_mode(node_, endpoint_, m);
+      ESP_LOGI("m2s_supla", "roleta %llu/%u: kalibracja z SUPLA (Mode=%u): %s", (unsigned long long)node_, (unsigned)endpoint_, m, esp_err_to_name(err));
+    }
+    RollerShutterInterface::iterateAlways();
+  }
+
+ private:
+  // Pozycja w skali SUPLA 0-100 albo -1 (nieznana: null w Matter albo urządzenie bez pozycjonowania).
+  int devicePosition() const {
+    int32_t p = has100ths_.load() ? pos100ths_.load() : posPercent_.load();
+    if (p < 0) return UNKNOWN_POSITION;
+    if (p > 10000) p = 10000;
+    return (p + 50) / 100;
+  }
+  void sendCommand(int target) {
+    esp_err_t err = ESP_OK;
+    if (target == STOP_REQUEST) {
+      err = matter_cover_command(node_, endpoint_, kCoverStop);
+    } else if (target == MOVE_UP_POSITION || target == 0) {
+      err = matter_cover_command(node_, endpoint_, kCoverUpOrOpen);
+    } else if (target == MOVE_DOWN_POSITION || target == 100) {
+      err = matter_cover_command(node_, endpoint_, kCoverDownOrClose);
+    } else if (target > 0 && target < 100) {
+      const int32_t f = features_.load();
+      if (f >= 0 && !(f & kFeaturePositionAwareLift)) {
+        ESP_LOGW("m2s_supla", "roleta %llu/%u nie obsługuje ustawiania pozycji (FeatureMap 0x%lx)", (unsigned long long)node_, (unsigned)endpoint_,
+                 (unsigned long)f);
+        return;
+      }
+      err = matter_cover_command(node_, endpoint_, kCoverGoToLiftPercentage, static_cast<uint16_t>(target * 100));
+    } else {
+      return;  // np. samo nachylenie (bez obsługi)
+    }
+    if (err != ESP_OK) ESP_LOGW("m2s_supla", "roleta %llu/%u: polecenie %d nie wysłane (%s)", (unsigned long long)node_, (unsigned)endpoint_, target, esp_err_to_name(err));
+  }
+
+  uint64_t node_;
+  uint16_t endpoint_;
+  bool fromServer_ = false;
+  int pendingCommand_ = kNoCommand;
+  bool pendingCalibrate_ = false;
+  std::atomic<bool> online_{false}, seen_{false}, has100ths_{false};
+  std::atomic<int8_t> pendingOnline_{-1};
+  std::atomic<int32_t> pos100ths_{-1}, posPercent_{-1}, operational_{0}, features_{-1}, configStatus_{-1}, mode_{-1};
+};
+
+// Roleta na dwóch przekaźnikach Matter (podwójny przekaźnik, endpoint „góra” i „dół”): silnik czasowy RollerShutter z supla-device, czyli
+// pozycja liczona z czasów otwierania i zamykania ustawionych w SUPLA Cloud, kalibracja przejazdem do krańca, odwrócenie silnika i margines
+// czasu jak w zwykłym sterowniku rolet. Zamiast GPIO polecenia OnOff do urządzenia Matter.
+// - Całą logikę (RollerShutter::onTimer) wykonuje zadanie SUPLA w iterateAlways, a nie zegar supla-device (zadanie esp_timer):
+//   polecenia Matter idą tylko z zadania SUPLA, a polecenia z serwera i liczenie pozycji nie ścigają się między wątkami.
+// - Blokada: przekaźnik włączamy dopiero, gdy drugi potwierdził raportem, że jest wyłączony; bez potwierdzenia w ciągu 3 s ruch jest
+//   przerywany. Oba włączone naraz (np. przyciski na urządzeniu bez blokady) = natychmiastowe wyłączenie obu.
+// - Zmiana przekaźnika nie przez bramkę (przycisk na urządzeniu, przekaźnik włączony po restarcie bramki) jest traktowana jak ruch w tę
+//   stronę albo stop, więc pozycja dalej się liczy, a limit czasu ruchu wyłącza zapomniany przekaźnik.
+// - Bez pamięci stanu supla-device (bramka jej nie ma) pozycja i czasy przejazdu są zapisywane w NVS po zatrzymaniu („rc<nr kanału>”),
+//   żeby po restarcie bramki nie trzeba było kalibrować.
+class MatterRelayCover : public Supla::Control::RollerShutter {
+ public:
+  static constexpr uint32_t kInterlockMs = 3000;  // czas na potwierdzenie wyłączenia drugiego przekaźnika
+  static constexpr uint32_t kResendMs = 3000;     // ponowienie polecenia bez potwierdzenia
+  static constexpr uint32_t kEchoMs = 5000;       // raport zgodny z naszym poleceniem w tym czasie = odpowiedź na polecenie
+
+  MatterRelayCover(int index, uint64_t node, uint16_t epUp, uint16_t epDown)
+      : RollerShutter(-1, -1, true, false), index_(index), node_(node) {
+    ep_[0] = epUp;
+    ep_[1] = epDown;
+    setRsConfigButtonsUpsideDownEnabled(false);  // bez przycisków SUPLA
+    channel.setStateOffline();
+  }
+
+  uint64_t node() const { return node_; }
+  uint16_t endpointUp() const { return ep_[0]; }
+  uint16_t endpointDown() const { return ep_[1]; }
+  bool online() const { return online_.load(); }
+  void setOnline(bool online) {
+    online_.store(online);
+    pendingOnline_.store(online ? 1 : 0);
+  }
+  // Raport OnOff z wątku stosu Matter.
+  void setRelayFromMatter(uint16_t endpoint, bool on) {
+    for (int r = 0; r < 2; r++)
+      if (ep_[r] == endpoint) reported_[r].store(on ? 1 : 0);
+  }
+  void describe(char* buf, size_t size) const {
+    if (!online_.load()) { snprintf(buf, size, "offline"); return; }
+    if (openingTimeMs == 0 || closingTimeMs == 0) {
+      snprintf(buf, size, "ustaw czasy otwierania i zamykania w SUPLA Cloud");
+      return;
+    }
+    cover_position_text(buf, size, getCurrentPosition(), currentDirection);
+    const size_t len = strlen(buf);
+    if (getCurrentPosition() < 0 && len + 32 < size) snprintf(buf + len, size - len, " (kalibracja przy ruchu)");
+  }
+
+  // Pozycja i czasy przejazdu z NVS (przed SuplaDevice.begin()); czasy z serwera nadpiszą je, a gdy będą inne, roleta wymaga kalibracji.
+  void restoreState() {
+    Saved v = {};
+    if (!loadSaved(&v)) return;
+    closingTimeMs = v.closingMs;
+    openingTimeMs = v.openingMs;
+    if (v.position >= 0 && v.position <= 100 && v.closingMs && v.openingMs) setCurrentPosition(v.position);
+    saved_ = v;
+    ESP_LOGI("m2s_supla", "roleta (kanał %d): odtworzono pozycję %d, czasy %lu/%lu ms", index_, (int)v.position, (unsigned long)v.openingMs,
+             (unsigned long)v.closingMs);
+  }
+
+  void onInit() override { RollerShutterInterface::onInit(); }  // bez GPIO
+  void onTimer() override {}                                     // logika w iterateAlways (zadanie SUPLA)
+
+  void iterateAlways() override {
+    const uint32_t now = millis();
+    const int8_t online = pendingOnline_.exchange(-1);
+    if (online == 0) {
+      getChannel()->setStateOffline();
+      // Bez łączności nie da się sterować: odrzucamy zaległy cel. Jeśli roleta była w ruchu, pozycja jest niepewna.
+      if (inMove()) setCalibrationNeeded();
+      setTargetPosition(STOP_REQUEST);
+      for (int r = 0; r < 2; r++) { reported_[r].store(-1); prev_[r] = -1; sent_[r] = -1; }
+      waiting_ = false;
+    } else if (online == 1) {
+      getChannel()->setStateOnline();
+    }
+    if (online_.load()) {
+      handleReports(now);
+      RollerShutter::onTimer();
+      driveRelays(now);
+    } else {
+      RollerShutter::onTimer();  // isOutputReady() == false: tylko wyłącza przekaźniki logicznie
+    }
+    saveIfChanged(now);
+    RollerShutterInterface::iterateAlways();
+  }
+
+ protected:
+  bool isOutputReady() const override { return online_.load(); }
+  void relayUpOn() override { want_[0] = true; }
+  void relayUpOff() override { want_[0] = false; }
+  void relayDownOn() override { want_[1] = true; }
+  void relayDownOff() override { want_[1] = false; }
+
+ private:
+  struct Saved {
+    uint32_t magic;
+    uint32_t closingMs, openingMs;
+    int8_t position;
+    uint8_t reserved[3];
+  };
+  static constexpr uint32_t kSavedMagic = 0x4D325243;  // "M2RC"
+
+  void send(int r, bool on, uint32_t now) {
+    sent_[r] = on ? 1 : 0;
+    sentMs_[r] = now;
+    if (matter_set_onoff(node_, ep_[r], on) != ESP_OK)
+      ESP_LOGW("m2s_supla", "roleta (kanał %d): polecenie %s dla ep %u nie wysłane", index_, on ? "ON" : "OFF", (unsigned)ep_[r]);
+  }
+
+  // Zmiany zgłoszone przez urządzenie, które nie są odpowiedzią na nasze polecenie.
+  void handleReports(uint32_t now) {
+    const int8_t rep0 = reported_[0].load(), rep1 = reported_[1].load();
+    if (rep0 == 1 && rep1 == 1) {  // oba włączone: natychmiast wyłączamy oba
+      if (now - bothOnMs_ > 1000) {
+        bothOnMs_ = now;
+        ESP_LOGW("m2s_supla", "roleta (kanał %d): oba przekaźniki włączone, wyłączam", index_);
+        send(0, false, now);
+        send(1, false, now);
+        stop();
+      }
+      prev_[0] = rep0;
+      prev_[1] = rep1;
+      return;
+    }
+    for (int r = 0; r < 2; r++) {
+      const int8_t rep = r == 0 ? rep0 : rep1;
+      if (rep == prev_[r]) continue;
+      prev_[r] = rep;
+      if (rep < 0) continue;
+      if (sent_[r] == rep && now - sentMs_[r] < kEchoMs) continue;  // potwierdzenie naszego polecenia
+      // Przekaźnik „góra” przy odwróconym silniku zamyka (jak w RollerShutter::startOpening/startClosing).
+      const bool up = (r == 0) != (rsConfig.motorUpsideDown == 2);
+      if (rep == 1 && !want_[r]) {
+        ESP_LOGI("m2s_supla", "roleta (kanał %d): przekaźnik ep %u włączony poza bramką, ruch %s", index_, (unsigned)ep_[r], up ? "w górę" : "w dół");
+        sent_[r] = 1;
+        sentMs_[r] = now;
+        if (up) moveUp(); else moveDown();
+      } else if (rep == 0 && want_[r]) {
+        ESP_LOGI("m2s_supla", "roleta (kanał %d): przekaźnik ep %u wyłączony poza bramką, stop", index_, (unsigned)ep_[r]);
+        sent_[r] = 0;
+        sentMs_[r] = now;
+        stop();
+      }
+    }
+  }
+
+  void driveRelays(uint32_t now) {
+    // Najpierw wyłączenia (blokada), potem ewentualne włączenie.
+    for (int r = 0; r < 2; r++) {
+      if (want_[r]) continue;
+      const int8_t rep = reported_[r].load();
+      if (sent_[r] == 1 || (rep == 1 && (sent_[r] != 0 || now - sentMs_[r] > kResendMs))) send(r, false, now);
+    }
+    for (int r = 0; r < 2; r++) {
+      if (!want_[r]) continue;
+      const int o = 1 - r;
+      if (want_[o] || reported_[o].load() != 0) {
+        if (!waiting_) {
+          waiting_ = true;
+          waitSinceMs_ = now;
+        } else if (now - waitSinceMs_ > kInterlockMs) {
+          waiting_ = false;
+          ESP_LOGW("m2s_supla", "roleta (kanał %d): brak potwierdzenia wyłączenia ep %u, ruch przerwany", index_, (unsigned)ep_[o]);
+          stop();
+        }
+        return;
+      }
+      waiting_ = false;
+      const int8_t rep = reported_[r].load();
+      if (sent_[r] != 1) {
+        send(r, true, now);
+        lastMovementStartTime = now;  // czas ruchu liczony od faktycznego polecenia (po blokadzie), nie od decyzji
+      } else if (rep != 1 && now - sentMs_[r] > kResendMs) {
+        send(r, true, now);
+      }
+    }
+  }
+
+  bool loadSaved(Saved* v) {
+    char key[8];
+    snprintf(key, sizeof(key), "rc%d", index_);
+    nvs_handle_t h;
+    if (nvs_open(kNs, NVS_READONLY, &h) != ESP_OK) return false;
+    size_t len = sizeof(*v);
+    const bool ok = nvs_get_blob(h, key, v, &len) == ESP_OK && len == sizeof(*v) && v->magic == kSavedMagic;
+    nvs_close(h);
+    return ok;
+  }
+
+  // Zapis po zatrzymaniu (najwyżej co 10 s), gdy zmieniła się pozycja albo czasy przejazdu.
+  void saveIfChanged(uint32_t now) {
+    if (inMove() || now - lastSaveMs_ < 10000) return;
+    Saved v = {kSavedMagic, closingTimeMs, openingTimeMs, static_cast<int8_t>(getCurrentPosition()), {0, 0, 0}};
+    if (v.closingMs == saved_.closingMs && v.openingMs == saved_.openingMs && v.position == saved_.position && saved_.magic == kSavedMagic) return;
+    if (saved_.magic != kSavedMagic && v.closingMs == 0 && v.openingMs == 0) return;  // nic do zapamiętania (czasy jeszcze nieustawione)
+    lastSaveMs_ = now;
+    char key[8];
+    snprintf(key, sizeof(key), "rc%d", index_);
+    nvs_handle_t h;
+    if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_blob(h, key, &v, sizeof(v)) == ESP_OK && nvs_commit(h) == ESP_OK) saved_ = v;
+    nvs_close(h);
+  }
+
+  const int index_;
+  uint64_t node_;
+  uint16_t ep_[2];
+  bool want_[2] = {false, false};
+  int8_t sent_[2] = {-1, -1};
+  uint32_t sentMs_[2] = {0, 0};
+  int8_t prev_[2] = {-1, -1};
+  bool waiting_ = false;
+  uint32_t waitSinceMs_ = 0, bothOnMs_ = 0, lastSaveMs_ = 0;
+  Saved saved_ = {};
+  std::atomic<bool> online_{false};
+  std::atomic<int8_t> pendingOnline_{-1};
+  std::atomic<int8_t> reported_[2] = {{-1}, {-1}};
+};
+
 // ---- czujniki środowiskowe --------------------------------------------------------------------------------------------
 // Wspólna część: stan online węzła i ostatnie pomiary (atomowo, bo raporty przychodzą z wątku stosu Matter). Kanał jest offline, dopóki
 // węzeł nie odpowiada albo nie przyszedł żaden pomiar; wiek danych nie ma znaczenia, bo czujniki zgłaszają tylko zmiany.
@@ -1246,6 +1553,8 @@ static SensorBase* g_sensors[kMaxEntries] = {};
 static MatterRelay* g_relays[kMaxEntries] = {};
 static MatterLight* g_lights[kMaxEntries] = {};
 static MatterMeter* g_meters[kMaxEntries] = {};
+static MatterCover* g_covers[kMaxEntries] = {};
+static MatterRelayCover* g_relay_covers[kMaxEntries] = {};
 static std::atomic<bool> g_subscribed[kMaxEntries] = {};  // subskrypcja wpisu działa (węzeł odpowiada)
 
 // ---- zapamiętany stan czujników ----------------------------------------------------------------------------------------
@@ -1405,6 +1714,7 @@ static void OnOnOff(uint64_t node, uint16_t endpoint, bool on) {
   for (int i = 0; i < g_count; i++) {
     if (g_relays[i] && g_relays[i]->node() == node && g_relays[i]->endpoint() == endpoint) g_relays[i]->setFromMatter(on);
     if (g_lights[i]) g_lights[i]->setOnOff(node, endpoint, on);
+    if (g_relay_covers[i] && g_relay_covers[i]->node() == node) g_relay_covers[i]->setRelayFromMatter(endpoint, on);
   }
 }
 
@@ -1442,6 +1752,11 @@ static void OnMeter(uint64_t node, uint16_t endpoint, int what, int64_t value) {
   }
 }
 
+static void OnCover(uint64_t node, uint16_t endpoint, int what, int32_t value) {
+  for (int i = 0; i < g_count; i++)
+    if (g_covers[i] && g_covers[i]->node() == node && g_covers[i]->endpoint() == endpoint) g_covers[i]->setFromMatter(what, value);
+}
+
 static void OnOnline(uint64_t node, bool online) {
   remote_on_online(node, online);
   for (int i = 0; i < g_count; i++) {
@@ -1453,6 +1768,8 @@ static void OnOnline(uint64_t node, bool online) {
     if (g_relays[i]) g_relays[i]->setOnline(online);
     if (g_meters[i]) g_meters[i]->setOnline(online);
     if (g_sensors[i]) g_sensors[i]->setOnline(online);
+    if (g_covers[i]) g_covers[i]->setOnline(online);
+    if (g_relay_covers[i]) g_relay_covers[i]->setOnline(online);
     g_subscribed[i].store(online);
   }
   // Do dziennika tylko zmiana stanu: każda subskrypcja węzła zgłasza go osobno, a wypisywanie spowalniało wątek Matter przy starcie.
@@ -1533,7 +1850,22 @@ static void supla_task(void*) {
       g_meters[i] = new MatterMeter(e.node, e.endpoint);
       snprintf(caption, sizeof(caption), "Matter %llu licznik", (unsigned long long)e.node);
       g_meters[i]->setInitialCaption(caption);
+    } else if (e.kind == kKindCover) {
+      g_covers[i] = new MatterCover(e.node, e.endpoint);
+      snprintf(caption, sizeof(caption), "Matter %llu roleta", (unsigned long long)e.node);
+      g_covers[i]->setInitialCaption(caption);
+    } else if (e.kind == kKindCoverRelays) {
+      g_relay_covers[i] = new MatterRelayCover(i, e.node, e.endpoint, static_cast<uint16_t>(e.reserved2));
+      g_relay_covers[i]->restoreState();
+      snprintf(caption, sizeof(caption), "Matter %llu roleta", (unsigned long long)e.node);
+      g_relay_covers[i]->setInitialCaption(caption);
     } else {
+      // kKindRelay. Rodzaj nieznany tej wersji (wpis z nowszego firmware): kanał musi powstać, żeby nie przesunąć numeracji kolejnych,
+      // ale bez węzła, czyli bez subskrypcji i bez poleceń do urządzenia, które nie musi być przekaźnikiem.
+      if (e.kind != kKindRelay) {
+        ESP_LOGE(TAG, "kanał %d: nieznany rodzaj %u (nowszy firmware?), kanał bez urządzenia", i, (unsigned)e.kind);
+        e.node = 0;
+      }
       g_relays[i] = new MatterRelay(e.node, e.endpoint);
       snprintf(caption, sizeof(caption), "Matter %llu/%u", (unsigned long long)e.node, e.endpoint);
       g_relays[i]->setInitialCaption(caption);
@@ -1596,6 +1928,12 @@ static void supla_task(void*) {
         }
         if (g_entries[i].kind == kKindMeter) {
           matter_subscribe_meter(g_entries[i].node, g_entries[i].endpoint);
+        } else if (g_entries[i].kind == kKindCover) {
+          matter_subscribe_cover(g_entries[i].node, g_entries[i].endpoint);
+        } else if (g_entries[i].kind == kKindCoverRelays) {
+          matter_subscribe_onoff(g_entries[i].node, 0xFFFF);  // oba przekaźniki jedną subskrypcją (wszystkie endpointy)
+        } else if (g_entries[i].kind != kKindRelay) {
+          continue;  // rodzaj nieznany tej wersji
         } else {
           matter_subscribe_onoff(g_entries[i].node, g_entries[i].endpoint);
         }
@@ -1608,27 +1946,17 @@ void supla_start() {
   registry_load();
   groups_load();
   names_load();
-  cloud_load();
   remotes_load();
   rules_load();
   g_config = new M2sConfig();
   g_config->init();
-  cloud_refresh_account();
-  MatterCallbacks callbacks = {OnOnOff, OnOnline, OnMeter, OnLight, OnSensor, remote_on_switch};
+  MatterCallbacks callbacks = {OnOnOff, OnOnline, OnMeter, OnLight, OnSensor, remote_on_switch, OnCover};
   matter_set_callbacks(callbacks);
   xTaskCreate(supla_task, "supla", 10240, nullptr, 5, nullptr);
 }
 
-bool supla_set_server(const char* server) {
-  const bool ok = g_config && g_config->setSuplaServer(server);
-  if (ok) cloud_refresh_account();
-  return ok;
-}
-bool supla_set_email(const char* email) {
-  const bool ok = g_config && g_config->setEmail(email);
-  if (ok) cloud_refresh_account();
-  return ok;
-}
+bool supla_set_server(const char* server) { return g_config && g_config->setSuplaServer(server); }
+bool supla_set_email(const char* email) { return g_config && g_config->setEmail(email); }
 
 void entry_describe(int index, char* buf, size_t size) {
   if (index < 0 || index >= g_count) {
@@ -1646,6 +1974,10 @@ void entry_describe(int index, char* buf, size_t size) {
     g_lights[index]->describe(buf, size);
   } else if (g_sensors[index]) {
     g_sensors[index]->describe(buf, size);
+  } else if (g_covers[index]) {
+    g_covers[index]->describe(buf, size);
+  } else if (g_relay_covers[index]) {
+    g_relay_covers[index]->describe(buf, size);
   } else if (g_meters[index]) {
     if (!g_meters[index]->online()) {
       snprintf(buf, size, "offline");
@@ -1673,7 +2005,7 @@ int32_t entry_color(int index) { return (index >= 0 && index < g_count && g_ligh
 bool entry_identify(int index, int member) {
   if (index < 0 || index >= g_count || (g_entries[index].flags & kEntryDetached)) return false;
   if (g_lights[index]) return g_lights[index]->identifyAll(member);
-  if (g_relays[index]) return matter_identify(g_entries[index].node, g_entries[index].endpoint, 10) == ESP_OK;
+  if (g_relays[index] || g_covers[index] || g_relay_covers[index]) return matter_identify(g_entries[index].node, g_entries[index].endpoint, 10) == ESP_OK;
   return false;
 }
 

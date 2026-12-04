@@ -24,20 +24,24 @@ constexpr uint8_t kKindRgbLight = 4;  // światło kolorowe (biel + kolor HS)
 constexpr uint8_t kKindLightGroup = 12;     // grupa świateł z regulacją bieli: jeden kanał SUPLA, wiele żarówek (endpoint wpisu = numer grupy)
 constexpr uint8_t kKindRgbLightGroup = 13;  // grupa świateł kolorowych
 constexpr uint8_t kKindLight = 3;  // światło z regulacją bieli (OnOff + LevelControl + ColorControl)
+constexpr uint8_t kKindCover = 14;        // roleta Matter (WindowCovering 0x0102): pozycję i kalibrację prowadzi urządzenie
+constexpr uint8_t kKindCoverRelays = 15;  // roleta na dwóch przekaźnikach OnOff (endpoint wpisu = góra, reserved2 = endpoint dół);
+                                          // pozycję liczy bramka z czasów przejazdu ustawionych w SUPLA Cloud
 
 struct Entry {
   uint64_t node;
   uint16_t endpoint;
   uint8_t kind;  // 1 = przekaźnik OnOff, 2 = licznik energii (klastry 0x0090/0x0091), 3 = światło z regulacją bieli
   uint8_t flags;  // kEntryDetached: urządzenie odłączone, kanał wolny (offline) do ponownego użycia
-  uint32_t reserved2;
+  uint32_t reserved2;  // kKindCoverRelays: endpoint przekaźnika „dół”; pozostałe rodzaje: 0
 };
 constexpr uint8_t kEntryDetached = 0x01;
 
 // Rejestr urządzeń (kolejność = numery kanałów SUPLA; wolno tylko dopisywać na końcu).
 int registry_count();
 const Entry* registry_get(int index);
-bool registry_add(uint64_t node, uint16_t endpoint, uint8_t kind);
+// extra trafia do Entry::reserved2 (dla kKindCoverRelays endpoint przekaźnika „dół”).
+bool registry_add(uint64_t node, uint16_t endpoint, uint8_t kind, uint32_t extra = 0);
 
 // Grupy świateł: jednorodne (same żarówki z bielą albo same RGB), jedna grupa = jeden kanał SUPLA. Członkowie zapisani w NVS; zmiana składu
 // działa po restarcie bramki. Numeracja grup od 0; kanał grupy powstaje przy jej utworzeniu (kanałów SUPLA nie wolno usuwać).
@@ -89,13 +93,6 @@ int loose_bulbs(LooseBulb* out, int max);
 const char* channel_name(int index);
 bool channel_set_name(int index, const char* name);
 
-// Numery z SUPLA Cloud (do odnośników w panelu), 0 = nieznany. Wpisywane w panelu; po zmianie serwera albo e-maila konta zwracają 0.
-uint32_t cloud_device_id();
-uint32_t cloud_channel_id(int index);
-bool cloud_set_ids(uint32_t device, const uint32_t* channels, int n);
-// Adres SUPLA Cloud konta (bez ukośnika na końcu), np. https://cloud.supla.org.
-const char* cloud_base_url();
-
 // Oczyszcza nazwę wpisaną przez użytkownika: bez znaków sterujących i skrajnych spacji, skrócona do size-1 bajtów na granicy znaku UTF-8.
 void clean_name(const char* name, char* out, size_t size);
 
@@ -118,6 +115,7 @@ int node_detach(uint64_t node);
 struct FoundChannel {
   uint16_t endpoint;
   uint8_t kind;  // jak Entry::kind (dla żarówek kKindLight / kKindRgbLight)
+  uint16_t endpoint2;  // kKindCoverRelays: endpoint przekaźnika „dół” (inaczej 0)
 };
 // Podpina nowy węzeł pod kanały i członkostwa w grupach starego węzła (także odłączonego): każdemu kanałowi starego węzła musi
 // odpowiadać kanał tego samego rodzaju na nowym, inaczej nic się nie zmienia. Zwraca liczbę przepiętych pozycji albo -1 (opis w msg).

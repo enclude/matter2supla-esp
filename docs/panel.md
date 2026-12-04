@@ -7,9 +7,9 @@ Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powin
 | Adres | Funkcja |
 | --- | --- |
 | `/` | ustawienia SUPLA i Wi-Fi (z portu `supla-device`) |
-| `/matter` | lista kanałów ze stanem (odświeżana co 30 s), przyciski „Lokalizuj” (urządzenie miga) i „Zamień w grupę” (pojedyncze światło -> grupa świateł), parowanie (zdjęcie kodu QR aparatem lub z galerii telefonu, kod `MT:...` albo 11-cyfrowy kod ręczny), wybór typu (domyślnie rozpoznawanie automatyczne) i kanału dla żarówki, nowa grupa świateł; odnośniki do kanałów i do całego urządzenia w SUPLA Cloud, gdy ich numery są wpisane (patrz [Odnośniki do SUPLA Cloud](#odnośniki-do-supla-cloud)) |
+| `/matter` | lista kanałów ze stanem (odświeżana co 30 s), przyciski „Lokalizuj” (urządzenie miga) i „Zamień w grupę” (pojedyncze światło -> grupa świateł), parowanie (zdjęcie kodu QR aparatem lub z galerii telefonu, kod `MT:...` albo 11-cyfrowy kod ręczny), wybór typu (domyślnie rozpoznawanie automatyczne; m.in. „Roleta na dwóch przekaźnikach”) i kanału dla żarówki, nowa grupa świateł |
 | `/ota` | aktualizacja firmware: sprawdzenie najnowszej wersji w wydaniach GitHub i aktualizacja jednym przyciskiem; można też podać własny adres HTTPS pliku aplikacji albo wskazać plik aplikacji z dysku. Bramka zapisuje obraz do drugiej partycji OTA i restartuje się; przy błędzie albo awarii zostaje poprzednie firmware. Szczegóły: [aktualizacje.md](aktualizacje.md) |
-| `/zaawansowane` | zamiana i odłączanie urządzeń (np. po awarii), przypisanie sparowanego urządzenia do kanałów innego węzła, przypisanie żarówek do grup świateł, lokalne nazwy kanałów, numery urządzenia i kanałów w SUPLA Cloud (do odnośników); szczegóły w [urzadzenia.md](urzadzenia.md#zamiana-i-odłączanie-urządzeń) |
+| `/zaawansowane` | zamiana i odłączanie urządzeń (np. po awarii), przypisanie sparowanego urządzenia do kanałów innego węzła, dodanie kanałów urządzeniu sparowanemu bez kanału (rozpoznanie typu albo roleta na dwóch przekaźnikach), przypisanie żarówek do grup świateł, lokalne nazwy kanałów; szczegóły w [urzadzenia.md](urzadzenia.md#zamiana-i-odłączanie-urządzeń) |
 | `/akcje` | akcje lokalne. Czujniki: reguły „zmiana stanu czujnika zalania, ruchu albo otwarcia -> kanał i akcja” (dodawanie, wyłączanie, próba, usuwanie). Piloty: dla każdego gestu wybór kanału i akcji, nazwa pilota, stan (połączenie, bateria, ostatni gest), „Lokalizuj”, usunięcie pilota. Sekcje są domyślnie zwinięte; rozwija je kliknięcie w nagłówek albo „Rozwiń”, a przeglądarka pamięta rozwinięte. Odnośnik „Akcje” pojawia się w nawigacji po sparowaniu pierwszego pilota albo czujnika zalania, ruchu lub otwarcia; szczegóły w [urzadzenia.md](urzadzenia.md#piloty-i-akcje-lokalne) |
 | `/logi` | dziennik bramki: ostatnie wpisy z pamięci (giną po restarcie), odświeżane co 2 s, z przyciskami „Wstrzymaj” i „Pobierz” (`/logi.txt`). Pomija wpisy o każdym pakiecie Matter i skanowaniu Bluetooth; ostrzeżenia i błędy są zawsze. Przydatny przy nieudanym parowaniu. Przy każdym restarcie programowym (aktualizacja, zmiana ustawień, awaria radia) bramka zapisuje koniec dziennika w pamięci trwałej: odnośnik „dziennik sprzed ostatniego restartu” (`/logi.txt?restart`). Pod dziennikiem jest historia ostatnich 16 startów bramki zapisana w pamięci trwałej (przyczyna resetu, czy było Wi-Fi, czas pracy, siła sygnału, liczba i powód rozłączeń Wi-Fi): pokazuje, co działo się, gdy bramka była niedostępna, np. restarty w pętli albo spadki napięcia. Gdy bramka przez 30 s od startu nie dostanie adresu z sieci, zapisuje w pamięci trwałej początek i koniec dziennika oraz etap startu; po następnym starcie jest on pod odnośnikiem „dziennik ostatniego startu bez Wi-Fi” (`/logi.txt?start`). Może zawierać adresy urządzeń w sieci |
 | `/mapa` | mapa sieci Thread: graf połączeń (bramka, routery, urządzenia na baterii przy swoim routerze, linie w kolorze jakości łącza) i tabela łączy. Dane zbiera bramka diagnostyką sieci Thread po otwarciu strony albo przyciskiem „Odśwież mapę” (ok. 0,5-5 s); urządzenia są podpisane nazwami z panelu (dopasowanie po adresach z rejestru SRP). Jakość łącza w skali 0-3 dla obu kierunków, sygnał w dBm dla urządzeń w zasięgu bramki. Router, który nie odpowiada (np. wyłączone gniazdko), jest pokazany osobno. Kliknięcie w urządzenie na grafie zostawia tylko jego łącza; łącza między routerami można ukryć |
@@ -88,10 +88,10 @@ Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie komendy zaczynają 
 
 | Komenda | Działanie |
 | --- | --- |
-| `m2s pair <MT:kod lub 11 cyfr> [auto\|grillplats\|relay\|light\|rgb\|none] [replace <węzeł>]` | parowanie; numer węzła nadawany automatycznie; `none` = bez kanału (na zapas); `replace` = nowe urządzenie przejmuje kanały i miejsca w grupach podanego węzła |
+| `m2s pair <MT:kod lub 11 cyfr> [auto\|cover2\|grillplats\|relay\|light\|rgb\|none] [replace <węzeł>]` | parowanie; numer węzła nadawany automatycznie; `cover2` = dwa przekaźniki jako jeden kanał rolety (góra/dół); `none` = bez kanału (na zapas); `replace` = nowe urządzenie przejmuje kanały i miejsca w grupach podanego węzła |
 | `m2s group new cct\|rgb`, `m2s group add <grupa> <węzeł> <endpoint> cct\|rgb`, `m2s group convert <kanał>`, `m2s group remove <grupa> <żarówka>`, `m2s group list` | grupy świateł (jeden kanał, wiele żarówek); parowanie do grupy: `m2s pair <kod> auto group <N>`; `convert` zamienia kanał pojedynczego światła w grupę (potem `m2s supla restart`) |
-| `m2s detect <węzeł> [dry]` | ponowne rozpoznanie typu już sparowanego urządzenia; `dry` tylko loguje wynik, bez dodawania kanałów |
-| `m2s add <węzeł> <endpoint> <typ>` lub `m2s add <węzeł> grillplats` | ręczne dodanie kanału |
+| `m2s detect <węzeł> [dry] [cover2]` | ponowne rozpoznanie typu już sparowanego urządzenia; `dry` tylko loguje wynik, bez dodawania kanałów; `cover2` = dwa przekaźniki jako roleta |
+| `m2s add <węzeł> <endpoint> <typ>`, `m2s add <węzeł> <endpoint góra> cover2 <endpoint dół>` lub `m2s add <węzeł> grillplats` | ręczne dodanie kanału (typ `cover` = roleta Matter, `cover2` = roleta na dwóch przekaźnikach) |
 | `m2s list` | lista kanałów wraz ze stanem |
 | `m2s identify <kanał> [żarówka]` | lokalizacja (urządzenie miga 10 s); dla grupy bez numeru żarówki migają wszystkie |
 | `m2s detach <węzeł>` | odłącza urządzenie: kanały zostają jako wolne (offline), żarówka znika z grup; potem `m2s supla restart` |
@@ -109,23 +109,12 @@ Konsola jest na porcie USB układu S3 i uruchamia się tylko wtedy, gdy przy sta
 
 **Uwaga:** otwarcie portu konsoli może zresetować płytkę (zależnie od sterownika). Po otwarciu odczekaj ok. 15 s na start; kanały Thread wracają po 70-100 s. Długie linie wysyłaj znak po znaku (przerwa 8 ms), inaczej się gubią.
 
-## Odnośniki do SUPLA Cloud
-
-Na stronie `/matter` pod każdym kanałem może być odnośnik prosto do tego kanału w SUPLA Cloud (`https://cloud.supla.org/channels/<numer>/reactions`), a nad tabelą odnośnik do całego urządzenia (`https://cloud.supla.org/devices/<numer>/channels`). Numery nadaje SUPLA Cloud, a protokół urządzenia ich nie przesyła (wynik rejestracji zawiera tylko kody dla kanałów), więc wpisuje się je raz w `/zaawansowane`, w sekcji „Odnośniki do SUPLA Cloud”:
-
-1. Otwórz urządzenie w SUPLA Cloud i skopiuj adres strony (albo sam numer z adresu) do pola „Urządzenie (bramka)”.
-2. Otwórz kanał 0 i wklej jego adres przy kanale 0.
-3. Kliknij „Uzupełnij puste”: pozostałe kanały dostaną kolejne numery. Kanały zarejestrowane razem mają w Cloud zwykle numery po kolei, ale kanały dopisane później (nowe urządzenia) mogą mieć inne - sprawdź je na liście kanałów urządzenia w Cloud i popraw.
-4. „Zapisz odnośniki”. Puste pole usuwa odnośnik.
-
-Konta na serwerach `svrNN.supla.org` mają odnośniki do `cloud.supla.org` (przekierowuje na serwer konta); przy własnym serwerze SUPLA odnośnik prowadzi na adres tego serwera. Po zmianie serwera albo e-maila konta zapisane numery przestają być pokazywane, bo należą do poprzedniego konta.
-
 ## Zmiana konta SUPLA
 
 Serwer i e-mail konta ustawia strona `/` albo konsola (`m2s supla server <host>`, `m2s supla email <adres>`, potem `m2s supla restart`). Przy przejściu na nowe konto (np. z testowego na docelowe):
 
 1. W SUPLA Cloud nowego konta włącz rejestrację nowych urządzeń na czas pierwszego połączenia.
 2. Wpisz serwer i e-mail nowego konta i zrestartuj bramkę.
-3. Bramka zarejestruje się jako nowe urządzenie i pokaże kanały w tej samej kolejności. Historia, nazwy i ustawienia kanałów z poprzedniego konta nie są przenoszone; odnośniki do SUPLA Cloud trzeba wpisać od nowa.
+3. Bramka zarejestruje się jako nowe urządzenie i pokaże kanały w tej samej kolejności. Historia, nazwy i ustawienia kanałów z poprzedniego konta nie są przenoszone.
 
 *Ten scenariusz (zmiana konta na działającej bramce) nie był jeszcze sprawdzany.*

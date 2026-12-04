@@ -14,6 +14,7 @@
 #include <esp_openthread.h>
 #include <esp_openthread_lock.h>
 #include <esp_system.h>
+#include <esp_wifi.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
@@ -21,6 +22,9 @@
 #include <openthread/dataset_ftd.h>
 #include <openthread/ip6.h>
 #include <openthread/thread.h>
+#include <platform/CHIPDeviceLayer.h>
+#include <setup_payload/ManualSetupPayloadParser.h>
+#include <setup_payload/QRCodeSetupPayloadParser.h>
 #include <string.h>
 
 #include "m2s_supla.h"
@@ -35,6 +39,10 @@ static portMUX_TYPE g_lock = portMUX_INITIALIZER_UNLOCKED;
 static char g_profile[16] = {};
 
 static int64_t g_status_since_us = 0;  // kiedy ustawiono bieżący stan (limit czasu dla „w toku”)
+static volatile bool g_pase_done = false;  // połączenie z urządzeniem (PASE) nawiązane w bieżącej próbie
+// Ostatnia próba (do „Ponów ostatnie parowanie”): tylko w RAM; czyszczona po udanym parowaniu i przy błędnym kodzie.
+static char g_last_payload[64];
+
 static void set_status(PairState state, uint64_t node, const char* message) {
   portENTER_CRITICAL(&g_lock);
   g_status_since_us = esp_timer_get_time();
@@ -47,6 +55,14 @@ static void set_status(PairState state, uint64_t node, const char* message) {
 PairStatus pair_status() {
   portENTER_CRITICAL(&g_lock);
   // Stos Matter bywa, że nigdy nie zgłasza wyniku (np. nie znalazł urządzenia przez Bluetooth); bez limitu czasu „w toku” blokowałoby kolejne próby.
+  // Kontroler po nieudanym wyszukiwaniu urządzenia (Bluetooth i sieć, ok. 30 s) nie zgłasza żadnego wyniku: bez połączenia po minucie
+  // kończymy próbę sami.
+  if (g_status.state == PairState::Running && !g_pase_done && g_status.message[0] == 'P' &&
+      strncmp(g_status.message, "Parowanie w toku", 16) == 0 && esp_timer_get_time() - g_status_since_us > 60LL * 1000000) {
+    g_status.state = PairState::Failed;
+    snprintf(g_status.message, sizeof(g_status.message),
+             "Nie udało się połączyć z urządzeniem w ciągu minuty: nie znaleziono go (Bluetooth ani sieć) albo połączenie zostało przerwane (szczegóły w Logach). Sprawdź tryb parowania i spróbuj ponownie.");
+  }
   if (g_status.state == PairState::Running && esp_timer_get_time() - g_status_since_us > 240LL * 1000000) {
     g_status.state = PairState::Failed;
     snprintf(g_status.message, sizeof(g_status.message), "Parowanie przekroczyło czas. Zresetuj urządzenie (tryb parowania) i spróbuj ponownie.");
@@ -77,6 +93,7 @@ struct EpInfo {
   uint16_t endpoint;
   bool onoff, level, color, power, temp, humi, co2, pm25, boolstate, occupancy, dt_contact, dt_leak, sw;
   uint32_t color_features;
+  bool cover;  // WindowCovering (0x0102)
 };
 constexpr int kMaxEp = 12;  // pokrętło BILRESA ma 9 endpointów Switch i endpoint 0
 EpInfo g_eps[kMaxEp];
@@ -89,7 +106,7 @@ EpInfo* ep_get(uint16_t endpoint) {
   for (int i = 0; i < g_ep_count; i++)
     if (g_eps[i].endpoint == endpoint) return &g_eps[i];
   if (g_ep_count >= kMaxEp) return nullptr;
-  g_eps[g_ep_count] = EpInfo{endpoint, false, false, false, false, false, false, false, false, false, false, false, false, false, 0};
+  g_eps[g_ep_count] = EpInfo{endpoint, false, false, false, false, false, false, false, false, false, false, false, false, false, 0, false};
   return &g_eps[g_ep_count++];
 }
 
@@ -99,6 +116,9 @@ uint64_t g_replace_node = 0;  // zamiana: nowe urządzenie przejmuje kanały teg
 FoundChannel g_found[16];     // zamiana: kanały rozpoznane na nowym urządzeniu
 int g_found_count = 0;
 bool g_group_mismatch = false;  // żarówka nie pasuje rodzajem (biel/RGB) do wybranej grupy
+// Dwa przekaźniki jako jedna roleta (góra/dół) zamiast dwóch kanałów przekaźnika: wybór przy parowaniu (profil "cover2") albo przy
+// dodawaniu kanałów urządzeniu sparowanemu bez kanału; przy zamianie wynika z kanałów zastępowanego węzła.
+bool g_cover_relays = false;
 
 // Dodaje żarówkę: jako osobny kanał albo, gdy wybrano grupę, jako jej członka (rodzaj musi pasować do grupy).
 int add_light(uint64_t node, uint16_t endpoint, uint8_t kind);
@@ -113,6 +133,28 @@ int add_kind(uint64_t node, uint16_t endpoint, uint8_t kind) {
     return 1;
   }
   return registry_add(node, endpoint, kind);
+}
+
+// Roleta na dwóch przekaźnikach: jeden kanał, endpoint „góra” w Entry::endpoint, „dół” w Entry::reserved2.
+int add_cover_relays(uint64_t node, uint16_t up, uint16_t down) {
+  if (g_replace_node != 0) {
+    if (g_found_count < 16) g_found[g_found_count++] = FoundChannel{up, kKindCoverRelays, down};
+    return 1;
+  }
+  if (g_detect_dry) {
+    ESP_LOGI(TAG, "  (próba) węzeł %llu: roleta na przekaźnikach, góra ep %u, dół ep %u", (unsigned long long)node, up, down);
+    return 1;
+  }
+  return registry_add(node, up, kKindCoverRelays, down);
+}
+
+// Czy zastępowany węzeł ma kanał rolety na dwóch przekaźnikach (wtedy nowe urządzenie też jest tak rozpoznawane).
+bool replaced_has_cover_relays() {
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (e && e->node == g_replace_node && e->kind == kKindCoverRelays) return true;
+  }
+  return false;
 }
 
 int add_light(uint64_t node, uint16_t endpoint, uint8_t kind) {
@@ -137,10 +179,44 @@ void detect_finish(bool ok) {
   // Węzeł z czujnikami środowiskowymi nie dostaje przekaźnika z samego klastra OnOff (np. ALPSTUGA ma go na endpoincie z pomiarami).
   bool has_sensor = false;
   for (int i = 0; i < g_ep_count; i++) has_sensor |= g_eps[i].temp || g_eps[i].humi || g_eps[i].co2 || g_eps[i].pm25 || g_eps[i].boolstate || g_eps[i].occupancy;
+  // Roleta na dwóch przekaźnikach: dwa pierwsze endpointy z samym OnOff (rosnąco: niższy = góra, wyższy = dół; odwrotne podłączenie
+  // poprawia się w SUPLA Cloud opcją odwróconego silnika). Kolejne przekaźniki zostają osobnymi kanałami.
+  const bool cover_relays = g_cover_relays || (g_replace_node != 0 && replaced_has_cover_relays());
+  g_cover_relays = false;
+  int cover_up = -1, cover_down = -1;
+  if (cover_relays) {
+    for (int i = 0; i < g_ep_count; i++) {
+      const EpInfo& e = g_eps[i];
+      if (e.endpoint == 0 || !e.onoff || e.level || e.color || e.cover || has_sensor) continue;
+      if (cover_up < 0 || e.endpoint < cover_up) { cover_down = cover_up; cover_up = e.endpoint; }
+      else if (cover_down < 0 || e.endpoint < cover_down) cover_down = e.endpoint;
+    }
+    if (ok && cover_down < 0) {
+      g_pair_group = -1;
+      if (g_replace_node != 0) {
+        g_replace_node = 0;
+        if (!g_detect_dry) spare_add(node);
+        set_status(PairState::Failed, node, "Nowe urządzenie nie ma dwóch przekaźników, a zastępowana roleta ich wymaga. Nic nie zmieniono.");
+        return;
+      }
+      if (!g_detect_dry) spare_add(node);
+      char msg[200];
+      snprintf(msg, sizeof(msg), "Sparowano jako węzeł %llu, ale urządzenie nie ma dwóch przekaźników, więc nie dodano rolety. Jest na liście sparowanych bez kanału "
+               "(Zaawansowane).", (unsigned long long)node);
+      set_status(PairState::Failed, node, msg);
+      return;
+    }
+    if (cover_down >= 0) added += add_cover_relays(node, static_cast<uint16_t>(cover_up), static_cast<uint16_t>(cover_down));
+  }
   for (int i = 0; i < g_ep_count; i++) {
     const EpInfo& e = g_eps[i];
     if (e.endpoint == 0) continue;
-    if (e.onoff && (e.level || e.color)) {
+    if (e.cover) {
+      // Roleta Matter (WindowCovering): pozycją steruje urządzenie. Ewentualny OnOff na tym endpoincie nie dostaje osobnego przekaźnika.
+      added += add_kind(node, e.endpoint, kKindCover);
+    } else if (e.endpoint == cover_up || e.endpoint == cover_down) {
+      // przekaźnik już jest częścią rolety
+    } else if (e.onoff && (e.level || e.color)) {
       // bit 0 HS: kolor obsługiwany jako kanał RGB; sam XY (bez HS) zostaje kanałem bieli
       if (e.color_features & 0x1) {
         added += add_light(node, e.endpoint, kKindRgbLight);
@@ -207,9 +283,9 @@ void detect_finish(bool ok) {
   if (g_detect_dry) {   // tryb próbny: tylko zgłasza, co zostałoby dodane (kanały SUPLA są trwałe, nic nie zapisujemy)
     ESP_LOGI(TAG, "detect (próba) węzeł %llu: zostałoby dodanych kanałów: %d (ok=%d)", (unsigned long long)node, added, ok);
     for (int k = 0; k < g_ep_count; k++)
-      ESP_LOGI(TAG, "  ep %u: onoff=%d level=%d color=%d power=%d temp=%d humi=%d co2=%d pm25=%d bool=%d occ=%d typ_kontaktron=%d typ_zalanie=%d", g_eps[k].endpoint,
+      ESP_LOGI(TAG, "  ep %u: onoff=%d level=%d color=%d power=%d temp=%d humi=%d co2=%d pm25=%d bool=%d occ=%d typ_kontaktron=%d typ_zalanie=%d roleta=%d", g_eps[k].endpoint,
                g_eps[k].onoff, g_eps[k].level, g_eps[k].color, g_eps[k].power, g_eps[k].temp, g_eps[k].humi, g_eps[k].co2, g_eps[k].pm25,
-               g_eps[k].boolstate, g_eps[k].occupancy, g_eps[k].dt_contact, g_eps[k].dt_leak);
+               g_eps[k].boolstate, g_eps[k].occupancy, g_eps[k].dt_contact, g_eps[k].dt_leak, g_eps[k].cover);
     for (int k = 0; k < g_ep_count; k++)
       if (g_eps[k].sw) ESP_LOGI(TAG, "  ep %u: klaster Switch (pilot)", g_eps[k].endpoint);
     set_status(PairState::Idle, node, "Próba rozpoznawania zakończona (patrz log).");
@@ -245,7 +321,8 @@ void detect_finish(bool ok) {
   ESP_LOGI(TAG, "rozpoznano węzeł %llu: dodano kanałów: %d", (unsigned long long)node, added);
   set_status(PairState::Success, node,
              color_only ? "Sparowano (światło kolorowe tylko w trybie XY: na razie sterowanie bielą i jasnością). Bramka restartuje się, żeby zarejestrować kanały w SUPLA."
-                        : "Sparowano i rozpoznano typ. Bramka restartuje się, żeby zarejestrować kanały w SUPLA.");
+             : cover_down >= 0 ? "Sparowano: roleta na dwóch przekaźnikach. Bramka restartuje się; potem ustaw w SUPLA Cloud czasy otwierania i zamykania rolety."
+                               : "Sparowano i rozpoznano typ. Bramka restartuje się, żeby zarejestrować kanały w SUPLA.");
   g_pair_group = -1;
   schedule_restart(6000);
 }
@@ -289,6 +366,7 @@ void on_server_list(uint64_t, const chip::app::ConcreteDataAttributePath& path, 
     if (cluster == 0x0045) e->boolstate = true;
     if (cluster == 0x0406) e->occupancy = true;
     if (cluster == 0x003B) e->sw = true;
+    if (cluster == 0x0102) e->cover = true;
   }
 }
 
@@ -349,6 +427,7 @@ void detect_task(void*) {
 }  // namespace
 
 static void on_success(chip::ScopedNodeId peer) {
+  g_last_payload[0] = 0;  // urządzenie sparowane: ponowienie tym samym kodem nie ma sensu
   const uint64_t node = peer.GetNodeId();
   bool added = false;
   // Bez kanału: urządzenie na zapas (do późniejszej zamiany w Zaawansowanych); rejestr bez zmian, więc bez restartu.
@@ -361,8 +440,11 @@ static void on_success(chip::ScopedNodeId peer) {
     return;
   }
   // Zamiana zawsze rozpoznaje typ (rodzaje kanałów muszą się zgadzać ze starym urządzeniem).
-  if (g_profile[0] == 0 || strcmp(g_profile, "auto") == 0 || g_replace_node != 0) {
+  // "cover2": rozpoznanie jak "auto", ale dwa przekaźniki tworzą jeden kanał rolety.
+  const bool cover2 = strcmp(g_profile, "cover2") == 0;
+  if (g_profile[0] == 0 || strcmp(g_profile, "auto") == 0 || cover2 || g_replace_node != 0) {
     g_detect_dry = false;   // parowanie zawsze zapisuje kanały (tryb próbny dotyczy tylko komendy detect)
+    g_cover_relays = cover2 && g_replace_node == 0;
     g_detect_node = node;
     set_status(PairState::Running, node, "Sparowano. Rozpoznaję typ urządzenia...");
     xTaskCreate(detect_task, "m2s_detect", 6144, nullptr, 5, nullptr);
@@ -390,9 +472,10 @@ static void on_success(chip::ScopedNodeId peer) {
   schedule_restart(6000);
 }
 
-esp_err_t detect_start(uint64_t node, bool dry, int group, uint64_t replace_node) {
+esp_err_t detect_start(uint64_t node, bool dry, int group, uint64_t replace_node, bool cover_relays) {
   if (pair_status().state == PairState::Running) return ESP_ERR_INVALID_STATE;
   g_detect_dry = dry;
+  g_cover_relays = cover_relays && replace_node == 0;
   g_pair_group = group;
   g_replace_node = replace_node;
   g_detect_node = node;
@@ -402,10 +485,27 @@ esp_err_t detect_start(uint64_t node, bool dry, int group, uint64_t replace_node
 
 static void on_failure(chip::ScopedNodeId peer, CHIP_ERROR error, chip::Controller::CommissioningStage stage,
                        std::optional<chip::Credentials::AttestationVerificationResult>) {
-  char msg[120];
+  using chip::Controller::CommissioningStage;
+  char msg[240];
+  const char* hint = "Zresetuj urządzenie i spróbuj ponownie.";
+  switch (stage) {
+    case CommissioningStage::kRequestWiFiCredentials:
+      hint = "Urządzenie łączy się przez Wi-Fi, a bramka nie ma zapisanych danych swojej sieci Wi-Fi.";
+      break;
+    case CommissioningStage::kWiFiNetworkSetup:
+    case CommissioningStage::kFailsafeBeforeWiFiEnable:
+    case CommissioningStage::kWiFiNetworkEnable:
+      hint = "Urządzenie (Wi-Fi) nie połączyło się z siecią Wi-Fi bramki. Sprawdź zasięg sieci przy urządzeniu, zresetuj je i spróbuj ponownie.";
+      break;
+    case CommissioningStage::kRequestThreadCredentials:
+      hint = "Urządzenie łączy się przez Thread, a bramka nie ma aktywnej sieci Thread.";
+      break;
+    default:
+      break;
+  }
   // Kod błędu jako liczba: CHIP_ERROR::Format() zwraca w tej konfiguracji liczbę, nie napis (użycie %s kończyło się awarią bramki).
-  snprintf(msg, sizeof(msg), "Parowanie nieudane (etap %d, błąd 0x%lx). Zresetuj urządzenie i spróbuj ponownie.",
-           static_cast<int>(stage), static_cast<unsigned long>(error.AsInteger()));
+  snprintf(msg, sizeof(msg), "Parowanie nieudane (etap %d, błąd 0x%lx). %s",
+           static_cast<int>(stage), static_cast<unsigned long>(error.AsInteger()), hint);
   ESP_LOGW(TAG, "%s", msg);
   set_status(PairState::Failed, peer.GetNodeId(), msg);
 }
@@ -431,38 +531,72 @@ esp_err_t thread_create() {
   return err == OT_ERROR_NONE ? ESP_OK : ESP_FAIL;
 }
 
-esp_err_t pair_start(const char* payload, const char* profile, int group, uint64_t replace_node) {
-  if (pair_status().state == PairState::Running) return ESP_ERR_INVALID_STATE;
-  g_pair_group = replace_node ? -1 : group;
-  g_replace_node = replace_node;
-  bool digits = payload != nullptr && payload[0] != 0;
-  for (const char* c = payload; digits && *c; c++) digits = (*c >= '0' && *c <= '9');
-  if (payload == nullptr || (strncmp(payload, "MT:", 3) != 0 && !(digits && (strlen(payload) == 11 || strlen(payload) == 21)))) {
-    set_status(PairState::Failed, 0, "Kod parowania musi zaczynać się od MT: albo być kodem ręcznym (11 cyfr, bez myślników).");
-    return ESP_ERR_INVALID_ARG;
+static void on_pase(CHIP_ERROR err) {
+  if (err == CHIP_NO_ERROR) {
+    g_pase_done = true;
+    return;
   }
-  otOperationalDatasetTlvs tlvs = {};
-  esp_openthread_lock_acquire(portMAX_DELAY);
-  otError err = otDatasetGetActiveTlvs(esp_openthread_get_instance(), &tlvs);
-  esp_openthread_lock_release();
-  if (err != OT_ERROR_NONE) {
-    set_status(PairState::Failed, 0, "Brak aktywnej sieci Thread. Utwórz sieć Thread i spróbuj ponownie.");
-    return ESP_FAIL;
-  }
-  snprintf(g_profile, sizeof(g_profile), "%s", profile ? profile : "auto");
-  // Numer zapisany od razu: urządzenie może skończyć sparowane, ale bez kanału, a jego numer w fabric jest już zajęty.
-  const uint64_t node = node_id_next();
-  node_id_commit(node);
-  controller::pairing_command_callbacks_t callbacks = {};
-  callbacks.commissioning_success_callback = on_success;
-  callbacks.commissioning_failure_callback = on_failure;
-  controller::pairing_command::get_instance().set_callbacks(callbacks);
-  set_status(PairState::Running, node, "Parowanie w toku (do 2 minut)...");
-  lock::ScopedChipStackLock lock(portMAX_DELAY);
+  char msg[160];
+  snprintf(msg, sizeof(msg), "Nie udało się połączyć z urządzeniem (błąd 0x%lx). Sprawdź kod parowania, zresetuj urządzenie i spróbuj ponownie.",
+           static_cast<unsigned long>(err.AsInteger()));
+  ESP_LOGW(TAG, "%s", msg);
+  set_status(PairState::Failed, pair_status().node, msg);
+}
+
+static char g_last_profile[16];
+static int g_last_group = -1;
+static uint64_t g_last_replace = 0;
+
+bool pair_can_retry() { return g_last_payload[0] != 0; }
+
+esp_err_t pair_retry() {
+  if (!pair_can_retry()) return ESP_ERR_INVALID_STATE;
+  char payload[sizeof(g_last_payload)], profile[sizeof(g_last_profile)];
+  memcpy(payload, g_last_payload, sizeof(payload));
+  memcpy(profile, g_last_profile, sizeof(profile));
+  return pair_start(payload, profile, g_last_group, g_last_replace);
+}
+
+void pair_cancel() {
+  const PairStatus st = pair_status();
+  if (st.state != PairState::Running) return;
+  // Stos Matter zatrzymujemy przy następnej próbie (pair_work zwalnia niezakończone parowanie).
+  set_status(PairState::Failed, st.node, "Parowanie przerwane.");
+}
+
+// Start parowania w wątku Matter (duży stos). Wywołanie z zadania serwera WWW (stos 6144 B) z danymi Wi-Fi przepełniało jego stos.
+struct PairJob {
+  uint64_t node;
+  char payload[64];
+  otOperationalDatasetTlvs tlvs;
+  wifi_config_t wifi;
+};
+static PairJob g_job;  // jedna próba naraz (stan „w toku” blokuje kolejne)
+
+static void pair_work(intptr_t) {
   // Poprzednia próba mogła zostać bez wyniku (stos nie zgłosił ani sukcesu, ani błędu, np. nie znalazł urządzenia przez Bluetooth).
   // esp-matter trzyma wtedy zarejestrowanego odbiorcę parowania i odrzuca każdą następną próbę („There is already a pairing process”),
   // więc przed nową próbą zatrzymujemy starą i zwalniamy odbiorcę.
   static uint64_t last_node = 0;
+  const uint64_t node = g_job.node;
+  // esp-matter loguje błąd PairDevice, ale zwraca sukces, więc zły kod (np. literówka w cyfrze kontrolnej kodu ręcznego) zostawiał stan
+  // „w toku” do limitu czasu. Kod sprawdzamy sami przed parowaniem.
+  {
+    chip::SetupPayload parsed;
+    const bool qr = strncmp(g_job.payload, "MT:", 3) == 0;
+    const CHIP_ERROR perr = qr ? chip::QRCodeSetupPayloadParser(g_job.payload).populatePayload(parsed)
+                               : chip::ManualSetupPayloadParser(g_job.payload).populatePayload(parsed);
+    if (perr != CHIP_NO_ERROR) {
+      memset(&g_job.wifi, 0, sizeof(g_job.wifi));
+      g_last_payload[0] = 0;
+      char msg[160];
+      snprintf(msg, sizeof(msg), "%s (błąd 0x%lx). Sprawdź kod albo zeskanuj kod QR.",
+               qr ? "Nieprawidłowy kod QR" : "Nieprawidłowy kod ręczny: nie zgadza się cyfra kontrolna albo długość",
+               static_cast<unsigned long>(perr.AsInteger()));
+      set_status(PairState::Failed, node, msg);
+      return;
+    }
+  }
   auto* commissioner = controller::matter_controller_client::get_instance().get_commissioner();
   if (commissioner->GetPairingDelegate() != nullptr) {
     const CHIP_ERROR stop = last_node ? commissioner->StopPairing(last_node) : CHIP_NO_ERROR;
@@ -470,9 +604,70 @@ esp_err_t pair_start(const char* payload, const char* profile, int group, uint64
     commissioner->RegisterPairingDelegate(nullptr);
   }
   last_node = node;
-  esp_err_t result = controller::pairing_command::pairing_code_thread(node, payload, tlvs.mTlvs, tlvs.mLength);
+  // Dane sieci Wi-Fi bramki dostaje tylko urządzenie Matter na Wi-Fi (np. Sonoff MINI-RBS); urządzenie Thread dostaje dataset Thread.
+  // Urządzenie obsługujące obie sieci kontroler CHIP połączy z siecią wskazaną na jego endpoincie 0 (główną).
+  static char ssid[sizeof(g_job.wifi.sta.ssid) + 1];
+  static char password[sizeof(g_job.wifi.sta.password) + 1];
+  memset(ssid, 0, sizeof(ssid));
+  memset(password, 0, sizeof(password));
+  memcpy(ssid, g_job.wifi.sta.ssid, sizeof(g_job.wifi.sta.ssid));
+  memcpy(password, g_job.wifi.sta.password, sizeof(g_job.wifi.sta.password));
+  esp_err_t result;
+  if (ssid[0] != 0) {
+    ESP_LOGI(TAG, "parowanie węzła %llu (dla urządzeń Wi-Fi: sieć %s)", (unsigned long long)node, ssid);
+    result = controller::pairing_command::pairing_code_wifi_thread(node, ssid, password, g_job.payload, g_job.tlvs.mTlvs, g_job.tlvs.mLength);
+  } else {
+    result = controller::pairing_command::pairing_code_thread(node, g_job.payload, g_job.tlvs.mTlvs, g_job.tlvs.mLength);
+  }
+  // Kontroler kopiuje dane sieci do własnych buforów (AutoCommissioner), więc nasze kopie można wyczyścić.
+  memset(password, 0, sizeof(password));
+  memset(&g_job.wifi, 0, sizeof(g_job.wifi));
   if (result != ESP_OK) set_status(PairState::Failed, node, "Nie udało się rozpocząć parowania.");
-  return result;
+}
+
+esp_err_t pair_start(const char* payload, const char* profile, int group, uint64_t replace_node) {
+  if (pair_status().state == PairState::Running) return ESP_ERR_INVALID_STATE;
+  g_pair_group = replace_node ? -1 : group;
+  g_replace_node = replace_node;
+  bool digits = payload != nullptr && payload[0] != 0;
+  for (const char* c = payload; digits && *c; c++) digits = (*c >= '0' && *c <= '9');
+  if (payload == nullptr || strlen(payload) >= sizeof(g_job.payload) ||
+      (strncmp(payload, "MT:", 3) != 0 && !(digits && (strlen(payload) == 11 || strlen(payload) == 21)))) {
+    set_status(PairState::Failed, 0, "Kod parowania musi zaczynać się od MT: albo być kodem ręcznym (11 cyfr, bez myślników).");
+    return ESP_ERR_INVALID_ARG;
+  }
+  snprintf(g_last_payload, sizeof(g_last_payload), "%s", payload);
+  snprintf(g_last_profile, sizeof(g_last_profile), "%s", profile ? profile : "auto");
+  g_last_group = group;
+  g_last_replace = replace_node;
+  memset(&g_job, 0, sizeof(g_job));
+  esp_openthread_lock_acquire(portMAX_DELAY);
+  otError err = otDatasetGetActiveTlvs(esp_openthread_get_instance(), &g_job.tlvs);
+  esp_openthread_lock_release();
+  if (err != OT_ERROR_NONE) {
+    set_status(PairState::Failed, 0, "Brak aktywnej sieci Thread. Utwórz sieć Thread i spróbuj ponownie.");
+    return ESP_FAIL;
+  }
+  if (esp_wifi_get_config(WIFI_IF_STA, &g_job.wifi) != ESP_OK) memset(&g_job.wifi, 0, sizeof(g_job.wifi));
+  snprintf(g_job.payload, sizeof(g_job.payload), "%s", payload);
+  snprintf(g_profile, sizeof(g_profile), "%s", profile ? profile : "auto");
+  // Numer zapisany od razu: urządzenie może skończyć sparowane, ale bez kanału, a jego numer w fabric jest już zajęty.
+  const uint64_t node = node_id_next();
+  node_id_commit(node);
+  g_job.node = node;
+  controller::pairing_command_callbacks_t callbacks = {};
+  callbacks.commissioning_success_callback = on_success;
+  callbacks.commissioning_failure_callback = on_failure;
+  callbacks.pase_callback = on_pase;
+  controller::pairing_command::get_instance().set_callbacks(callbacks);
+  g_pase_done = false;
+  set_status(PairState::Running, node, "Parowanie w toku (do 2 minut)...");
+  if (chip::DeviceLayer::PlatformMgr().ScheduleWork(pair_work, 0) != CHIP_NO_ERROR) {
+    memset(&g_job.wifi, 0, sizeof(g_job.wifi));
+    set_status(PairState::Failed, node, "Nie udało się rozpocząć parowania.");
+    return ESP_FAIL;
+  }
+  return ESP_OK;
 }
 
 }  // namespace m2s
