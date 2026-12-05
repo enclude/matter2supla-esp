@@ -1,15 +1,17 @@
 # matter2supla-esp
 
-Bramka **Matter over Thread → SUPLA** działająca na dwóch układach ESP32, bez Raspberry Pi i bez Linuksa. Wersja z Linuksem: [matter2supla-linux-device](https://github.com/enclude/matter2supla-linux-device).
+Bramka **Matter → SUPLA** dla urządzeń Matter over Thread i Matter over Wi-Fi, działająca na dwóch układach ESP32, bez Raspberry Pi i bez Linuksa. Wersja z Linuksem: [matter2supla-linux-device](https://github.com/enclude/matter2supla-linux-device).
 
 ```mermaid
 flowchart LR
   D["Urządzenia Matter<br/>(Thread)"] -- "802.15.4" --> C5["ESP32-C5<br/>ot_rcp (radio)"]
+  W["Urządzenia Matter<br/>(Wi-Fi)"] -- "Wi-Fi (router domowy)" --> S3
   C5 -- "UART 460800" --> S3["ESP32-S3<br/>kontroler Matter + OTBR<br/>klient SUPLA + panel WWW"]
   S3 -- "Wi-Fi" --> SUPLA["SUPLA Cloud"]
 ```
 
 - **ESP32-C5** to wyłącznie radio Thread (niezmieniony przykład `ot_rcp` z ESP-IDF).
+- Urządzenia Matter na Wi-Fi łączą się z domowym routerem, a bramka rozmawia z nimi przez sieć lokalną; dane Wi-Fi przekazuje im przy parowaniu.
 - **ESP32-S3** (ESP32-S3-DevKitC-1 N16R8: 16 MB flash, 8 MB PSRAM) to kontroler Matter (ESP-Matter 1.6), border router Thread, klient SUPLA (port biblioteki `supla-device`) i panel WWW. Kontroler Matter potrzebuje dużo pamięci, więc wymaga PSRAM. Radio jest na osobnym układzie, bo C5 ma jedną antenę dla Wi-Fi i Thread.
 
 ## Wgranie z przeglądarki (bez instalowania narzędzi)
@@ -26,11 +28,15 @@ Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome 
 | IKEA TIMMERFLOTTE | temperatura i wilgotność, bateria |
 | IKEA ALPSTUGA | CO2 (ppm), PM2.5 (µg/m³), temperatura i wilgotność |
 | IKEA KLIPPBOK | czujnik zalania, bateria |
+| IKEA MYGGBETT | czujnik otwarcia drzwi/okna, bateria |
+| IKEA MYGGSPRAY | czujnik ruchu, bateria |
 | IKEA BILRESA (przycisk podwójny i pokrętło) | bez kanału SUPLA: akcje lokalne na kanałach bramki |
-| Sonoff MINI-RBS (Matter przez Wi-Fi) | roleta (otwórz, zamknij, stop, pozycja) |
-| Sonoff MINI-R4M (Matter przez Wi-Fi) | przekaźnik |
+| Sonoff MINI-RBS (Matter przez Wi-Fi) | roleta (otwórz, zamknij, stop, odczyt pozycji) |
 
-Bramka paruje też urządzenia Matter na Wi-Fi (sprawdzone: Sonoff MINI-RBS i MINI-R4M). Roleta Matter (klaster WindowCovering) sprawdzona na Sonoff MINI-RBS: otwórz, zamknij, stop i pozycja po kalibracji przyciskiem na sterowniku; roleta na dwóch przekaźnikach jest **niesprawdzona na sprzęcie**: [docs/urzadzenia.md](docs/urzadzenia.md#rolety).
+Częściowo sprawdzone albo niesprawdzone na sprzęcie (szczegóły w [docs/urzadzenia.md](docs/urzadzenia.md)):
+- Sonoff MINI-R4M (Wi-Fi): parowanie, kanał przekaźnika i odczyt stanu działają; sterowanie z SUPLA jeszcze niesprawdzone,
+- Sonoff MINI-RBS: ustawienie pozycji pośredniej z SUPLA jeszcze niesprawdzone; kalibracja tylko przyciskiem na sterowniku ([rolety](docs/urzadzenia.md#rolety)),
+- roleta na dwóch przekaźnikach, grupy żarówek RGB, akcje lokalne z czujników ruchu i otwarcia: **niesprawdzone na sprzęcie**.
 
 Szczegóły, ograniczenia i to, czego jeszcze nie ma: [docs/urzadzenia.md](docs/urzadzenia.md).
 
