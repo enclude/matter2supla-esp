@@ -61,8 +61,6 @@ esp_err_t matter_set_onoff(uint64_t node, uint16_t endpoint, bool on);
 esp_err_t matter_subscribe_cover(uint64_t node, uint16_t endpoint);
 // Komenda rolety; percent100ths tylko dla kCoverGoToLiftPercentage (0 = otwarta, 10000 = zamknięta).
 esp_err_t matter_cover_command(uint64_t node, uint16_t endpoint, CoverCommand command, uint16_t percent100ths = 0);
-// Atrybut Mode (0x0017) rolety: bit 1 = tryb kalibracji (CalibrationMode); kalibrację przeprowadza samo urządzenie.
-esp_err_t matter_cover_set_mode(uint64_t node, uint16_t endpoint, uint8_t mode);
 // Subskrypcja światła z regulacją bieli: OnOff, LevelControl (CurrentLevel), ColorControl (ColorTemperatureMireds).
 esp_err_t matter_subscribe_light(uint64_t node, uint16_t endpoint, bool color = false);
 // level 1-254 (zapala światło, jeśli było zgaszone) oraz temperatura w miredach (0 = bez zmiany barwy).

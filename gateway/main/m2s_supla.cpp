@@ -1083,8 +1083,9 @@ static void cover_position_text(char* buf, size_t size, int pos, Supla::Control:
 }
 
 // Roleta Matter (klaster WindowCovering, np. Sonoff MINI-RBS): pozycję, kalibrację i czasy przejazdu prowadzi samo urządzenie, więc kanał
-// ma flagę TIME_SETTING_NOT_AVAILABLE (Cloud nie pyta o czasy). Kalibracja z Cloud (CALCFG_RECALIBRATE) włącza w urządzeniu tryb kalibracji
-// Matter (Mode bit 1); w trakcie (ConfigStatus bez bitu Operational albo Mode z bitem 1) kanał ma flagę „kalibracja w toku”. Polecenia z serwera SUPLA trafiają do
+// ma flagę TIME_SETTING_NOT_AVAILABLE (Cloud nie pyta o czasy). Kalibrację uruchamia się przyciskiem na urządzeniu (Sonoff: sparowanego przez Matter
+// nie da się kalibrować z kontrolera; zapis Mode bit 1 tylko zostawiał MINI-RBS w stanie „nie gotowy”), więc kanał nie ma flagi CALCFG_RECALIBRATE,
+// a polecenie kalibracji z Cloud jest odrzucane. W trakcie kalibracji (ConfigStatus bez bitu Operational albo Mode z bitem 1) kanał ma flagę „kalibracja w toku”. Polecenia z serwera SUPLA trafiają do
 // urządzenia w zadaniu SUPLA (iterateAlways); stan wraca raportami subskrypcji (atomowo z wątku Matter). Do urządzenia idą wyłącznie
 // polecenia, które przyszły z serwera (konfiguracja kanału przy rejestracji też woła stop(), a tego nie przekazujemy).
 class MatterCover : public Supla::Control::RollerShutterInterface {
@@ -1097,7 +1098,6 @@ class MatterCover : public Supla::Control::RollerShutterInterface {
   MatterCover(uint64_t node, uint16_t endpoint) : RollerShutterInterface(false), node_(node), endpoint_(endpoint) {
     channel.setFlag(SUPLA_CHANNEL_FLAG_TIME_SETTING_NOT_AVAILABLE);
     channel.setFlag(SUPLA_CHANNEL_FLAG_RS_SBS_AND_STOP_ACTIONS);
-    channel.setFlag(SUPLA_CHANNEL_FLAG_CALCFG_RECALIBRATE);
     // Kierunek silnika i przyciski ustawia się w samym urządzeniu; bramka ich nie obsługuje, więc Cloud ich nie pokazuje.
     setRsConfigMotorUpsideDownEnabled(false);
     setRsConfigButtonsUpsideDownEnabled(false);
@@ -1133,8 +1133,16 @@ class MatterCover : public Supla::Control::RollerShutterInterface {
     cover_position_text(buf, size, devicePosition(), cover_direction(operational_.load()));
   }
 
-  // Kalibracja z SUPLA Cloud: urządzenie kalibruje się samo (np. MINI-RBS mierzy prąd silnika na krańcach), bramka tylko włącza tryb.
-  void triggerCalibration() override { pendingCalibrate_ = true; }
+  // Kalibracja tylko przyciskiem na urządzeniu; polecenie z Cloud (np. przy fladze zapamiętanej z wcześniejszej wersji) odrzucamy.
+  int handleCalcfgFromServer(TSD_DeviceCalCfgRequest* request) override {
+    if (request && request->Command == SUPLA_CALCFG_CMD_RECALIBRATE) {
+      ESP_LOGW("m2s_supla", "roleta %llu/%u: kalibracja z SUPLA nieobsługiwana (kalibruje się przyciskiem na urządzeniu)", (unsigned long long)node_,
+               (unsigned)endpoint_);
+      return SUPLA_CALCFG_RESULT_NOT_SUPPORTED;
+    }
+    return RollerShutterInterface::handleCalcfgFromServer(request);
+  }
+  void triggerCalibration() override {}
   bool isCalibrationInProgress() const override {
     if (!online_.load()) return false;
     const int32_t cs = configStatus_.load(), mode = mode_.load();
@@ -1164,13 +1172,6 @@ class MatterCover : public Supla::Control::RollerShutterInterface {
     const int command = pendingCommand_;
     pendingCommand_ = kNoCommand;
     if (command != kNoCommand && online_.load()) sendCommand(command);
-    if (pendingCalibrate_ && online_.load()) {
-      pendingCalibrate_ = false;
-      const int32_t mode = mode_.load();
-      const uint8_t m = static_cast<uint8_t>((mode < 0 ? 0 : mode) | kModeCalibration);
-      const esp_err_t err = matter_cover_set_mode(node_, endpoint_, m);
-      ESP_LOGI("m2s_supla", "roleta %llu/%u: kalibracja z SUPLA (Mode=%u): %s", (unsigned long long)node_, (unsigned)endpoint_, m, esp_err_to_name(err));
-    }
     RollerShutterInterface::iterateAlways();
   }
 
@@ -1208,7 +1209,6 @@ class MatterCover : public Supla::Control::RollerShutterInterface {
   uint16_t endpoint_;
   bool fromServer_ = false;
   int pendingCommand_ = kNoCommand;
-  bool pendingCalibrate_ = false;
   std::atomic<bool> online_{false}, seen_{false}, has100ths_{false};
   std::atomic<int8_t> pendingOnline_{-1};
   std::atomic<int32_t> pos100ths_{-1}, posPercent_{-1}, operational_{0}, features_{-1}, configStatus_{-1}, mode_{-1};

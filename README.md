@@ -27,8 +27,10 @@ Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome 
 | IKEA ALPSTUGA | CO2 (ppm), PM2.5 (µg/m³), temperatura i wilgotność |
 | IKEA KLIPPBOK | czujnik zalania, bateria |
 | IKEA BILRESA (przycisk podwójny i pokrętło) | bez kanału SUPLA: akcje lokalne na kanałach bramki |
+| Sonoff MINI-RBS (Matter przez Wi-Fi) | roleta (otwórz, zamknij, stop, pozycja) |
+| Sonoff MINI-R4M (Matter przez Wi-Fi) | przekaźnik |
 
-Rolety (klaster WindowCovering, np. Sonoff MINI-RBS, oraz roleta na dwóch przekaźnikach) mają już kanał SUPLA, ale są **niesprawdzone na sprzęcie**: [docs/urzadzenia.md](docs/urzadzenia.md#rolety).
+Bramka paruje też urządzenia Matter na Wi-Fi (sprawdzone: Sonoff MINI-RBS i MINI-R4M). Roleta Matter (klaster WindowCovering) sprawdzona na Sonoff MINI-RBS: otwórz, zamknij, stop i pozycja po kalibracji przyciskiem na sterowniku; roleta na dwóch przekaźnikach jest **niesprawdzona na sprzęcie**: [docs/urzadzenia.md](docs/urzadzenia.md#rolety).
 
 Szczegóły, ograniczenia i to, czego jeszcze nie ma: [docs/urzadzenia.md](docs/urzadzenia.md).
 

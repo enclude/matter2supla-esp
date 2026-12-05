@@ -17,7 +17,7 @@ Typ urządzenia bramka rozpoznaje sama po parowaniu: czyta listę klastrów każ
 | OccupancySensing (0x0406), bit 0 | czujnik ruchu | **niesprawdzone na sprzęcie** (np. IKEA MYGGSPRAY) |
 | PowerSource (0x002F), BatPercentRemaining | poziom baterii kanału | tylko urządzenia bateryjne |
 | Switch (0x003B), typ Generic Switch | bez kanału: pilot, akcje lokalne | przycisk podwójny i pokrętło BILRESA, patrz [Piloty](#piloty-i-akcje-lokalne) |
-| WindowCovering (0x0102) | roleta („sterowanie roletą”) | pozycję prowadzi urządzenie, patrz [Rolety](#rolety); **niesprawdzone na sprzęcie** |
+| WindowCovering (0x0102) | roleta („sterowanie roletą”) | pozycję prowadzi urządzenie, patrz [Rolety](#rolety); sprawdzone na Sonoff MINI-RBS (Wi-Fi) |
 | dwa endpointy OnOff, wybór „Roleta na dwóch przekaźnikach” | roleta, pozycja liczona z czasu przejazdu | patrz [Rolety](#rolety); **niesprawdzone na sprzęcie** |
 
 ## Urządzenia Matter na Wi-Fi
@@ -27,11 +27,11 @@ Bramka paruje także urządzenia Matter łączące się przez Wi-Fi (np. Sonoff 
 - Urządzenie obsługujące i Wi-Fi, i Thread łączy się z siecią, którą wskazuje jako główną (endpoint 0).
 - Komunikat o etapie 40 („urządzenie łączy się przez Wi-Fi”) oznacza, że bramka nie ma zapisanych danych swojej sieci Wi-Fi.
 - Rolety (WindowCovering, 0x0102, np. MINI-RBS) dostają kanał rolety, patrz [Rolety](#rolety). Roletę sparowaną wcześniej „na zapas” dodaje się w Zaawansowanych („Dodaj kanały sparowanemu urządzeniu”) bez ponownego parowania.
-- **Niesprawdzone na sprzęcie** (0.1.16-dev2).
+- Sprawdzone na sprzęcie (0.1.16-dev9/dev10, 2026-12-05): Sonoff MINI-RBS (roleta) i MINI-R4M (przekaźnik) sparowane przez Wi-Fi z panelu, rozpoznanie typu i kanały SUPLA powstają automatycznie. Sterowanie MINI-R4M z SUPLA jeszcze niesprawdzone.
 
 ## Rolety
 
-**Niesprawdzone na sprzęcie** (0.1.16-rolety1): kod skompilowany, żadnej rolety jeszcze nie sterowano.
+Roleta Matter sprawdzona na Sonoff MINI-RBS z silnikiem (0.1.16-dev10, 2026-12-05): otwórz, zamknij i stop z aplikacji SUPLA, kierunek zgodny, po kalibracji przyciskiem pozycja widoczna w panelu i w SUPLA. Ustawienie pozycji pośredniej z SUPLA (`GoToLiftPercentage`) jeszcze niesprawdzone. Roleta na dwóch przekaźnikach: **niesprawdzona na sprzęcie**.
 
 Pozycja ma w Matter i w SUPLA ten sam kierunek: **0 = otwarta (podniesiona), 100 % = zamknięta**. Matter podaje ją w setnych procenta (`CurrentPositionLiftPercent100ths`, 0-10000; stałe `WC_PERCENT100THS_MIN_OPEN = 0` i `WC_PERCENT100THS_MAX_CLOSED = 10000` w connectedhomeip, `WindowCoveringCluster.h`), SUPLA w procentach (`RollerShutterInterface`: „0 = open; 100 = closed”, `TDSC_RollerShutterValue` w `proto.h`). Bramka tylko dzieli przez 100 (z zaokrągleniem), bez odwracania.
 
@@ -41,7 +41,13 @@ Pozycja ma w Matter i w SUPLA ten sam kierunek: **0 = otwarta (podniesiona), 100
 - Z SUPLA: otwórz, zamknij, stop, „otwórz albo stop” / „zamknij albo stop”, krok po kroku i ustawienie pozycji. Komendy Matter: `UpOrOpen`, `DownOrClose`, `StopMotion`, `GoToLiftPercentage`. Pozycja 0 i 100 % idzie jako `UpOrOpen` / `DownOrClose`, pośrednia jako `GoToLiftPercentage`, o ile urządzenie zgłasza funkcję pozycjonowania (FeatureMap, bit PA_LF); bez niej pozycja pośrednia jest pomijana (wpis w dzienniku).
 - Do SUPLA: pozycja (`CurrentPositionLiftPercent100ths`, a gdy go brak, `CurrentPositionLiftPercentage`), ruch (`OperationalStatus`: otwiera / zamyka, potrzebne do „zamknij albo stop”), online/offline jak w innych kanałach. Pozycja nieznana (null, np. roleta nieskalibrowana) = w SUPLA pozycja -1 (aplikacja pokazuje brak kalibracji).
 - **Kalibracja i czasy przejazdu są po stronie urządzenia.** Kanał ma flagę `SUPLA_CHANNEL_FLAG_TIME_SETTING_NOT_AVAILABLE`, więc Cloud nie powinien pytać o czasy otwierania i zamykania; opcji odwrócenia silnika i przycisków bramka nie zgłasza (ustawia się je w samym urządzeniu).
-- **Kalibracja z SUPLA Cloud:** kanał ma flagę `SUPLA_CHANNEL_FLAG_CALCFG_RECALIBRATE`; polecenie kalibracji z Cloud lub aplikacji bramka zamienia na zapis atrybutu `Mode` (0x0017) z bitem 1 (CalibrationMode), a kalibrację przeprowadza urządzenie. Dopóki urządzenie zgłasza tryb kalibracji (`Mode` bit 1 albo `ConfigStatus` bez bitu Operational), kanał ma flagę „kalibracja w toku”, a panel pokazuje „kalibracja w toku”. Sprawdzone na MINI-RBS bez silnika (2026-12-04): zapis `Mode` = 2 przyjęty, `ConfigStatus` 25 -> 24; przebiegu kalibracji z silnikiem i przycisku w Cloud jeszcze nie sprawdzano. Świeży MINI-RBS (nieskalibrowany) zgłasza pozycję 50 % i nie zmienia jej podczas ruchu.
+- **Kalibracja przyciskiem na urządzeniu, nie z SUPLA Cloud.** Według instrukcji Sonoff MINI-RBS sparowany z platformą Matter kalibruje się wyłącznie przyciskiem. Sprawdzone 2026-12-05: zapis atrybutu `Mode` z bitem 1 (CalibrationMode) przełącza MINI-RBS w stan „nie gotowy” (`ConfigStatus` 25 -> 24), ale ręczne przejazdy do krańców kalibracji nie kończą. Dlatego kanał nie ma flagi `SUPLA_CHANNEL_FLAG_CALCFG_RECALIBRATE`, a polecenie kalibracji z Cloud bramka odrzuca. Dopóki urządzenie zgłasza tryb kalibracji (`Mode` bit 1 albo `ConfigStatus` bez bitu Operational), kanał ma flagę „kalibracja w toku”, a panel pokazuje „kalibracja w toku”. Świeży MINI-RBS (nieskalibrowany) zgłasza pozycję 50 % i nie zmienia jej podczas ruchu.
+- **Kalibracja MINI-RBS** (instrukcja Sonoff, help.sonoff.tech/docs/mini-rbs):
+  - automatyczna: przytrzymać przycisk ponad 10 s, aż dioda zacznie powoli pulsować; sterownik sam przejeżdża do krańców; trzy mignięcia = koniec;
+  - ręczna: przytrzymać przycisk ponad 10 s (dioda pulsuje), krótko nacisnąć; otworzyć roletę całkowicie i krótko nacisnąć (trzy mignięcia); sterownik sam zamyka roletę, po zamknięciu znowu krótko nacisnąć (trzy mignięcia);
+  - silnik nie powinien jechać w jedną stronę dłużej niż 2 minuty (sterownik zatrzymuje go sam).
+- SUPLA Cloud może nadal pokazywać przy kanale przycisk „Kalibruj” (zaobserwowane po aktualizacji do 0.1.16-dev10 na kanale zarejestrowanym wcześniej). Bramka odpowiada na to polecenie „nieobsługiwane” i nic nie wysyła do urządzenia.
+- Gdyby urządzenie zostało w trybie kalibracji Matter (np. po kalibracji z Cloud we wcześniejszej wersji bramki), wyłącza się go z konsoli USB: `matter esp controller write-attr <węzeł> <endpoint> 0x0102 0x0017 {"0:U8":0}`.
 - Do urządzenia trafiają tylko polecenia z serwera SUPLA; konfiguracja kanału przy rejestracji (supla-device wysyła wtedy „stop”) nie jest przekazywana.
 - Rolet nie da się (jeszcze) przypisać do akcji pilotów.
 

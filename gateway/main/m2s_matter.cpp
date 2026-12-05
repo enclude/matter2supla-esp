@@ -457,14 +457,6 @@ esp_err_t matter_cover_command(uint64_t node, uint16_t endpoint, CoverCommand co
   return send_invoke_cluster_command(node, endpoint, kClusterCover, static_cast<uint32_t>(command), nullptr);
 }
 
-esp_err_t matter_cover_set_mode(uint64_t node, uint16_t endpoint, uint8_t mode) {
-  if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
-  esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
-  char json[24];
-  snprintf(json, sizeof(json), "{\"0:U8\": %u}", (unsigned)mode);
-  return esp_matter::controller::send_write_attr_command(node, endpoint, kClusterCover, kAttrCoverMode, json);
-}
-
 // Identify (klaster 0x0003, komenda 0): urządzenie miga/sygnalizuje się przez podaną liczbę sekund.
 esp_err_t matter_identify(uint64_t node, uint16_t endpoint, uint16_t seconds) {
   if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
