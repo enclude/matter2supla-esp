@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "m2s_auth.h"
+#include "m2s_devinfo.h"
 #include "m2s_supla.h"
 
 #include <SuplaDevice.h>
@@ -1759,6 +1760,7 @@ static void OnCover(uint64_t node, uint16_t endpoint, int what, int32_t value) {
 
 static void OnOnline(uint64_t node, bool online) {
   remote_on_online(node, online);
+  if (online) devinfo_request(node);  // marka i model (raz na start bramki; odczyt w osobnym zadaniu)
   for (int i = 0; i < g_count; i++) {
     if (g_lights[i]) {   // światło (też grupa): stan online liczony per członek
       g_lights[i]->setOnline(node, online);

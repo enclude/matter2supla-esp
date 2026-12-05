@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "m2s_addr.h"
+#include "m2s_devinfo.h"
 #include "m2s_auth.h"
 #include "m2s_console.h"
 
@@ -289,11 +290,15 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     m2s::addr_dump();
     return ESP_OK;
   }
+  if (argc >= 1 && strcmp(argv[0], "info") == 0) {  // marka, model i firmware sparowanych urządzeń (BasicInformation)
+    m2s::devinfo_dump();
+    return ESP_OK;
+  }
   if (argc >= 1 && strcmp(argv[0], "cfgmode") == 0) {
     m2s::supla_request_config_mode();
     return ESP_OK;
   }
-  printf("m2s pair <MT:kod> [auto|cover2|grillplats|relay|light|rgb|none] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover|<ep gora> cover2 <ep dol> | detect <wezel> [dry] [cover2] | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | passwd | list | supla server|email|status|restart\n");
+  printf("m2s pair <MT:kod> [auto|cover2|grillplats|relay|light|rgb|none] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover|<ep gora> cover2 <ep dol> | detect <wezel> [dry] [cover2] | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | info | passwd | list | supla server|email|status|restart\n");
   return ESP_OK;
 }
 

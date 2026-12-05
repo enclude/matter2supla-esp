@@ -32,6 +32,7 @@
 #include "m2s_addr.h"
 #include "m2s_auth.h"
 #include "m2s_boot.h"
+#include "m2s_devinfo.h"
 #include "m2s_log.h"
 #include "m2s_dump.h"
 #include "m2s_map.h"
@@ -234,6 +235,17 @@ static void escape_to(char* out, size_t size, const char* s) {
     }
   }
   out[n] = 0;
+}
+
+// Marka i model węzła (BasicInformation) jako mała szara linia pod numerem węzła; nic, gdy brak danych. Bufory statyczne (mały stos
+// serwera WWW; strony obsługuje jedno zadanie).
+static void send_devinfo(httpd_req_t* req, uint64_t node) {
+  static char text[96], esc[160], b[200];
+  devinfo_text(node, text, sizeof(text));
+  if (!text[0]) return;
+  escape_to(esc, sizeof(esc), text);
+  snprintf(b, sizeof(b), "<br><small>%s</small>", esc);
+  send(req, b);
 }
 
 // Kanał grupy świateł (numer kanału SUPLA) albo -1.
@@ -909,7 +921,10 @@ static esp_err_t advanced_get(httpd_req_t* req, void*) {
     node_summary(nodes[i], places, sizeof(places));
     bool has_channel = false;
     const bool in_use = node_state(nodes[i], desc, sizeof(desc), &has_channel);
-    snprintf(b, sizeof(b), "<tr%s><td>%llu</td><td><small>%s</small></td>", in_use ? "" : " class=dead", (unsigned long long)nodes[i], places[0] ? places : "-");
+    snprintf(b, sizeof(b), "<tr%s><td>%llu", in_use ? "" : " class=dead", (unsigned long long)nodes[i]);
+    send(req, b);
+    send_devinfo(req, nodes[i]);
+    snprintf(b, sizeof(b), "</td><td><small>%s</small></td>", places[0] ? places : "-");
     send(req, b);
     send_state(req, desc, -1, in_use ? state_level(desc) : 2);
     snprintf(b, sizeof(b), "<td><div class=act><a class=s href=\"/matter?replace=%llu#rp\">%s</a>", (unsigned long long)nodes[i], in_use ? "Zamień" : "Podłącz nowe");
@@ -1880,6 +1895,19 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
     if (!e) continue;
     sendf(req, "%d: %s, węzeł %llu, endpoint %u%s, nazwa \"%s\"\n", i, kind_name(e->kind), (unsigned long long)e->node, e->endpoint,
           (e->flags & kEntryDetached) ? ", odłączony" : "", channel_name(i));
+  }
+  send(req, "\n=== Urządzenia (marka i model) ===\n");
+  {
+    static uint64_t dnodes[48];
+    const int dn = collect_nodes(dnodes, 48);
+    for (int i = 0; i < dn; i++) {
+      DevInfo d;
+      if (devinfo_get(dnodes[i], &d))
+        sendf(req, "węzeł %llu: %s %s, VID 0x%04x, PID 0x%04x, firmware %s\n", (unsigned long long)d.node, d.vendor, d.product, d.vendor_id,
+              d.product_id, d.software[0] ? d.software : "?");
+      else
+        sendf(req, "węzeł %llu: brak danych\n", (unsigned long long)dnodes[i]);
+    }
   }
   send(req, "\n=== Grupy świateł ===\n");
   for (int g = 0; g < group_count(); g++) {
