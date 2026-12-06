@@ -27,7 +27,7 @@ Bramka paruje także urządzenia Matter łączące się przez Wi-Fi (np. Sonoff 
 - Urządzenie obsługujące i Wi-Fi, i Thread łączy się z siecią, którą wskazuje jako główną (endpoint 0).
 - Komunikat o etapie 40 („urządzenie łączy się przez Wi-Fi”) oznacza, że bramka nie ma zapisanych danych swojej sieci Wi-Fi.
 - Rolety (WindowCovering, 0x0102, np. MINI-RBS) dostają kanał rolety, patrz [Rolety](#rolety). Roletę sparowaną wcześniej „na zapas” dodaje się w Zaawansowanych („Dodaj kanały sparowanemu urządzeniu”) bez ponownego parowania.
-- Sprawdzone na sprzęcie (0.1.16-dev9/dev10, 2026-12-05): Sonoff MINI-RBS (roleta) i MINI-R4M (przekaźnik) sparowane przez Wi-Fi z panelu, rozpoznanie typu i kanały SUPLA powstają automatycznie. Sterowanie MINI-R4M z SUPLA jeszcze niesprawdzone.
+- Sprawdzone na sprzęcie (0.1.16-dev9/dev10, 2026-12-05): Sonoff MINI-RBS (roleta) i MINI-R4M (przekaźnik) sparowane przez Wi-Fi z panelu, rozpoznanie typu i kanały SUPLA powstają automatycznie. Sterowanie MINI-R4M z SUPLA sprawdzone przez użytkownika.
 
 ## Rolety
 

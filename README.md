@@ -32,9 +32,9 @@ Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome 
 | IKEA MYGGSPRAY | czujnik ruchu, bateria |
 | IKEA BILRESA (przycisk podwójny i pokrętło) | bez kanału SUPLA: akcje lokalne na kanałach bramki |
 | Sonoff MINI-RBS (Matter przez Wi-Fi) | roleta (otwórz, zamknij, stop, odczyt pozycji) |
+| Sonoff MINI-R4M (Matter przez Wi-Fi) | przekaźnik |
 
 Częściowo sprawdzone albo niesprawdzone na sprzęcie (szczegóły w [docs/urzadzenia.md](docs/urzadzenia.md)):
-- Sonoff MINI-R4M (Wi-Fi): parowanie, kanał przekaźnika i odczyt stanu działają; sterowanie z SUPLA jeszcze niesprawdzone,
 - Sonoff MINI-RBS: ustawienie pozycji pośredniej z SUPLA jeszcze niesprawdzone; kalibracja tylko przyciskiem na sterowniku ([rolety](docs/urzadzenia.md#rolety)),
 - roleta na dwóch przekaźnikach, grupy żarówek RGB, akcje lokalne z czujników ruchu i otwarcia: **niesprawdzone na sprzęcie**.
 
