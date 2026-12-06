@@ -23,6 +23,7 @@
 #include <openthread/thread.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <freertos/idf_additions.h>
 #include <ctype.h>
 #include <string.h>
 #include <strings.h>
@@ -33,6 +34,7 @@
 #include "m2s_auth.h"
 #include "m2s_boot.h"
 #include "m2s_devinfo.h"
+#include "m2s_mem.h"
 #include "m2s_log.h"
 #include "m2s_dump.h"
 #include "m2s_map.h"
@@ -1889,6 +1891,13 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
           hist[i].wifi ? "tak" : "nie", (unsigned)hist[i].uptime_s, hist[i].uptime_s == 65535 ? " (ponad godzinę)" : "", hist[i].rssi,
           (unsigned)hist[i].disc_count, hist[i].disc_count ? wifi_reason_name(hist[i].disc_reason) : "-", hist[i].disc_rssi);
 
+  send(req, "\n=== Pamięć: zadania i sterta wewnętrzna ===\n");
+  if (char* mem = static_cast<char*>(heap_caps_malloc(12 * 1024, MALLOC_CAP_SPIRAM))) {
+    mem_report(mem, 12 * 1024);
+    send(req, mem);
+    free(mem);
+  }
+
   send(req, "\n=== Kanały SUPLA ===\n");
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
@@ -2358,7 +2367,8 @@ void web_register(Supla::EspIdfWebServer* server) {
   if (!server->registerCustomPage(&g_page_jsqr)) ESP_LOGW(TAG, "nie zarejestrowano /jsqr.js");
   if (!server->registerCustomPage(&g_page_matter)) ESP_LOGW(TAG, "nie zarejestrowano /matter");
   if (!server->registerCustomPage(&g_page_ota)) ESP_LOGW(TAG, "nie zarejestrowano /ota");
-  xTaskCreate(update_check_task, "m2s_upd", 6144, nullptr, 3, nullptr);
+  // Stos w PSRAM: zadanie działa cały czas, a robi tylko zapytanie HTTPS (bez operacji na flash, których nie wolno robić ze stosem w PSRAM).
+  xTaskCreateWithCaps(update_check_task, "m2s_upd", 6144, nullptr, 3, nullptr, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   new M2sLinks;
 }
 

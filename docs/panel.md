@@ -100,6 +100,7 @@ Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie komendy zaczynają 
 | `m2s remote`, `m2s remote bind <pilot> <gest> <kanał\|-> <akcja>`, `m2s remote name <pilot> [nazwa]`, `m2s remote remove <pilot>` | piloty i akcje lokalne: lista z gestami, przypisanie akcji do gestu (numery gestów i akcji podaje `m2s remote`), nazwa, usunięcie pilota z bramki (bez rozparowania) |
 | `m2s rule`, `m2s rule add <czujnik> <zdarzenie> <kanał> <akcja>`, `m2s rule remove\|on\|off\|test <n>` | akcje z czujników: lista reguł, dodanie (zdarzenie 1 = wykryto wodę / ruch / zamknięto, 2 = woda ustąpiła / ruch ustał / otwarto), usunięcie, wyłączenie i włączenie, wykonanie na próbę |
 | `m2s info` | marka, model (VID/PID) i wersja firmware sparowanych urządzeń, odczytane z klastra BasicInformation |
+| `m2s mem` | raport pamięci: stosy zadań (rozmiar, najmniejszy zapas, pamięć wewnętrzna czy PSRAM) i rozkład zajętych bloków sterty wewnętrznej; ten sam raport jest w `/dev/diag.txt` |
 | `m2s addr` | zapamiętane adresy węzłów i to, czy są teraz zarejestrowane w SRP |
 | `m2s supla server <host>` / `email <adres>` / `status` / `restart` | konto SUPLA |
 | `m2s cfgmode` | tryb konfiguracji (punkt dostępowy) |

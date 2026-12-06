@@ -46,3 +46,15 @@ CONFIG_MAX_EVENT_QUEUE_SIZE=80
 # Pula timerów CHIP (domyślnie 32): każda subskrypcja trzyma timer, do tego sesje CASE i ponowienia. Przy ok. 18 subskrypcjach pula
 # kończyła się przy jednoczesnym ponawianiu kilku i bramka padała w StartTimer (abort w zadaniu supla, 0.1.16-dev1, co kilka godzin).
 CONFIG_NUM_TIMERS=128
+
+# Lista zadań FreeRTOS (uxTaskGetSystemState) do raportu pamięci: polecenie "m2s mem" i dane diagnostyczne /dev/diag.txt.
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+
+# Dalsze przeniesienie do PSRAM (pomiar "m2s mem" w 0.1.17-dev3: stosy zadań 106 KB, drobne alokacje ok. 40 KB pamięci wewnętrznej):
+# mDNS - stos zadania i dane (usługi, rekordy z SRP i wyniki zapytań); domyślnie jawnie w pamięci wewnętrznej.
+CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM=y
+CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y
+# Matter (CHIP): wszystkie alokacje do PSRAM, także małe (do 64 B), które przy trybie domyślnym zostają w pamięci wewnętrznej.
+CONFIG_CHIP_MEM_ALLOC_MODE_EXTERNAL=y
+# NVS: pamięć podręczna stron i lista kluczy w PSRAM.
+CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM=y

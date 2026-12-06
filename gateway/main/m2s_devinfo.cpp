@@ -37,6 +37,8 @@ int g_queue_len = 0;
 uint64_t g_done[kMax];  // węzły odczytane w tym starcie bramki
 int g_done_len = 0;
 SemaphoreHandle_t g_mutex = nullptr;
+bool g_running = false;           // zadanie odczytów działa (pod g_mutex)
+constexpr int kIdleExit = 30;     // po tylu pustych przebiegach (co 2 s, czyli ok. minuta) zadanie się kończy
 
 // Wynik bieżącego odczytu (wypełniany w wątku Matter).
 DevInfo g_cur;
@@ -156,8 +158,11 @@ bool read_node(uint64_t node) {
 }
 
 // Stos 8 KB jak w zadaniu zrzutu (m2s_dump): wysłanie odczytu zestawia sesję CASE w tym zadaniu, a 4 KB kończyło się przepełnieniem stosu.
+// Stos musi być w pamięci wewnętrznej (CASE czyta NVS z flash), więc zadanie kończy się po minucie bez pracy i startuje ponownie przy
+// następnym żądaniu (devinfo_request) - odczyty są prawie wyłącznie po starcie bramki, a 8 KB wraca na stertę.
 void task(void*) {
   while (esp_timer_get_time() < kStartDelayUs) vTaskDelay(pdMS_TO_TICKS(1000));
+  int idle = 0;
   for (;;) {
     uint64_t node = 0;
     xSemaphoreTake(g_mutex, portMAX_DELAY);
@@ -165,12 +170,18 @@ void task(void*) {
       node = g_queue[0];
       memmove(g_queue, g_queue + 1, (g_queue_len - 1) * sizeof(g_queue[0]));
       g_queue_len--;
+    } else if (idle >= kIdleExit) {
+      g_running = false;  // pod blokadą: devinfo_request zobaczy to i uruchomi zadanie od nowa
+      xSemaphoreGive(g_mutex);
+      vTaskDelete(nullptr);
     }
     xSemaphoreGive(g_mutex);
     if (node == 0) {
+      idle++;
       vTaskDelay(pdMS_TO_TICKS(2000));
       continue;
     }
+    idle = 0;
     const bool ok = read_node(node);
     xSemaphoreTake(g_mutex, portMAX_DELAY);
     bool changed = false;
@@ -191,6 +202,12 @@ void task(void*) {
   }
 }
 
+// Wywoływane przy starcie albo pod g_mutex.
+void start_task() {
+  g_running = xTaskCreate(task, "m2s_devinfo", 8192, nullptr, 3, nullptr) == pdPASS;
+  if (!g_running) ESP_LOGE(TAG, "nie uruchomiono zadania");
+}
+
 }  // namespace
 
 void devinfo_start() {
@@ -200,7 +217,7 @@ void devinfo_start() {
   g_mutex = xSemaphoreCreateMutex();
   load();
   ESP_LOGI(TAG, "zapisane opisy urządzeń: %d", g_count);
-  if (xTaskCreate(task, "m2s_devinfo", 8192, nullptr, 3, nullptr) != pdPASS) ESP_LOGE(TAG, "nie uruchomiono zadania");
+  start_task();
 }
 
 void devinfo_request(uint64_t node) {
@@ -209,6 +226,7 @@ void devinfo_request(uint64_t node) {
   bool queued = done_this_boot(node);
   for (int i = 0; i < g_queue_len && !queued; i++) queued = g_queue[i] == node;
   if (!queued && g_queue_len < kQueue) g_queue[g_queue_len++] = node;
+  if (!queued && !g_running) start_task();
   xSemaphoreGive(g_mutex);
 }
 

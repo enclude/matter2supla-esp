@@ -14,7 +14,7 @@
 
 // Bramka trzyma stałą sesję CASE z każdym urządzeniem (subskrypcja), niezależnie od tego, przez które routery Thread idą pakiety.
 // Domyślna pula (CHIP_CONFIG_MAX_FABRICS * 3 + 2 = 17) przy kilkunastu urządzeniach zaczęłaby wypierać sesje. 64 = do ok. 60 urządzeń
-// plus zapas na parowanie (PASE) i sesje chwilowe. Pula jest statyczna (pamięć wewnętrzna).
+// plus zapas na parowanie (PASE) i sesje chwilowe. Pula jest statyczna (sekcja .bss biblioteki CHIP, która leży w PSRAM).
 #define CHIP_CONFIG_SECURE_SESSION_POOL_SIZE 64
 
 // Sesje nieuwierzytelnione: na nich idzie każde zestawianie sesji CASE (Sigma1-3, do 16 naraz) i parowanie (PASE). Domyślne 4 kończyły się,
@@ -23,3 +23,7 @@
 #define CHIP_CONFIG_UNAUTHENTICATED_CONNECTION_POOL_SIZE 24
 
 #endif // CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER
+
+// Kolejka zdarzeń CHIP jako bufor statyczny (w .bss biblioteki CHIP, czyli w PSRAM) zamiast xQueueCreate, które bierze pamięć wewnętrzną.
+// Przy CONFIG_MAX_EVENT_QUEUE_SIZE=80 to ok. 5 KB (80 zdarzeń po ok. 64 B). Kolejki używają tylko zadania, nie przerwania.
+#define CHIP_CONFIG_FREERTOS_USE_STATIC_QUEUE 1
