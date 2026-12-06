@@ -22,13 +22,15 @@ flowchart LR
   S35V -. "opcjonalnie, patrz niżej" .- C55V
 ```
 
-| ESP32-S3 | ESP32-C5 |
-| --- | --- |
-| GPIO18 (TX) | GPIO12 (RX, UART0) |
-| GPIO17 (RX) | GPIO11 (TX, UART0) |
-| GND | GND |
+| ESP32-S3 | ESP32-C5 | albo ESP32-C6 |
+| --- | --- | --- |
+| GPIO18 (TX) | GPIO12 (RX, UART0) | GPIO17 (RX, UART0) |
+| GPIO17 (RX) | GPIO11 (TX, UART0) | GPIO16 (TX, UART0) |
+| GND | GND | GND |
 
-UART 460800 bodów, 8N1, bez sterowania przepływem. Piny S3 pochodzą z `gateway/main/esp_ot_config.h`; piny C5 to domyślny UART0 układu. Na S3 używaj numerów GPIO, a **nie** pinów opisanych na płytce jako TX/RX (to konsola). Do linii UART0 C5 nie podłączaj komputera.
+UART 460800 bodów, 8N1, bez sterowania przepływem. Piny S3 pochodzą z `gateway/main/esp_ot_config.h`; piny radia to domyślny UART0 układu (`soc/<układ>/include/soc/uart_pins.h` w ESP-IDF), bo `ot_rcp` nie zmienia pinów.
+
+ESP32-C6 (np. ESP32-C6-DevKitC-1) zamiast C5: to ten sam niezmieniony `ot_rcp`, zbudowany dla C6 i wgrywany z tej samej strony (strona rozpoznaje układ). Bramka nie aktualizuje firmware radia sama (`CONFIG_AUTO_UPDATE_RCP` wyłączone), więc nie zależy od rodzaju układu. **Z bramką niesprawdzone na sprzęcie.** Na S3 używaj numerów GPIO, a **nie** pinów opisanych na płytce jako TX/RX (to konsola). Do linii UART0 C5 nie podłączaj komputera.
 
 ## Zasilanie jednym USB
 

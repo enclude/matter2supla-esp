@@ -58,18 +58,18 @@
     <h2>Czego potrzebujesz</h2>
     <ul>
       <li>płytka <strong>ESP32-S3 z PSRAM</strong> (ESP32-S3-DevKitC-1 N16R8: 16 MB flash, 8 MB PSRAM oktalny),</li>
-      <li>płytka <strong>ESP32-C5</strong> (ESP32-C5-DevKitC-1),</li>
+      <li>płytka <strong>ESP32-C5</strong> (ESP32-C5-DevKitC-1) jako radio Thread; zamiast niej można spróbować <strong>ESP32-C6</strong> (ESP32-C6-DevKitC-1) - z bramką jeszcze niesprawdzony,</li>
       <li>przewody połączeniowe (patrz krok 3) i kabel USB z transmisją danych,</li>
       <li>Chrome albo Edge na komputerze; konto SUPLA z włączoną rejestracją nowych urządzeń.</li>
     </ul>
   </section>
 
   <section>
-    <h2>Krok 1 - radio Thread na ESP32-C5</h2>
-    <p>Podłącz C5 kablem do portu <strong>UART</strong> (z mostkiem USB-UART, nie USB-JTAG) i wgraj firmware radia.</p>
+    <h2>Krok 1 - radio Thread na ESP32-C5 (albo C6)</h2>
+    <p>Podłącz płytkę radia kablem do portu <strong>UART</strong> (z mostkiem USB-UART, nie USB-JTAG) i wgraj firmware radia. Strona sama rozpozna, czy to C5, czy C6.</p>
     <div class="install">
       <esp-web-install-button manifest="firmware/manifest-radio.json">
-        <button slot="activate" class="primary">Wgraj radio na C5</button>
+        <button slot="activate" class="primary">Wgraj radio na C5 / C6</button>
         <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome albo Edge na komputerze.</p>
         <p slot="not-allowed" class="notice bad">Strona musi być otwarta przez HTTPS, żeby przeglądarka pozwoliła na dostęp do portu.</p>
       </esp-web-install-button>
@@ -93,14 +93,14 @@
 
   <section>
     <h2>Krok 3 - połącz płytki</h2>
-    <p>Odłącz C5 od komputera i połącz obie płytki (UART 460800 bodów, 3,3 V). <strong>Nadajnik idzie do odbiornika</strong>:</p>
+    <p>Odłącz płytkę radia od komputera i połącz obie płytki (UART 460800 bodów, 3,3 V). <strong>Nadajnik idzie do odbiornika</strong>:</p>
     <table>
-      <tr><th>ESP32-S3 (nadruk)</th><th>kierunek</th><th>ESP32-C5 (nadruk)</th></tr>
-      <tr><td>18 (GPIO18, TX)</td><td>&rarr;</td><td>RX (GPIO12)</td></tr>
-      <tr><td>17 (GPIO17, RX)</td><td>&larr;</td><td>TX (GPIO11)</td></tr>
-      <tr><td>G (GND)</td><td>&mdash;</td><td>G (GND)</td></tr>
+      <tr><th>ESP32-S3 (nadruk)</th><th>kierunek</th><th>ESP32-C5 (nadruk)</th><th>albo ESP32-C6 (nadruk)</th></tr>
+      <tr><td>18 (GPIO18, TX)</td><td>&rarr;</td><td>RX (GPIO12)</td><td>RX (GPIO17)</td></tr>
+      <tr><td>17 (GPIO17, RX)</td><td>&larr;</td><td>TX (GPIO11)</td><td>TX (GPIO16)</td></tr>
+      <tr><td>G (GND)</td><td>&mdash;</td><td>G (GND)</td><td>G (GND)</td></tr>
     </table>
-    <p>Na S3 użyj pinów opisanych <strong>17 i 18</strong>, nie „TX/RX” (to konsola). Zasilanie: <strong>jeden</strong> kabel USB do S3, a 5V z S3 do 5V na C5 (przewód 5V-5V). <strong>Nie łącz 3V3 z 3V3</strong> i nie wpinaj dwóch kabli USB naraz. Przewody UART i GND niech będą krótkie (kilka cm).</p>
+    <p>Na S3 użyj pinów opisanych <strong>17 i 18</strong>, nie „TX/RX” (to konsola). Zasilanie: <strong>jeden</strong> kabel USB do S3, a 5V z S3 do 5V na płytce radia (przewód 5V-5V). <strong>Nie łącz 3V3 z 3V3</strong> i nie wpinaj dwóch kabli USB naraz. Przewody UART i GND niech będą krótkie (kilka cm).</p>
     <p class="muted">Jeśli bramka po starcie nie widzi radia, zamień TX z RX. Opisy, schematy i projekt płytki-nośnika: <a href="https://github.com/enclude/matter2supla-esp" rel="noopener">repozytorium</a>.</p>
   </section>
 

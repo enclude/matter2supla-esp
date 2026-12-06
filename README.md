@@ -10,13 +10,13 @@ flowchart LR
   S3 -- "Wi-Fi" --> SUPLA["SUPLA Cloud"]
 ```
 
-- **ESP32-C5** to wyłącznie radio Thread (niezmieniony przykład `ot_rcp` z ESP-IDF).
+- **ESP32-C5** to wyłącznie radio Thread (niezmieniony przykład `ot_rcp` z ESP-IDF). Zamiast niego można użyć ESP32-C6 (ten sam `ot_rcp`, inne piny UART0, patrz [docs/okablowanie.md](docs/okablowanie.md)); z bramką niesprawdzone na sprzęcie.
 - Urządzenia Matter na Wi-Fi łączą się z domowym routerem, a bramka rozmawia z nimi przez sieć lokalną; dane Wi-Fi przekazuje im przy parowaniu.
 - **ESP32-S3** (ESP32-S3-DevKitC-1 N16R8: 16 MB flash, 8 MB PSRAM) to kontroler Matter (ESP-Matter 1.6), border router Thread, klient SUPLA (port biblioteki `supla-device`) i panel WWW. Kontroler Matter potrzebuje dużo pamięci, więc wymaga PSRAM. Radio jest na osobnym układzie, bo C5 ma jedną antenę dla Wi-Fi i Thread.
 
 ## Wgranie z przeglądarki (bez instalowania narzędzi)
 
-Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome lub Edge na komputerze, przez Web Serial): najpierw radio Thread `ot_rcp` na ESP32-C5, potem firmware bramki na ESP32-S3, a na stronie jest też opis połączenia płytek i pierwszego uruchomienia. Przy pierwszej instalacji zaznacz „Erase device”. Późniejsze aktualizacje robisz z panelu bramki (zakładka „Aktualizacja firmware”: bramka sama sprawdza wydania na GitHubie), bez kasowania ustawień ([docs/aktualizacje.md](docs/aktualizacje.md)). Szczegóły i uruchomienie własnej kopii strony: [webflasher/README.md](webflasher/README.md).
+Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome lub Edge na komputerze, przez Web Serial): najpierw radio Thread `ot_rcp` na ESP32-C5 (albo C6), potem firmware bramki na ESP32-S3, a na stronie jest też opis połączenia płytek i pierwszego uruchomienia. Przy pierwszej instalacji zaznacz „Erase device”. Późniejsze aktualizacje robisz z panelu bramki (zakładka „Aktualizacja firmware”: bramka sama sprawdza wydania na GitHubie), bez kasowania ustawień ([docs/aktualizacje.md](docs/aktualizacje.md)). Szczegóły i uruchomienie własnej kopii strony: [webflasher/README.md](webflasher/README.md).
 
 ## Co działa (sprawdzone na sprzęcie)
 

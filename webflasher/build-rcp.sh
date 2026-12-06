@@ -1,29 +1,44 @@
 #!/bin/bash
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Buduje `ot_rcp` (ESP-IDF, bez zmian w kodzie) dla ESP32-C5 w wariancie UART (UART0, 460800 bodów; domyślna konfiguracja przykładu,
-# ta sama, której używa bramka). Wynik: scalony obraz wgrywany od adresu 0. Uruchamiany w obrazie espressif/idf po export.sh.
+# Buduje `ot_rcp` (ESP-IDF, bez zmian w kodzie) w wariancie UART (UART0 na domyślnych pinach układu, 460800 bodów; domyślna
+# konfiguracja przykładu, ta sama, której używa bramka) dla ESP32-C5 (sprawdzony z bramką) i ESP32-C6 (niesprawdzony).
+# Wynik: scalone obrazy wgrywane od adresu 0 i manifest; ESP Web Tools wybiera obraz według rozpoznanego układu.
+# Uruchamiany w obrazie espressif/idf po export.sh.
 set -euo pipefail
 OUT="${1:?katalog wyjściowy}"
 mkdir -p "$OUT"
 IDF_VERSION="$(git -C "$IDF_PATH" describe --tags --always 2>/dev/null || echo unknown)"
-work=/tmp/ot_rcp-esp32c5-uart
-rm -rf "$work"; cp -r "$IDF_PATH/examples/openthread/ot_rcp" "$work"; cd "$work"
-idf.py set-target esp32c5 >/dev/null
-idf.py build >/dev/null
-grep -q '^CONFIG_OPENTHREAD_RCP_UART=y' sdkconfig || { echo "przykład ot_rcp nie używa UART" >&2; exit 1; }
-(cd build && python -m esptool --chip esp32c5 merge_bin -o "$OUT/ot_rcp-esp32c5-uart.bin" @flash_args >/dev/null)
-cat > "$OUT/manifest-radio.json" <<JSON
+TARGETS=(esp32c5 esp32c6)
+declare -A FAMILY=([esp32c5]=ESP32-C5 [esp32c6]=ESP32-C6)
+builds=()
+for target in "${TARGETS[@]}"; do
+  work="/tmp/ot_rcp-$target-uart"
+  rm -rf "$work"; cp -r "$IDF_PATH/examples/openthread/ot_rcp" "$work"; cd "$work"
+  idf.py set-target "$target" >/dev/null
+  idf.py build >/dev/null
+  grep -q '^CONFIG_OPENTHREAD_RCP_UART=y' sdkconfig || { echo "ot_rcp dla $target nie używa UART" >&2; exit 1; }
+  if grep -q '^CONFIG_OPENTHREAD_UART_PIN_MANUAL=y' sdkconfig; then
+    echo "ot_rcp dla $target ma ręcznie ustawione piny UART (opis okablowania zakłada domyślny UART0)" >&2; exit 1
+  fi
+  name="ot_rcp-$target-uart.bin"
+  (cd build && python -m esptool --chip "$target" merge_bin -o "$OUT/$name" @flash_args >/dev/null)
+  echo "zbudowano $name ($(stat -c %s "$OUT/$name") B)"
+  builds+=("    {\"chipFamily\": \"${FAMILY[$target]}\", \"serialType\": \"uart\", \"parts\": [{\"path\": \"$name\", \"offset\": 0}]}")
+done
 {
-  "name": "Matter2Supla - radio Thread (ESP32-C5)",
-  "version": "ot_rcp, ESP-IDF $IDF_VERSION",
-  "new_install_prompt_erase": false,
-  "new_install_improv_wait_time": 0,
-  "builds": [
-    {"chipFamily": "ESP32-C5", "serialType": "uart", "parts": [{"path": "ot_rcp-esp32c5-uart.bin", "offset": 0}]}
-  ]
-}
-JSON
+  echo '{'
+  echo '  "name": "Matter2Supla - radio Thread (ESP32-C5 / ESP32-C6)",'
+  echo "  \"version\": \"ot_rcp, ESP-IDF $IDF_VERSION\","
+  echo '  "new_install_prompt_erase": false,'
+  echo '  "new_install_improv_wait_time": 0,'
+  echo '  "builds": ['
+  for i in "${!builds[@]}"; do
+    sep=','; [ "$i" -eq $((${#builds[@]} - 1)) ] && sep=''
+    echo "${builds[$i]}$sep"
+  done
+  echo '  ]'
+  echo '}'
+} > "$OUT/manifest-radio.json"
 echo "$IDF_VERSION" > "$OUT/idf-version.txt"
 (cd "$OUT" && sha256sum ./*.bin > SHA256SUMS)
-echo "zbudowano ot_rcp-esp32c5-uart.bin ($(stat -c %s "$OUT/ot_rcp-esp32c5-uart.bin") B)"
