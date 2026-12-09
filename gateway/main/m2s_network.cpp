@@ -109,7 +109,15 @@ void M2sNetwork::setup() {
 
 // Włącza punkt dostępowy "Matter2Supla-XXXX" (tryb APSTA, bez hasła) z serwerem DHCP pod 192.168.4.1. Wspólne dla trybu
 // konfiguracji supla-device i trybu ratunkowego (m2s_rescue), który działa bez obiektu M2sNetwork.
+//
+// Kolejność ma znaczenie. ESP-Matter tworzy tylko interfejs stacji; interfejs AP (z serwerem DHCP) tworzymy tutaj, a uruchamia go
+// dopiero obsługa zdarzenia WIFI_EVENT_AP_START, rejestrowana razem z interfejsem. Jeśli punkt dostępowy wystartuje wcześniej
+// (tryb APSTA zapamiętany przez sterownik Wi-Fi albo zmiana trybu przed utworzeniem interfejsu), zdarzenie przepada: sieć jest
+// widoczna, ale bramka nie ma w niej adresu i nie przydziela adresów (0.1.18: tryb ratunkowy bez DHCP). Dlatego najpierw interfejs,
+// potem konfiguracja, a na końcu wymuszony restart punktu dostępowego, żeby zdarzenie na pewno trafiło do gotowej obsługi.
 void m2s::ap_start() {
+  esp_netif_t* apn = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+  if (apn == nullptr) apn = esp_netif_create_default_wifi_ap();
   uint8_t mac[6] = {};
   esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
   wifi_config_t ap = {};
@@ -120,22 +128,24 @@ void m2s::ap_start() {
   ap.ap.authmode = WIFI_AUTH_OPEN;  // panel konfiguracji bez hasła, jak w supla-device
   esp_wifi_set_mode(WIFI_MODE_APSTA);
   esp_wifi_set_config(WIFI_IF_AP, &ap);
-  // Wyłączenie AP warstwy Matter zatrzymuje serwer DHCP interfejsu AP; bez jawnego uruchomienia telefon nie dostaje adresu IP.
-  esp_netif_t* apn = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
-  if (apn == nullptr) apn = esp_netif_create_default_wifi_ap();
-  if (apn != nullptr) {
-    esp_netif_ip_info_t ipi = {};
-    esp_netif_dhcps_stop(apn);
-    ipi.ip.addr = esp_ip4addr_aton("192.168.4.1");
-    ipi.gw.addr = ipi.ip.addr;
-    ipi.netmask.addr = esp_ip4addr_aton("255.255.255.0");
-    esp_netif_set_ip_info(apn, &ipi);
-    const esp_err_t dr = esp_netif_dhcps_start(apn);
-    ESP_LOGI(TAG, "serwer DHCP punktu dostępowego: %s", esp_err_to_name(dr));
-  } else {
+  esp_wifi_set_mode(WIFI_MODE_STA);
+  esp_wifi_set_mode(WIFI_MODE_APSTA);
+  if (apn == nullptr) {
     ESP_LOGE(TAG, "brak interfejsu AP: telefon nie dostanie adresu IP");
+    return;
   }
-  ESP_LOGI(TAG, "punkt dostępowy: %s (panel pod 192.168.4.1)", ap.ap.ssid);
+  // Interfejs wstaje w zadaniu zdarzeń; czekamy chwilę, żeby potwierdzić w dzienniku, że ma adres i serwer DHCP.
+  bool up = false;
+  for (int i = 0; i < 60 && !(up = esp_netif_is_netif_up(apn)); i++) vTaskDelay(pdMS_TO_TICKS(50));
+  const esp_err_t dr = up ? esp_netif_dhcps_start(apn) : ESP_ERR_TIMEOUT;  // zwykle już działa (uruchamia go start interfejsu)
+  esp_netif_ip_info_t ipi = {};
+  esp_netif_get_ip_info(apn, &ipi);
+  if (up && (dr == ESP_OK || dr == ESP_ERR_ESP_NETIF_DHCP_ALREADY_STARTED)) {
+    ESP_LOGI(TAG, "punkt dostępowy: %s, panel pod " IPSTR ", serwer DHCP działa", ap.ap.ssid, IP2STR(&ipi.ip));
+  } else {
+    ESP_LOGE(TAG, "punkt dostępowy %s bez serwera DHCP (interfejs %s, %s): telefon nie dostanie adresu IP", ap.ap.ssid,
+             up ? "działa" : "nie wstał", esp_err_to_name(dr));
+  }
 }
 
 void M2sNetwork::startAp() {
