@@ -16,6 +16,7 @@
 #include "m2s_console.h"
 #include "m2s_boot.h"
 #include "m2s_log.h"
+#include "m2s_rescue.h"
 #include "m2s_supla.h"
 
 #include <esp_matter.h>
@@ -31,6 +32,7 @@
 #include <esp_openthread_spinel.h>
 #include <openthread/platform/radio.h>
 #include <driver/gpio.h>
+#include <esp_attr.h>
 #include <esp_system.h>
 #include <esp_ota_ops.h>
 #include <freertos/FreeRTOS.h>
@@ -87,10 +89,26 @@ static void m2s_c5_reset(void)
     gpio_set_level((gpio_num_t)M2S_C5_RST_GPIO, 1);
 }
 
+// Kolejne starty, w których radio nie odpowiedziało przy inicjalizacji OpenThread. Pamięć RTC przetrwa restart programowy
+// (po włączeniu zasilania jest przypadkowa, stąd znacznik).
+static const uint32_t kRcpFailMagic = 0x4d325346;
+static RTC_NOINIT_ATTR uint32_t s_rcp_fail_magic;
+static RTC_NOINIT_ATTR uint32_t s_rcp_fail_count;
+static bool s_matter_started = false;
+
 // Awaria RCP: bez zarejestrowanej obsługi ESP-IDF kończy się assertem. Resetujemy radio i restartujemy bramkę, żeby oba układy
 // wystartowały razem (C5 nie resetuje się sam razem z S3, więc zostawałby w stanie po awarii).
+// Jeśli radio nie odpowiada już przy starcie (wołane z esp_matter::start, przed utworzeniem instancji OpenThread), jeden restart
+// wystarcza na chwilowy problem; przy drugim starcie z rzędu bez odpowiedzi bramka przechodzi w tryb ratunkowy zamiast pętli
+// restartów co kilka sekund (brak radia, błędne połączenie TX/RX, radio bez firmware).
 static void m2s_rcp_failure(void)
 {
+    if (!s_matter_started) {
+        const uint32_t fails = s_rcp_fail_magic == kRcpFailMagic ? s_rcp_fail_count : 0;
+        s_rcp_fail_magic = kRcpFailMagic;
+        s_rcp_fail_count = fails + 1;
+        if (fails >= 1) m2s::rescue_run(m2s_c5_reset);  // nie wraca
+    }
     ESP_LOGE(TAG, "awaria radia Thread (RCP): reset C5 i restart bramki");
     m2s_c5_reset();
     vTaskDelay(pdMS_TO_TICKS(500));
@@ -216,6 +234,11 @@ extern "C" void app_main()
     /* Matter start */
     err = esp_matter::start(app_event_cb);
     ABORT_APP_ON_FAILURE(err == ESP_OK, ESP_LOGE(TAG, "Failed to start Matter, err:%d", err));
+#if CONFIG_OPENTHREAD_BORDER_ROUTER
+    s_matter_started = true;   // radio odpowiedziało: dalsze awarie RCP to awarie w czasie pracy
+    s_rcp_fail_magic = kRcpFailMagic;
+    s_rcp_fail_count = 0;
+#endif
 
     m2s::boot_stage("aktualizacja RCP");
 #if defined(CONFIG_OPENTHREAD_BORDER_ROUTER) && defined(CONFIG_AUTO_UPDATE_RCP)

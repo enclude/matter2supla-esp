@@ -37,3 +37,8 @@ class M2sNetwork : public Supla::Wifi {
   bool scanInProgress_ = false;
   bool apActive_ = false;
 };
+
+namespace m2s {
+// Włącza punkt dostępowy "Matter2Supla-XXXX" z serwerem DHCP (192.168.4.1). Wymaga uruchomionego sterownika Wi-Fi.
+void ap_start();
+}  // namespace m2s

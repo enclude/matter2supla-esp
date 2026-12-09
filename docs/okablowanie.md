@@ -32,6 +32,10 @@ UART 460800 bodów, 8N1, bez sterowania przepływem. Piny S3 pochodzą z `gatewa
 
 ESP32-C6 (np. ESP32-C6-DevKitC-1) zamiast C5: to ten sam niezmieniony `ot_rcp`, zbudowany dla C6 i wgrywany z tej samej strony (strona rozpoznaje układ). Bramka nie aktualizuje firmware radia sama (`CONFIG_AUTO_UPDATE_RCP` wyłączone), więc nie zależy od rodzaju układu. **Z bramką niesprawdzone na sprzęcie.** Na S3 używaj numerów GPIO, a **nie** pinów opisanych na płytce jako TX/RX (to konsola). Do linii UART0 C5 nie podłączaj komputera.
 
+## Gdy radio nie odpowiada (tryb ratunkowy)
+
+Jeśli bramka przy starcie nie dostanie odpowiedzi od radia (brak radia, zamienione TX/RX, brak wspólnej masy, radio bez firmware), restartuje się raz, a przy drugim starcie bez odpowiedzi przechodzi w tryb ratunkowy: wystawia sieć `Matter2Supla-XXXX` (bez hasła) ze stroną pod `192.168.4.1`, która mówi, co sprawdzić. Zwykły panel, SUPLA i urządzenia Matter wtedy nie działają. Bramka ponawia start co 5 min bez otwierania strony albo od razu po naciśnięciu „Spróbuj ponownie teraz”. W dzienniku szeregowym widać wtedy `Failed to reset co-processor!` i `tryb ratunkowy: radio Thread nie odpowiada`. Wersje do 0.1.17 restartowały się w takiej sytuacji w pętli co ok. 7 s (sieć Wi-Fi pojawiała się na chwilę i znikała).
+
 ## Zasilanie jednym USB
 
 Do zasilania obu płytek jednym kablem można połączyć ich piny 5V (VIN). Zasada: **nie łącz szyn 5V bez diod, jeśli obie płytki mogą być jednocześnie zasilane z USB**, bo jedna zasili drugą przez szynę (tzw. back-feed), a płytki devkit zwykle nie mają diody ideal-diode na wejściu 5V.

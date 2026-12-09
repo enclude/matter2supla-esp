@@ -107,8 +107,9 @@ void M2sNetwork::setup() {
   }
 }
 
-void M2sNetwork::startAp() {
-  if (apActive_) return;
+// Włącza punkt dostępowy "Matter2Supla-XXXX" (tryb APSTA, bez hasła) z serwerem DHCP pod 192.168.4.1. Wspólne dla trybu
+// konfiguracji supla-device i trybu ratunkowego (m2s_rescue), który działa bez obiektu M2sNetwork.
+void m2s::ap_start() {
   uint8_t mac[6] = {};
   esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
   wifi_config_t ap = {};
@@ -117,8 +118,6 @@ void M2sNetwork::startAp() {
   ap.ap.channel = 1;
   ap.ap.max_connection = 3;
   ap.ap.authmode = WIFI_AUTH_OPEN;  // panel konfiguracji bez hasła, jak w supla-device
-  wifi_mode_t mode = WIFI_MODE_NULL;
-  esp_wifi_get_mode(&mode);
   esp_wifi_set_mode(WIFI_MODE_APSTA);
   esp_wifi_set_config(WIFI_IF_AP, &ap);
   // Wyłączenie AP warstwy Matter zatrzymuje serwer DHCP interfejsu AP; bez jawnego uruchomienia telefon nie dostaje adresu IP.
@@ -136,8 +135,13 @@ void M2sNetwork::startAp() {
   } else {
     ESP_LOGE(TAG, "brak interfejsu AP: telefon nie dostanie adresu IP");
   }
-  apActive_ = true;
   ESP_LOGI(TAG, "punkt dostępowy: %s (panel pod 192.168.4.1)", ap.ap.ssid);
+}
+
+void M2sNetwork::startAp() {
+  if (apActive_) return;
+  m2s::ap_start();
+  apActive_ = true;
 }
 
 void M2sNetwork::stopAp() {
