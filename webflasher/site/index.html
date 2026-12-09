@@ -66,7 +66,7 @@
 
   <section>
     <h2>Krok 1 - radio Thread na ESP32-C5 (albo C6)</h2>
-    <p>Podłącz płytkę radia kablem do portu <strong>UART</strong> (z mostkiem USB-UART, nie USB-JTAG) i wgraj firmware radia. Strona sama rozpozna, czy to C5, czy C6.</p>
+    <p>Podłącz płytkę radia kablem do komputera (dowolne gniazdo USB płytki: „UART” albo „USB”) i wgraj firmware radia. Strona sama rozpozna, czy to C5, czy C6. Firmware zawsze rozmawia z bramką przez piny UART0 (krok 3), niezależnie od gniazda użytego do wgrania.</p>
     <div class="install">
       <esp-web-install-button manifest="firmware/manifest-radio.json">
         <button slot="activate" class="primary">Wgraj radio na C5 / C6</button>

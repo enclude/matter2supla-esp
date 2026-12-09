@@ -24,7 +24,9 @@ for target in "${TARGETS[@]}"; do
   name="ot_rcp-$target-uart.bin"
   (cd build && python -m esptool --chip "$target" merge_bin -o "$OUT/$name" @flash_args >/dev/null)
   echo "zbudowano $name ($(stat -c %s "$OUT/$name") B)"
-  builds+=("    {\"chipFamily\": \"${FAMILY[$target]}\", \"serialType\": \"uart\", \"parts\": [{\"path\": \"$name\", \"offset\": 0}]}")
+  # Bez "serialType": obraz pasuje do każdego portu (mostek USB-UART i wbudowany USB Serial/JTAG). Port wgrywania nie ma znaczenia,
+  # bo radio i tak rozmawia z bramką przez UART0; z "serialType": "uart" ESP Web Tools odrzucał płytkę na porcie USB („not supported”).
+  builds+=("    {\"chipFamily\": \"${FAMILY[$target]}\", \"parts\": [{\"path\": \"$name\", \"offset\": 0}]}")
 done
 {
   echo '{'
