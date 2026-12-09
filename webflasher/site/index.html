@@ -26,19 +26,34 @@
       <a class="brand" href="index.html"><img src="favicon.svg" alt="" width="30" height="30">Matter2Supla ESP</a>
       <nav class="tabs" aria-label="Zakładki"><a href="index.html" aria-current="page">Instalacja</a><a href="debug.html">Debug</a><a href="https://github.com/enclude/matter2supla-esp" rel="noopener">GitHub</a></nav>
     </div>
-    <div class="hero">
-      <p class="eyebrow">Matter &rarr; SUPLA · bez Raspberry Pi i Linuksa</p>
-      <h1>Bramka Matter do SUPLA na dwóch płytkach ESP32</h1>
-      <p class="lead">Płytka <strong>ESP32-S3</strong> (kontroler Matter, border router Thread, klient SUPLA i panel WWW) oraz <strong>ESP32-C5</strong> jako radio Thread. Obsługuje urządzenia Matter przez Thread (np. IKEA) i przez Wi-Fi (np. Sonoff MINI). Obie płytki wgrywasz stąd, z przeglądarki.</p>
-      <div class="cta">
-        <a class="btn primary" href="#krok-1">Zacznij instalację</a>
-        <a class="btn ghost" href="debug.html">Coś nie działa? Konsola i zgłoszenie</a>
+    <div class="hero split">
+      <div class="hero-main">
+        <p class="eyebrow">Matter &rarr; SUPLA · bez Raspberry Pi i Linuksa</p>
+        <h1>Bramka Matter do SUPLA na dwóch płytkach ESP32</h1>
+        <p class="lead">Płytka <strong>ESP32-S3</strong> (kontroler Matter, border router Thread, klient SUPLA i panel WWW) oraz <strong>ESP32-C5</strong> jako radio Thread. Obsługuje urządzenia Matter przez Thread (np. IKEA) i przez Wi-Fi (np. Sonoff MINI). Obie płytki wgrywasz stąd, z przeglądarki.</p>
+        <div class="cta">
+          <a class="btn primary" href="#krok-1">Zacznij instalację</a>
+          <a class="btn ghost" href="debug.html">Coś nie działa? Konsola i zgłoszenie</a>
+        </div>
       </div>
-      <ul class="specs">
-        <li><b>4 kroki</b> · ok. 10 min</li>
-        <li><b>Chrome / Edge</b> na komputerze</li>
-        <li>wersja z Raspberry Pi: <a href="https://matter2supla.zjawa.tech"><b>matter2supla.zjawa.tech</b></a></li>
-      </ul>
+      <aside class="kit" aria-label="Zestaw w skrócie">
+        <p class="eyebrow">Zestaw w skrócie</p>
+        <svg class="kitsvg" viewBox="0 0 360 150" role="img" aria-label="Dwie płytki połączone trzema przewodami: ESP32-S3 jako bramka i ESP32-C5 albo C6 jako radio Thread">
+          <rect class="kb" x="4" y="14" width="136" height="122" rx="10"/><rect class="kc" x="28" y="62" width="50" height="50" rx="5"/>
+          <rect class="kb" x="220" y="14" width="136" height="122" rx="10"/><rect class="kc" x="282" y="62" width="50" height="50" rx="5"/>
+          <path class="kw" d="M140 62H220M140 87H220M140 112H220"/>
+          <g class="kp"><circle cx="140" cy="62" r="4.5"/><circle cx="140" cy="87" r="4.5"/><circle cx="140" cy="112" r="4.5"/><circle cx="220" cy="62" r="4.5"/><circle cx="220" cy="87" r="4.5"/><circle cx="220" cy="112" r="4.5"/></g>
+          <text class="kt" x="18" y="38">ESP32-S3</text><text class="ks" x="18" y="52">bramka</text>
+          <text class="kt" x="234" y="38">ESP32-C5 / C6</text><text class="ks" x="234" y="52">radio Thread</text>
+          <text class="ks" x="180" y="56" text-anchor="middle">UART</text>
+        </svg>
+        <ul class="specs">
+          <li><b>4 kroki</b> · ok. 10 min</li>
+          <li><b>Chrome / Edge</b> na komputerze</li>
+          <li><b>Matter</b> przez Thread i Wi-Fi</li>
+          <li>wersja z Raspberry Pi: <a href="https://matter2supla.zjawa.tech"><b>matter2supla.zjawa.tech</b></a></li>
+        </ul>
+      </aside>
     </div>
   </div>
 </header>
