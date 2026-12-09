@@ -22,6 +22,7 @@
     }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   main { max-width: 760px; margin: 0 auto; padding: 32px 16px 48px; }
   h1 { font-size: 28px; margin: 0 0 6px; }
@@ -44,6 +45,14 @@
   .muted { color: var(--muted); font-size: 14px; }
   table + p { margin-top: 12px; }
   footer { color: var(--muted); font-size: 14px; margin-top: 24px; }
+  .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .bar button, .bar select, .bar input { font: inherit; font-size: 14px; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .bar button { cursor: pointer; }
+  .bar button:disabled { opacity: .5; cursor: default; }
+  .bar button.go { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .bar input[type=text] { flex: 1; min-width: 200px; }
+  .bar label { font-size: 14px; }
+  #console-out { height: 340px; overflow: auto; margin: 0 0 10px; padding: 10px; border-radius: 8px; background: #101412; color: #d6e2dc; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
 </style>
 <script type="module" src="ewt/install-button.js"></script>
 </head>
@@ -113,11 +122,50 @@
     </ol>
   </section>
 
+  <section id="konsola">
+    <h2>Konsola na żywo i zgłoszenie problemu</h2>
+    <p>Podgląd tego, co płytka wypisuje na porcie USB (start, błędy, restarty). Podłącz płytkę kablem do komputera, kliknij „Połącz” i wybierz jej port. Przy problemie ze startem zostaw konsolę na kilkanaście sekund, a potem wyślij nam zapis.</p>
+    <div id="console-controls">
+      <div class="bar">
+        <button type="button" class="go" id="console-connect">Połącz</button>
+        <button type="button" id="console-disconnect" hidden>Rozłącz</button>
+        <select id="console-baud" aria-label="Prędkość portu"><option value="115200">115200 bodów</option><option value="460800">460800 bodów</option></select>
+        <button type="button" id="console-reset" disabled>Reset płytki</button>
+        <button type="button" id="console-clear" disabled>Wyczyść</button>
+      </div>
+      <pre id="console-out" aria-label="Konsola płytki"></pre>
+      <div class="bar">
+        <input type="text" id="console-input" placeholder="polecenie dla bramki, np. m2s mem (Enter wysyła)" autocomplete="off" spellcheck="false" disabled>
+      </div>
+      <div class="bar">
+        <input type="text" id="console-note" maxlength="500" placeholder="Opis problemu (opcjonalnie; możesz dopisać, jak się z Tobą skontaktować)">
+      </div>
+      <div class="bar">
+        <button type="button" class="go" id="console-send" disabled>Wyślij do nas</button>
+        <button type="button" id="console-save" disabled>Pobierz plik</button>
+        <label><input type="checkbox" id="console-anon" checked> ukryj adresy e-mail oraz końcówki adresów MAC i IP</label>
+      </div>
+    </div>
+    <p class="muted" id="console-status"></p>
+    <div class="bar" id="live-controls">
+      <button type="button" id="live-start">Udostępnij podgląd na żywo</button>
+      <button type="button" id="live-stop" hidden>Zakończ udostępnianie</button>
+    </div>
+    <div class="bar" id="live-link-row" hidden>
+      <input type="text" id="live-link" readonly aria-label="Link do podglądu">
+      <button type="button" id="live-copy">Kopiuj link</button>
+    </div>
+    <p class="muted" id="live-status"></p>
+    <p class="muted">Zapis trafia do autorów dopiero po kliknięciu „Wyślij do nas” (razem z opisem; usługa zgłoszeń zapisuje tylko tę treść) i jest usuwany po 90 dniach. Może zawierać nazwę Twojej sieci Wi-Fi i nazwy urządzeń; przejrzyj go przed wysłaniem. Bramka ma konsolę na gnieździe „USB” płytki S3; w czasie wgrywania konsola rozłącza się sama.</p>
+    <p class="muted">„Udostępnij podgląd na żywo” tworzy link, pod którym inna osoba widzi tę konsolę na bieżąco (tylko do odczytu, nie może nic wysłać do płytki). Zapis jest wtedy przesyłany na serwer z tą samą opcją ukrywania adresów i trzymany tylko w pamięci: znika 10 minut po zakończeniu, a sesja trwa najwyżej 2 godziny.</p>
+  </section>
+
   <footer>
-    <p>Firmware bramki powstaje z przykładu kontrolera Matter z ESP-Matter (Espressif, Apache-2.0) z OpenThread Border Router i portu biblioteki supla-device; radio to niezmieniony przykład <code>ot_rcp</code> z ESP-IDF. Wgrywanie obsługuje ESP Web Tools (Apache-2.0); wszystko działa w Twojej przeglądarce - strona niczego nie wysyła na serwer.</p>
+    <p>Firmware bramki powstaje z przykładu kontrolera Matter z ESP-Matter (Espressif, Apache-2.0) z OpenThread Border Router i portu biblioteki supla-device; radio to niezmieniony przykład <code>ot_rcp</code> z ESP-IDF. Wgrywanie obsługuje ESP Web Tools (Apache-2.0); wszystko działa w Twojej przeglądarce - strona wysyła na serwer tylko zapis konsoli, i tylko gdy klikniesz „Wyślij do nas” albo „Udostępnij podgląd na żywo”.</p>
     <p>Kod źródłowy: <a href="https://github.com/enclude/matter2supla-esp" rel="noopener">github.com/enclude/matter2supla-esp</a> · © 2026 Zjawa.IT - Jarosław Zjawiński · strona na licencji GPL-2.0-or-later</p>
   </footer>
 </main>
 <script src="esp.js"></script>
+<script src="console.js"></script>
 </body>
 </html>

@@ -4,9 +4,17 @@
 # Przyjmowanie zgłoszeń diagnostycznych z ukrytej strony /dev bramki (POST /api/diag, tekst zanonimizowany w przeglądarce).
 # Tylko biblioteka standardowa. Nie zapisuje adresów IP ani nagłówków, tylko treść zgłoszenia.
 # Ograniczenia: rozmiar zgłoszenia, liczba zgłoszeń na godzinę (łącznie), łączny rozmiar katalogu i czas przechowywania.
+#
+# Podgląd konsoli na żywo (strona wgrywania -> strona podglądu): sesje tylko w pamięci, nic nie trafia na dysk.
+#   POST /api/live/send  (nagłówek X-Live-Key: klucz nadawcy, treść: kolejny fragment tekstu) -> {"id": identyfikator podglądu}
+#   POST /api/live/end   (nagłówek X-Live-Key) -> koniec sesji
+#   GET  /api/live/view/<id>?from=<pozycja> -> {"pos", "text", "ended", "skipped"}
+# Identyfikator podglądu to skrót klucza nadawcy: kto zna tylko link do podglądu, nie może dopisywać do sesji.
+import hashlib
 import json
 import os
 import secrets
+import re
 import sys
 import threading
 import time
@@ -23,6 +31,36 @@ MARKER = "=== Matter2Supla: dane diagnostyczne ==="
 
 _lock = threading.Lock()
 _recent = deque()
+
+LIVE_MAX_SESSIONS = int(os.environ.get("LIVE_MAX_SESSIONS", "5"))
+LIVE_NEW_PER_HOUR = int(os.environ.get("LIVE_NEW_PER_HOUR", "20"))
+LIVE_MAX_CHUNK = int(os.environ.get("LIVE_MAX_CHUNK", str(64 * 1024)))  # bajty jednego fragmentu
+LIVE_MAX_TEXT = int(os.environ.get("LIVE_MAX_TEXT", str(512 * 1024)))  # znaki trzymane w pamięci na sesję (najnowsze)
+LIVE_MAX_AGE = int(os.environ.get("LIVE_MAX_AGE_S", str(2 * 3600)))  # najdłuższa sesja
+LIVE_IDLE = int(os.environ.get("LIVE_IDLE_S", "600"))  # sesja bez nowych danych (także zakończona) znika po tym czasie
+_KEY_RE = re.compile(r"^[0-9a-f]{32,64}$")
+_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_live_lock = threading.Lock()
+_live = {}  # id podglądu -> sesja
+_live_new = deque()
+
+
+class _Live:
+    def __init__(self, now):
+        self.created = now
+        self.touched = now
+        self.base = 0  # liczba znaków usuniętych z początku
+        self.text = ""
+        self.ended = False
+
+
+def _live_id(key):
+    return hashlib.sha256(("m2s-live:" + key).encode()).hexdigest()[:32]
+
+
+def _live_prune(now):
+    for ident in [i for i, s in _live.items() if now - s.touched > LIVE_IDLE or now - s.created > LIVE_MAX_AGE + LIVE_IDLE]:
+        del _live[ident]
 
 
 def _prune():
@@ -73,10 +111,79 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
-        self._reply(404, {"error": "nie ma takiej strony"})
+        path, _, query = self.path.partition("?")
+        if not path.startswith("/api/live/view/"):
+            return self._reply(404, {"error": "nie ma takiej strony"})
+        ident = path[len("/api/live/view/"):]
+        if not _ID_RE.match(ident):
+            return self._reply(404, {"error": "nie ma takiego podglądu"})
+        start = 0
+        for part in query.split("&"):
+            if part.startswith("from=") and part[5:].isdigit():
+                start = int(part[5:])
+        now = time.time()
+        with _live_lock:
+            _live_prune(now)
+            s = _live.get(ident)
+            if s is None:
+                return self._reply(404, {"error": "nie ma takiego podglądu (zakończony albo wygasł)"})
+            end = s.base + len(s.text)
+            skipped = start < s.base
+            start = min(max(start, s.base), end)
+            reply = {"pos": end, "text": s.text[start - s.base:], "ended": s.ended, "skipped": skipped}
+        self._reply(200, reply)
+
+    def _live_post(self, path):
+        key = self.headers.get("X-Live-Key", "")
+        if not _KEY_RE.match(key):
+            return self._reply(400, {"error": "brak klucza sesji"})
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self._reply(411, {"error": "brak długości"})
+        if length < 0 or length > LIVE_MAX_CHUNK:
+            return self._reply(413, {"error": "fragment jest za duży"})
+        raw = self.rfile.read(length) if length else b""
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return self._reply(400, {"error": "fragment nie jest tekstem UTF-8"})
+        ident = _live_id(key)
+        now = time.time()
+        with _live_lock:
+            _live_prune(now)
+            s = _live.get(ident)
+            if path == "/api/live/end":
+                if s is not None:
+                    s.ended = True
+                    s.touched = now
+                return self._reply(200, {"id": ident})
+            if s is None:
+                while _live_new and now - _live_new[0] > 3600:
+                    _live_new.popleft()
+                if len(_live) >= LIVE_MAX_SESSIONS or len(_live_new) >= LIVE_NEW_PER_HOUR:
+                    return self._reply(503, {"error": "za dużo podglądów naraz, spróbuj później"})
+                _live_new.append(now)
+                s = _live[ident] = _Live(now)
+                self.log_message("podgląd na żywo: nowa sesja (razem %d)", len(_live))
+            if s.ended or now - s.created > LIVE_MAX_AGE:
+                s.ended = True
+                return self._reply(410, {"error": "podgląd zakończony (limit czasu)"})
+            s.touched = now
+            s.text += text
+            over = len(s.text) - LIVE_MAX_TEXT
+            if over > 0:
+                cut = s.text.find("\n", over)
+                cut = over if cut < 0 else cut + 1
+                s.text = s.text[cut:]
+                s.base += cut
+        self._reply(200, {"id": ident})
 
     def do_POST(self):
-        if self.path.split("?")[0] != "/api/diag":
+        path = self.path.split("?")[0]
+        if path in ("/api/live/send", "/api/live/end"):
+            return self._live_post(path)
+        if path != "/api/diag":
             return self._reply(404, {"error": "nie ma takiej strony"})
         try:
             length = int(self.headers.get("Content-Length", ""))

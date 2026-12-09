@@ -33,6 +33,14 @@ Po nowym wydaniu uruchom `./fetch-release.sh` i `docker compose up -d --build` (
 
 Wersja ESP-IDF, z której powstało radio, jest widoczna na stronie obok przycisku i w `firmware/idf-version.txt` w obrazie.
 
+## Konsola na żywo
+
+Sekcja „Konsola na żywo i zgłoszenie problemu” (`site/console.js`, Web Serial) pokazuje to, co płytka wypisuje na porcie USB: wybór portu, 115200 albo 460800 bodów, reset płytki liniami RTS/DTR, wysyłanie poleceń do konsoli bramki, pobranie zapisu do pliku i „Wyślij do nas”. Wysyłka idzie na `POST /api/diag` (ta sama usługa i te same limity co zgłoszenia z panelu), z nagłówkiem `Źródło: konsola strony wgrywania`, opisem od użytkownika i najwyżej 480 KB najnowszego logu. Domyślnie przed pobraniem i wysłaniem strona zamienia adresy e-mail oraz końcówki adresów MAC i IPv4; nazwy sieci Wi-Fi i urządzeń zostają. Port szeregowy może być otwarty tylko w jednym miejscu, więc kliknięcie przycisku wgrywania rozłącza konsolę.
+
+### Podgląd na żywo
+
+„Udostępnij podgląd na żywo” tworzy link `podglad.html#<identyfikator>`, pod którym inna osoba widzi konsolę na bieżąco (strona `site/podglad.html`, tylko do odczytu; nie ma drogi od oglądającego do płytki). Strona wgrywania co ok. 1,5 s dosyła nowe wiersze (`POST /api/live/send`, tajny klucz nadawcy w nagłówku `X-Live-Key`), a podgląd pyta co 2 s (`GET /api/live/view/<identyfikator>`). Identyfikator podglądu to skrót klucza nadawcy, więc sam link nie pozwala dopisywać do sesji. Sesje są tylko w pamięci usługi `diag` (znikają przy jej restarcie): najwyżej 5 naraz i 20 nowych na godzinę, 512 KB najnowszego tekstu, do 2 godzin, usuwane po 10 minutach bez danych (zmienne `LIVE_*` w `diag_server.py`). Nginx nie zapisuje tych żądań w dzienniku dostępu. Anonimizacja jest ta sama co przy wysyłce zapisu.
+
 ## Zgłoszenia diagnostyczne
 
 Usługa `diag` (`diag/diag_server.py`, sam Python bez bibliotek) przyjmuje zanonimizowane dane ze strony `/dev` panelu bramki: `POST /api/diag`, treść `text/plain`. Port usługi nie jest wystawiony; ruch idzie przez nginx strony, który dodaje nagłówek CORS (strona bramki ma inne pochodzenie) i ogranicza liczbę zgłoszeń. Usługa sprawdza, czy treść to dane bramki, i zapisuje ją jako plik `<data>-<czas>-<losowe>.txt` w wolumenie `diag-data`; nazwa pliku jest numerem zgłoszenia zwracanym do panelu. Adresów IP i nagłówków nie zapisuje.
