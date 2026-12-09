@@ -1,0 +1,106 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it> -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matter2Supla ESP - Debug: konsola na żywo i zgłoszenie problemu</title>
+<meta name="description" content="Konsola szeregowa płytki w przeglądarce: podgląd startu, zapis do pliku, wysłanie zapisu autorom i link do podglądu na żywo.">
+<meta name="theme-color" content="#0d3b2e">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="board">
+    <svg class="traces" viewBox="0 0 620 420" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+      <path d="M620 60H470l-50 50H300"/><path d="M620 120H500l-70 70H250l-40 40"/><path d="M620 200H540l-60 60H360"/>
+      <path d="M620 290H450l-40-40H330l-50 50H190"/><path d="M620 360H520l-50-50H400"/>
+      <circle cx="300" cy="110" r="6"/><circle cx="210" cy="230" r="6"/><circle cx="360" cy="260" r="6"/><circle cx="190" cy="300" r="6"/><circle cx="400" cy="310" r="6"/>
+    </svg>
+  <div class="wrap wide">
+    <div class="topbar">
+      <a class="brand" href="index.html"><img src="favicon.svg" alt="" width="30" height="30">Matter2Supla ESP</a>
+      <nav class="tabs" aria-label="Zakładki"><a href="index.html">Instalacja</a><a href="debug.html" aria-current="page">Debug</a><a href="https://github.com/enclude/matter2supla-esp" rel="noopener">GitHub</a></nav>
+    </div>
+    <div class="hero compact">
+      <p class="eyebrow">Debug · port USB płytki</p>
+      <h1>Konsola na żywo i zgłoszenie problemu</h1>
+      <p class="lead">Podgląd tego, co płytka wypisuje na porcie USB (start, błędy, restarty). Podłącz płytkę kablem do komputera, kliknij „Połącz” i wybierz jej port. Przy problemie ze startem zostaw konsolę na kilkanaście sekund, a potem wyślij nam zapis albo udostępnij podgląd.</p>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="wrap wide" id="konsola">
+    <div id="console-controls">
+      <div class="term">
+        <div class="termbar">
+          <button type="button" class="btn primary" id="console-connect">Połącz</button>
+          <button type="button" class="btn" id="console-disconnect" hidden>Rozłącz</button>
+          <select id="console-baud" aria-label="Prędkość portu"><option value="115200">115200 bodów</option><option value="460800">460800 bodów</option></select>
+          <button type="button" class="btn" id="console-reset" disabled>Reset płytki</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn" id="console-save" disabled>Pobierz plik</button>
+          <button type="button" class="btn" id="console-clear" disabled>Wyczyść</button>
+        </div>
+        <pre id="console-out" aria-label="Konsola płytki" tabindex="0"></pre>
+        <div class="termin">
+          <span aria-hidden="true">&gt;</span>
+          <input type="text" id="console-input" aria-label="Polecenie dla bramki" placeholder="polecenie dla bramki, np. m2s mem (Enter wysyła)" autocomplete="off" spellcheck="false" disabled>
+        </div>
+      </div>
+    </div>
+    <p class="muted status" id="console-status" role="status"></p>
+
+    <div class="duo">
+      <section class="card">
+        <p class="kicker">Zgłoszenie</p>
+        <h3>Wyślij zapis do nas</h3>
+        <p class="muted">Zapis konsoli trafia do autorów razem z opisem; dostaniesz numer zgłoszenia do podania w wiadomości.</p>
+        <input type="text" class="field" id="console-note" maxlength="500" aria-label="Opis problemu" placeholder="Opis problemu (opcjonalnie; możesz dopisać, jak się z Tobą skontaktować)">
+        <label class="check"><input type="checkbox" id="console-anon" checked> ukryj adresy e-mail oraz końcówki adresów MAC i IP (dotyczy też pobranego pliku i podglądu na żywo)</label>
+        <div class="row"><button type="button" class="btn primary" id="console-send" disabled>Wyślij do nas</button></div>
+      </section>
+
+      <section class="card">
+        <p class="kicker">Na żywo</p>
+        <h3>Udostępnij podgląd</h3>
+        <p class="muted">Link, pod którym inna osoba widzi tę konsolę na bieżąco. Tylko do odczytu: nie może nic wysłać do płytki.</p>
+        <div class="row" id="live-controls">
+          <button type="button" class="btn" id="live-start">Udostępnij podgląd na żywo</button>
+          <button type="button" class="btn" id="live-stop" hidden>Zakończ udostępnianie</button>
+        </div>
+        <div id="live-link-row" hidden>
+          <input type="text" class="field" id="live-link" readonly aria-label="Link do podglądu">
+          <button type="button" class="btn small" id="live-copy">Kopiuj link</button>
+        </div>
+        <p class="muted status" id="live-status" role="status"></p>
+      </section>
+    </div>
+
+    <section class="card hints">
+      <p class="kicker">Ściąga</p>
+      <h3>Co oznaczają najczęstsze wpisy</h3>
+      <dl>
+        <dt>Failed to reset co-processor!</dt><dd>Bramka nie dostała odpowiedzi od radia Thread: sprawdź skrzyżowanie TX/RX, wspólną masę i czy na płytce radia jest firmware radia (krok 1 i 3 instalacji).</dd>
+        <dt>tryb ratunkowy: radio Thread nie odpowiada</dt><dd>Bramka czeka z siecią <code>Matter2Supla-XXXX</code> i stroną pod <code>192.168.4.1</code>; po poprawieniu połączenia kliknij tam „Spróbuj ponownie teraz” albo tutaj „Reset płytki”.</dd>
+        <dt>punkt dostępowy: Matter2Supla-XXXX</dt><dd>Bramka nie ma zapisanej sieci Wi-Fi albo jest w trybie konfiguracji: połącz się z tą siecią i otwórz <code>192.168.4.1</code>.</dd>
+      </dl>
+    </section>
+
+    <p class="muted" style="margin-top:18px">Zapis trafia do autorów dopiero po kliknięciu „Wyślij do nas” (razem z opisem; usługa zgłoszeń zapisuje tylko tę treść) i jest usuwany po 90 dniach. Może zawierać nazwę Twojej sieci Wi-Fi i nazwy urządzeń; przejrzyj go przed wysłaniem. Przy podglądzie na żywo zapis jest przesyłany na serwer z tą samą opcją ukrywania adresów i trzymany tylko w pamięci: znika 10 minut po zakończeniu, a sesja trwa najwyżej 2 godziny. Bramka ma konsolę na gnieździe „USB” płytki S3. Port może być otwarty tylko w jednym miejscu: przed wgrywaniem na zakładce Instalacja kliknij tutaj „Rozłącz”.</p>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap wide">
+    <p>Firmware bramki powstaje z przykładu kontrolera Matter z ESP-Matter (Espressif, Apache-2.0) z OpenThread Border Router i portu biblioteki supla-device; radio to niezmieniony przykład <code>ot_rcp</code> z ESP-IDF. Wgrywanie obsługuje ESP Web Tools (Apache-2.0); wszystko działa w Twojej przeglądarce - strona wysyła na serwer tylko zapis konsoli z zakładki Debug, i tylko gdy klikniesz „Wyślij do nas” albo „Udostępnij podgląd na żywo”.</p>
+    <p>Kod źródłowy: <a href="https://github.com/enclude/matter2supla-esp" rel="noopener">github.com/enclude/matter2supla-esp</a> · © 2026 Zjawa.IT - Jarosław Zjawiński · strona na licencji GPL-2.0-or-later · kroje pisma Chakra Petch i IBM Plex (OFL 1.1)</p>
+  </div>
+</footer>
+<script src="console.js"></script>
+</body>
+</html>

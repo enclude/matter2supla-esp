@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Pokazuje wersje firmware przy przyciskach, wypełnia adres OTA; gdy firmware bramki nie został dołączony do obrazu, ukrywa przycisk
 // zamiast pokazywać błąd 404.
+// Konsola na żywo przeniosła się na zakładkę Debug; stary odnośnik z kotwicą #konsola prowadzi tam.
+if (location.hash === "#konsola") location.replace("debug.html");
+
 function setVersion(url, id, label) {
   return fetch(url)
     .then((r) => (r.ok ? r.json() : null))

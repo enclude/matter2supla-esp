@@ -33,9 +33,18 @@ Po nowym wydaniu uruchom `./fetch-release.sh` i `docker compose up -d --build` (
 
 Wersja ESP-IDF, z której powstało radio, jest widoczna na stronie obok przycisku i w `firmware/idf-version.txt` w obrazie.
 
+## Strony
+
+- `site/index.html` - zakładka „Instalacja”: cztery kroki, schemat połączenia płytek.
+- `site/debug.html` - zakładka „Debug”: konsola na żywo, wysłanie zapisu, udostępnienie podglądu, ściąga z najczęstszymi wpisami logu. Stary odnośnik `index.html#konsola` przekierowuje tutaj (`esp.js`).
+- `site/podglad.html` - podgląd udostępnionej konsoli (link z zakładki Debug).
+- `site/style.css` - wspólny wygląd; kroje pisma Chakra Petch i IBM Plex (OFL 1.1, pliki i licencje w `site/fonts/`, serwowane z tej samej domeny); ikona strony w `site/favicon.svg` (+ `favicon.ico`, `apple-touch-icon.png`).
+
+Polityka CSP nie pozwala na skrypty w treści strony ani zasoby z innych domen: skrypty i style muszą być w plikach.
+
 ## Konsola na żywo
 
-Sekcja „Konsola na żywo i zgłoszenie problemu” (`site/console.js`, Web Serial) pokazuje to, co płytka wypisuje na porcie USB: wybór portu, 115200 albo 460800 bodów, reset płytki liniami RTS/DTR, wysyłanie poleceń do konsoli bramki, pobranie zapisu do pliku i „Wyślij do nas”. Wysyłka idzie na `POST /api/diag` (ta sama usługa i te same limity co zgłoszenia z panelu), z nagłówkiem `Źródło: konsola strony wgrywania`, opisem od użytkownika i najwyżej 480 KB najnowszego logu. Domyślnie przed pobraniem i wysłaniem strona zamienia adresy e-mail oraz końcówki adresów MAC i IPv4; nazwy sieci Wi-Fi i urządzeń zostają. Port szeregowy może być otwarty tylko w jednym miejscu, więc kliknięcie przycisku wgrywania rozłącza konsolę.
+Zakładka „Debug” (`site/debug.html`, `site/console.js`, Web Serial) pokazuje to, co płytka wypisuje na porcie USB: wybór portu, 115200 albo 460800 bodów, reset płytki liniami RTS/DTR, wysyłanie poleceń do konsoli bramki, pobranie zapisu do pliku i „Wyślij do nas”. Wysyłka idzie na `POST /api/diag` (ta sama usługa i te same limity co zgłoszenia z panelu), z nagłówkiem `Źródło: konsola strony wgrywania`, opisem od użytkownika i najwyżej 480 KB najnowszego logu. Domyślnie przed pobraniem i wysłaniem strona zamienia adresy e-mail oraz końcówki adresów MAC i IPv4; nazwy sieci Wi-Fi i urządzeń zostają. Port szeregowy może być otwarty tylko w jednym miejscu, więc przed wgrywaniem na zakładce „Instalacja” trzeba konsolę rozłączyć.
 
 ### Podgląd na żywo
 
