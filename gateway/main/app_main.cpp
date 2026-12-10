@@ -16,6 +16,7 @@
 #include "m2s_console.h"
 #include "m2s_boot.h"
 #include "m2s_log.h"
+#include "m2s_network.h"
 #include "m2s_rescue.h"
 #include "m2s_supla.h"
 
@@ -230,6 +231,7 @@ extern "C" void app_main()
     vTaskDelay(pdMS_TO_TICKS(300));
 #endif // CONFIG_OPENTHREAD_BORDER_ROUTER
     xTaskCreate(m2s_validate_task, "m2s_valid", 3072, nullptr, 3, nullptr);
+    m2s::hostname_init();   // nazwa hosta dla DHCP: przed startem Wi-Fi przez ESP-Matter
     m2s::boot_stage("esp_matter::start");
     /* Matter start */
     err = esp_matter::start(app_event_cb);

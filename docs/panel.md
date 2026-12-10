@@ -1,6 +1,6 @@
 # Panel WWW i konsola
 
-Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powinien być wystawiany do Internetu**. Adres: IP bramki w sieci lokalnej (z routera) albo `192.168.4.1` w trybie punktu dostępowego `Matter2Supla-XXXX`, który włącza się tylko bez zapisanej sieci Wi-Fi albo w trybie konfiguracji.
+Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powinien być wystawiany do Internetu**. Adres: IP bramki w sieci lokalnej (z routera) albo `192.168.4.1` w trybie punktu dostępowego `Matter2Supla-XXXX`, który włącza się tylko bez zapisanej sieci Wi-Fi albo w trybie konfiguracji. Na liście urządzeń routera (serwer DHCP) bramka zgłasza się pod tą samą nazwą `Matter2Supla-XXXX` (XXXX to końcówka adresu MAC punktu dostępowego bramki, czyli ta sama co w nazwie jej sieci).
 
 ## Strony
 

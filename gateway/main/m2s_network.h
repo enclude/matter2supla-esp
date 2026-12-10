@@ -39,6 +39,11 @@ class M2sNetwork : public Supla::Wifi {
 };
 
 namespace m2s {
+// Nazwa bramki w sieci: "Matter2Supla-XXXX" (XXXX = dwa ostatnie bajty adresu MAC punktu dostępowego). Jedno źródło dla SSID
+// punktu dostępowego i nazwy hosta zgłaszanej serwerowi DHCP, żeby obie nazwy zawsze były takie same.
+void device_name(char* out, size_t size);
+// Nazwa hosta stacji Wi-Fi (widoczna na serwerze DHCP routera). Wołać raz, przed esp_matter::start.
+void hostname_init();
 // Włącza punkt dostępowy "Matter2Supla-XXXX" z serwerem DHCP (192.168.4.1). Wymaga uruchomionego sterownika Wi-Fi.
 void ap_start();
 }  // namespace m2s

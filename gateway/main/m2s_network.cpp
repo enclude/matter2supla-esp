@@ -107,6 +107,47 @@ void M2sNetwork::setup() {
   }
 }
 
+void m2s::device_name(char* out, size_t size) {
+  uint8_t mac[6] = {};
+  esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+  snprintf(out, size, "Matter2Supla-%02X%02X", mac[4], mac[5]);
+}
+
+// Ustawia nazwę hosta na interfejsie stacji. Bez tego klient DHCP zgłasza się jako "espressif" (CONFIG_LWIP_LOCAL_HOSTNAME).
+static void apply_hostname() {
+  esp_netif_t* sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  if (sta == nullptr) return;
+  char name[32];
+  m2s::device_name(name, sizeof(name));
+  const char* current = nullptr;
+  if (esp_netif_get_hostname(sta, &current) == ESP_OK && current != nullptr && strcmp(current, name) == 0) return;
+  const esp_err_t err = esp_netif_set_hostname(sta, name);
+  if (err == ESP_OK) {
+    ESP_LOGI(TAG, "nazwa hosta: %s", name);
+  } else {
+    ESP_LOGW(TAG, "nie udało się ustawić nazwy hosta %s: %s", name, esp_err_to_name(err));
+  }
+}
+
+static void hostname_event(void*, esp_event_base_t, int32_t id, void*) {
+  if (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_CONNECTED) apply_hostname();
+}
+
+// Interfejs stacji tworzy i Wi-Fi uruchamia ESP-Matter (esp_matter::start), a klienta DHCP startuje obsługa zdarzenia
+// WIFI_EVENT_STA_CONNECTED z esp_netif. Nazwę ustawiamy więc w obsłudze zdarzeń Wi-Fi: przy starcie stacji i przy każdym połączeniu.
+// Obsługa zarejestrowana dla wszystkich zdarzeń Wi-Fi jest wywoływana przed obsługą konkretnego zdarzenia (kolejność w esp_event),
+// czyli przed startem klienta DHCP - nazwa jest gotowa przed pierwszym zapytaniem, także po ponownym połączeniu. Domyślną pętlę zdarzeń
+// tworzymy tu sami; esp_matter::start przyjmuje już istniejącą.
+void m2s::hostname_init() {
+  const esp_err_t err = esp_event_loop_create_default();
+  if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+    ESP_LOGW(TAG, "brak pętli zdarzeń (%s): nazwa hosta zostanie domyślna", esp_err_to_name(err));
+    return;
+  }
+  // Samej nazwy tu nie ustawiamy: interfejsu jeszcze nie ma (esp_netif nie jest zainicjowany), powstanie w esp_matter::start.
+  esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &hostname_event, nullptr);
+}
+
 // Włącza punkt dostępowy "Matter2Supla-XXXX" (tryb APSTA, bez hasła) z serwerem DHCP pod 192.168.4.1. Wspólne dla trybu
 // konfiguracji supla-device i trybu ratunkowego (m2s_rescue), który działa bez obiektu M2sNetwork.
 //
@@ -118,10 +159,8 @@ void M2sNetwork::setup() {
 void m2s::ap_start() {
   esp_netif_t* apn = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
   if (apn == nullptr) apn = esp_netif_create_default_wifi_ap();
-  uint8_t mac[6] = {};
-  esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
   wifi_config_t ap = {};
-  snprintf(reinterpret_cast<char*>(ap.ap.ssid), sizeof(ap.ap.ssid), "Matter2Supla-%02X%02X", mac[4], mac[5]);
+  m2s::device_name(reinterpret_cast<char*>(ap.ap.ssid), sizeof(ap.ap.ssid));
   ap.ap.ssid_len = strlen(reinterpret_cast<char*>(ap.ap.ssid));
   ap.ap.channel = 1;
   ap.ap.max_connection = 3;
