@@ -8,7 +8,7 @@ Strona służy tylko do **pierwszego wgrania**. Bramka aktualizuje się sama z w
 
 ## Zawartość obrazu
 
-- `ot_rcp` dla ESP32-C5 i ESP32-C6 budowany w obrazie `espressif/idf:release-v5.5` (`build-rcp.sh`; dla C6 UART do bramki na GPIO23/GPIO22; jedyna zmiana w kodzie przykładu to baner z wersją ESP-IDF, układem i pinami, wypisywany na konsolę przy starcie i co 10 s; włączone logi ESP-IDF na poziomie INFO i komunikat o awarii; konsola 115200 bodów poza liniami do bramki: C5 na wbudowanym porcie USB układu, C6 na UART1 na pinach mostka USB-UART (TX = GPIO16, RX = GPIO17) i na wbudowanym porcie USB),
+- `ot_rcp` dla ESP32-C5 i ESP32-C6 budowany w obrazie `espressif/idf:release-v5.5` (`build-rcp.sh`; dla C6 UART do bramki na GPIO23/GPIO22; jedyna zmiana w kodzie przykładu to baner z wersją ESP-IDF, układem i pinami, wypisywany na konsolę przy starcie i co 10 s, na C6 z licznikami impulsów na liniach RX i TX do bramki; włączone logi ESP-IDF na poziomie INFO i komunikat o awarii; konsola 115200 bodów poza liniami do bramki: C5 na wbudowanym porcie USB układu, C6 na UART1 na pinach mostka USB-UART (TX = GPIO16, RX = GPIO17) i na wbudowanym porcie USB),
 - ESP Web Tools w przypiętej wersji, pobierane z rejestru npm ze sprawdzeniem sumy kontrolnej (strona nie ładuje niczego z zewnętrznych serwerów),
 - nginx ze stroną z `site/`,
 - firmware bramki z katalogu `gateway-firmware/` (nie jest w repozytorium).
