@@ -6,6 +6,8 @@
 // z panelem pod adresem 192.168.4.1, gdy Wi-Fi nie łączy się albo gdy użytkownik wejdzie w tryb konfiguracji.
 #pragma once
 
+#include <atomic>
+
 #include <esp_event.h>
 #include <supla/network/netif_wifi.h>
 
@@ -20,6 +22,9 @@ class M2sNetwork : public Supla::Wifi {
   void setNormalMode() override;
   void startConfigModeScan() override;
   bool isConfigModeScanInProgress() const override { return scanInProgress_; }
+  // Awaryjny punkt dostępowy: gdy stacja od startu ani razu nie dostała adresu IP (np. złe hasło Wi-Fi), włącza punkt dostępowy
+  // obok normalnej pracy i wyłącza go po pierwszym adresie IP. Wołać cyklicznie z pętli supla-device (nowMs = millis()).
+  void tick(uint32_t nowMs);
 
   // Czy Wi-Fi (STA) ma zapisane dane sieci i czy jest połączone.
   static bool StationConfigured();
@@ -33,9 +38,13 @@ class M2sNetwork : public Supla::Wifi {
   void disableForeignAp();
   void startAp();
   void stopAp();
+  void reloadCredentials();
   bool registered_ = false;
   bool scanInProgress_ = false;
   bool apActive_ = false;
+  bool fallbackAp_ = false;             // punkt dostępowy włączony przez regułę awaryjną (nie przez tryb konfiguracji)
+  std::atomic<bool> everHadIp_{false};  // stacja dostała adres IP przynajmniej raz od startu
+  uint32_t lastCredentialsCheckMs_ = 0;
 };
 
 namespace m2s {

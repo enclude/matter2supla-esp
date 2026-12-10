@@ -1802,7 +1802,7 @@ static void supla_task(void*) {
       }
     }
   }
-  new M2sNetwork();
+  auto* network = new M2sNetwork();
   // Panel WWW z supla-device (tryb konfiguracji): informacje o urządzeniu i parametry protokołu SUPLA.
   new Supla::Html::DeviceInfo(&SuplaDevice);
   new Supla::Html::WifiParameters;
@@ -1903,6 +1903,7 @@ static void supla_task(void*) {
       ESP_LOGW(TAG, "brak danych Wi-Fi: tryb konfiguracji (punkt dostępowy)");
       SuplaDevice.requestCfgMode();
     }
+    network->tick(now);  // awaryjny punkt dostępowy, gdy zapisana sieć Wi-Fi od startu nie dała adresu IP
     // Subskrypcje: ponawiane co 30 s, dopóki węzeł nie odpowie.
     if (now - last_subscribe_try > 30000 || last_subscribe_try == 0) {
       last_subscribe_try = now ? now : 1;

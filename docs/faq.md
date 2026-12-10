@@ -26,6 +26,12 @@ Sprawdź, do których pinów C6 idą przewody: mają być **23 i 22**, nie TX/RX
 
 Opis i pomiary: [okablowanie.md](okablowanie.md#esp32-c6-z-mostkiem-usb-uart-na-pinach-txrx).
 
+## Zmieniłem hasło Wi-Fi albo bramka nie łączy się z siecią. Jak dostać się do panelu?
+
+Poczekaj 3 minuty od włączenia bramki. Jeśli od startu ani razu nie dostała adresu z zapisanej sieci, wystawia sieć `Matter2Supla-XXXX` (bez hasła). Połącz się z nią telefonem albo komputerem, otwórz `http://192.168.4.1/`, popraw nazwę sieci i hasło w „Ustawieniach Wi-Fi” i kliknij „Zapisz i uruchom ponownie” (samo „Zapisz” też wystarczy: bramka w ciągu kilku sekund spróbuje połączyć się z nowymi danymi). Po połączeniu z siecią domową punkt dostępowy znika sam. W dzienniku jest wtedy wpis `włączam awaryjny punkt dostępowy`, a po połączeniu `wyłączam awaryjny punkt dostępowy`.
+
+Bramka i jej punkt dostępowy mają jedno radio: gdy bramka szuka zapisanej sieci, punkt dostępowy na chwilę zmienia kanał i telefon może zgubić połączenie. Wystarczy połączyć się ponownie i dokończyć zapis ustawień. Jeśli bramka była już w tym uruchomieniu połączona, a sieć zniknęła później (np. restart routera), punkt dostępowy się nie pojawia; bramka czeka na powrót sieci. Żeby wymusić punkt dostępowy, zrestartuj bramkę i odczekaj 3 minuty albo użyj polecenia `matter esp m2s cfgmode` w konsoli.
+
 ## Skąd wiem, że radio w ogóle działa?
 
 Bramka przy starcie pyta radio o wersję. Gdy nie dostaje odpowiedzi, w dzienniku jest `Failed to reset co-processor!` i `tryb ratunkowy: radio Thread nie odpowiada`, a bramka wystawia sieć `Matter2Supla-XXXX` ze stroną pod `192.168.4.1` ([okablowanie.md](okablowanie.md#gdy-radio-nie-odpowiada-tryb-ratunkowy)). Ten sam objaw dają: brak firmware na radiu, zamienione TX/RX, brak wspólnej masy i opisany wyżej konflikt z mostkiem.

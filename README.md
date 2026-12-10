@@ -78,7 +78,7 @@ Układ pamięci flash: aplikacja `ota_0` od `0x30000` (4 MB) i `ota_1` od `0x430
 
 1. Wgraj firmware na S3 i wgraj `ot_rcp` na C5 (webflasher).
 2. Połącz płytki ([okablowanie](docs/okablowanie.md)).
-3. Bez zapisanej sieci Wi-Fi bramka otwiera punkt dostępowy `Matter2Supla-XXXX` z panelem pod adresem `192.168.4.1`. Wpisz Wi-Fi, serwer i e-mail konta SUPLA.
+3. Bez zapisanej sieci Wi-Fi bramka otwiera punkt dostępowy `Matter2Supla-XXXX` z panelem pod adresem `192.168.4.1`. Wpisz Wi-Fi, serwer i e-mail konta SUPLA. Ten sam punkt dostępowy pojawia się, gdy bramka przez 3 minuty od startu nie połączy się z zapisaną siecią (np. po zmianie hasła Wi-Fi), i znika po połączeniu.
 4. Ustaw hasło panelu (`/haslo`) - bez hasła panel przekierowuje na tę stronę.
 5. Utwórz sieć Thread (raz) i sparuj urządzenia: [docs/parowanie.md](docs/parowanie.md).
 

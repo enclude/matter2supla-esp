@@ -1,6 +1,6 @@
 # Panel WWW i konsola
 
-Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powinien być wystawiany do Internetu**. Adres: IP bramki w sieci lokalnej (z routera) albo `192.168.4.1` w trybie punktu dostępowego `Matter2Supla-XXXX`, który włącza się tylko bez zapisanej sieci Wi-Fi albo w trybie konfiguracji. Na liście urządzeń routera (serwer DHCP) bramka zgłasza się pod tą samą nazwą `Matter2Supla-XXXX` (XXXX to końcówka adresu MAC punktu dostępowego bramki, czyli ta sama co w nazwie jej sieci).
+Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powinien być wystawiany do Internetu**. Adres: IP bramki w sieci lokalnej (z routera) albo `192.168.4.1` w trybie punktu dostępowego `Matter2Supla-XXXX`. Punkt dostępowy włącza się w trzech sytuacjach: bez zapisanej sieci Wi-Fi (po 90 s od startu), w trybie konfiguracji (`m2s cfgmode`) oraz awaryjnie, gdy bramka od startu przez 3 minuty ani razu nie dostała adresu z zapisanej sieci (zmienione hasło, inna nazwa sieci, wyłączony router). W tym ostatnim przypadku bramka pracuje normalnie i dalej próbuje się połączyć, a po połączeniu sama wyłącza punkt dostępowy. Gdy sieć zniknie w czasie pracy (np. restart routera), punktu dostępowego nie ma: bramka czeka na powrót sieci. Na liście urządzeń routera (serwer DHCP) bramka zgłasza się pod tą samą nazwą `Matter2Supla-XXXX` (XXXX to końcówka adresu MAC punktu dostępowego bramki, czyli ta sama co w nazwie jej sieci).
 
 ## Strony
 

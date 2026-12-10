@@ -14,11 +14,17 @@
 #include <esp_idf_client.h>
 #include <string.h>
 #include <supla/network/wifi_scan_result.h>
+#include <supla/storage/storage.h>
 #include <supla/time.h>
 #include <platform/ConnectivityManager.h>
 #include <platform/PlatformManager.h>
 
 static const char* TAG = "m2s_net";
+
+// Awaryjny punkt dostępowy: po tylu ms od startu bez ani jednego adresu IP na stacji bramka włącza punkt dostępowy z panelem.
+static constexpr uint32_t kFallbackApAfterMs = 3 * 60 * 1000;
+// Jak często przy aktywnym awaryjnym punkcie dostępowym sprawdzać, czy w panelu zapisano nowe dane Wi-Fi.
+static constexpr uint32_t kFallbackApCredentialsCheckMs = 5 * 1000;
 
 M2sNetwork::M2sNetwork() {
   intfType = IntfType::WiFi;
@@ -102,6 +108,7 @@ void M2sNetwork::setup() {
   esp_netif_ip_info_t info = {};
   if (sta != nullptr && esp_netif_get_ip_info(sta, &info) == ESP_OK && info.ip.addr != 0) {
     ESP_LOGI(TAG, "Wi-Fi już połączone");
+    everHadIp_ = true;
     setLinkConnected(true, nullptr);
     setIpv4Addr(info.ip.addr);
   }
@@ -202,12 +209,50 @@ void M2sNetwork::stopAp() {
 
 void M2sNetwork::setConfigMode() {
   Supla::Wifi::setConfigMode();
+  fallbackAp_ = false;  // tryb konfiguracji przejmuje działający punkt dostępowy: nie wyłączy go już pierwszy adres IP
   startAp();
 }
 
 void M2sNetwork::setNormalMode() {
   Supla::Wifi::setNormalMode();
-  stopAp();
+  if (!fallbackAp_) stopAp();
+}
+
+// Dane Wi-Fi zapisane w panelu samym „Zapisz” (bez restartu) trafiają tylko do konfiguracji supla-device. Przy awaryjnym punkcie
+// dostępowym przekazujemy je od razu do sterownika Wi-Fi, żeby poprawione hasło zadziałało bez restartu bramki.
+void M2sNetwork::reloadCredentials() {
+  auto* cfg = Supla::Storage::ConfigInstance();
+  if (cfg == nullptr) return;
+  char newSsid[MAX_SSID_SIZE] = {};
+  char newPassword[MAX_WIFI_PASSWORD_SIZE] = {};
+  if (!cfg->getWiFiSSID(newSsid) || newSsid[0] == 0) return;
+  cfg->getWiFiPassword(newPassword);
+  setSsid(newSsid);
+  setPassword(newPassword);
+  applyCredentials();  // nic nie robi, gdy sterownik Wi-Fi ma już te same dane
+}
+
+void M2sNetwork::tick(uint32_t nowMs) {
+  if (fallbackAp_) {
+    if (everHadIp_) {
+      fallbackAp_ = false;
+      ESP_LOGI(TAG, "Wi-Fi połączone: wyłączam awaryjny punkt dostępowy");
+      stopAp();
+    } else if (nowMs - lastCredentialsCheckMs_ >= kFallbackApCredentialsCheckMs) {
+      lastCredentialsCheckMs_ = nowMs;
+      reloadCredentials();
+    }
+    return;
+  }
+  // Tylko gdy od startu nie było ani jednego adresu IP: po utracie działającej sieci (np. restart routera) bramka czeka bez punktu
+  // dostępowego. Brak zapisanej sieci obsługuje osobna reguła (tryb konfiguracji), a tryb konfiguracji ma własny punkt dostępowy.
+  if (everHadIp_ || apActive_ || nowMs < kFallbackApAfterMs || !StationConfigured()) return;
+  ESP_LOGW(TAG, "od startu przez %u min bez adresu IP z zapisanej sieci Wi-Fi (sieć niedostępna albo złe hasło): włączam awaryjny "
+                "punkt dostępowy z panelem pod 192.168.4.1; bramka dalej próbuje połączyć się z zapisaną siecią",
+           static_cast<unsigned>(kFallbackApAfterMs / 60000));
+  startAp();
+  fallbackAp_ = true;
+  lastCredentialsCheckMs_ = nowMs;
 }
 
 void M2sNetwork::startConfigModeScan() {
@@ -246,6 +291,7 @@ void M2sNetwork::OnEvent(void* arg, esp_event_base_t base, int32_t id, void* dat
   if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     auto* ev = static_cast<ip_event_got_ip_t*>(data);
     ESP_LOGI(TAG, "adres IP: " IPSTR, IP2STR(&ev->ip_info.ip));
+    self->everHadIp_ = true;  // punkt dostępowy wyłączy tick() w zadaniu supla-device
     self->setLinkConnected(true, nullptr);
     self->setIpv4Addr(ev->ip_info.ip.addr);
   } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
