@@ -1,14 +1,14 @@
 # Webflasher - wgrywanie bramki z przeglądarki
 
 Statyczna strona (ESP Web Tools, Web Serial), publicznie pod adresem <https://matter2supla-esp.zjawa.tech>. Wgrywa:
-1. radio Thread `ot_rcp` na **ESP32-C5** albo **ESP32-C6** (niezmieniony przykład z ESP-IDF, wariant UART 460800 bodów na domyślnych pinach UART0; z bramką sprawdzony tylko C5); ESP Web Tools wybiera obraz według rozpoznanego układu,
+1. radio Thread `ot_rcp` na **ESP32-C5** albo **ESP32-C6** (niezmieniony przykład z ESP-IDF, wariant UART 460800 bodów; C5 na domyślnych pinach UART0, C6 na GPIO23/GPIO22 ustawionych opcjami przykładu, bo domyślne bywają zajęte przez mostek USB-UART; na C6 sprawdzony tylko start łącza z bramką); ESP Web Tools wybiera obraz według rozpoznanego układu,
 2. firmware bramki na **ESP32-S3** (scalony obraz od adresu 0).
 
 Strona służy tylko do **pierwszego wgrania**. Bramka aktualizuje się sama z wydań GitHub (panel `/ota`), a nie z tej strony; patrz [docs/aktualizacje.md](../docs/aktualizacje.md).
 
 ## Zawartość obrazu
 
-- `ot_rcp` dla ESP32-C5 i ESP32-C6 budowany w obrazie `espressif/idf:release-v5.5` (`build-rcp.sh`, bez zmian w kodzie),
+- `ot_rcp` dla ESP32-C5 i ESP32-C6 budowany w obrazie `espressif/idf:release-v5.5` (`build-rcp.sh`, bez zmian w kodzie; dla C6 trzy opcje konfiguracji z pinami UART),
 - ESP Web Tools w przypiętej wersji, pobierane z rejestru npm ze sprawdzeniem sumy kontrolnej (strona nie ładuje niczego z zewnętrznych serwerów),
 - nginx ze stroną z `site/`,
 - firmware bramki z katalogu `gateway-firmware/` (nie jest w repozytorium).

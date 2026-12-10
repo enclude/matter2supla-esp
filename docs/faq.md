@@ -1,0 +1,36 @@
+# Pytania i odpowiedzi
+
+## Co dokładnie wgrywa strona wgrywania?
+
+Dwa osobne obrazy, każdy od adresu 0:
+
+| Płytka | Co jest wgrywane | Skąd pochodzi |
+| --- | --- | --- |
+| ESP32-C5 albo ESP32-C6 (radio Thread) | `ot_rcp`, przykład z ESP-IDF bez zmian w kodzie: wariant UART, 460800 bodów. C5: domyślne piny UART0 (RX = GPIO12, TX = GPIO11). C6: **RX = GPIO23, TX = GPIO22**, ustawione opcjami przykładu (nie piny opisane TX/RX) | budowany w obrazie `espressif/idf:release-v5.5` skryptem `webflasher/build-rcp.sh` |
+| ESP32-S3 (bramka) | firmware Matter2Supla (UART do radia: TX = GPIO18, RX = GPIO17) | wydanie GitHub |
+
+Strona rozpoznaje **układ** (C5 czy C6) i według niego wybiera obraz radia. Samo radio nie ma żadnych ustawień: nie zna sieci Wi-Fi, SUPLA ani sparowanych urządzeń, wszystko to jest w bramce na S3.
+
+## Czy strona rozpoznaje, jaką dokładnie mam płytkę?
+
+Nie. Z przeglądarki da się odczytać tylko:
+
+- rodzinę układu, jego rewizję, adres MAC i rozmiar pamięci flash (to czyta program wgrywający z samego układu),
+- identyfikator USB portu, przez który wgrywasz: wbudowany USB układu Espressif (`303A:1001`) albo mostek USB-UART (np. CH343 `1A86:55D3`, CP2102 `10C4:EA60`).
+
+Producenta i modelu płytki nie ma w żadnym z tych miejsc, tak samo jak informacji, do których pinów jest podłączony mostek. Rodzaj portu jest tylko wskazówką: mostek USB-UART oznacza płytkę, na której piny TX/RX mogą być zajęte (następne pytanie; dlatego obraz dla C6 ich nie używa), ale ta sama płytka wpięta drugim gniazdem wygląda jak płytka bez mostka.
+
+## Mam ESP32-C6, przewody są dobrze wpięte, a bramka wchodzi w tryb ratunkowy
+
+Sprawdź, do których pinów C6 idą przewody: mają być **23 i 22**, nie TX/RX. Jeśli płytka C6 ma gniazdo USB z mostkiem (opis „CH343”, „UART”, „COM”), jej piny TX/RX są prawdopodobnie na stałe połączone z tym mostkiem i bramka nie jest w stanie nadawać do radia, niezależnie od tego, w które gniazdo wpięty jest kabel. Dlatego obraz radia dla C6 używa GPIO23/GPIO22. Radio wgrane ze strony przed 10.12.2026 ma jeszcze stare piny (GPIO17/GPIO16) i trzeba je wgrać ponownie.
+
+Opis i pomiary: [okablowanie.md](okablowanie.md#esp32-c6-z-mostkiem-usb-uart-na-pinach-txrx).
+
+## Skąd wiem, że radio w ogóle działa?
+
+Bramka przy starcie pyta radio o wersję. Gdy nie dostaje odpowiedzi, w dzienniku jest `Failed to reset co-processor!` i `tryb ratunkowy: radio Thread nie odpowiada`, a bramka wystawia sieć `Matter2Supla-XXXX` ze stroną pod `192.168.4.1` ([okablowanie.md](okablowanie.md#gdy-radio-nie-odpowiada-tryb-ratunkowy)). Ten sam objaw dają: brak firmware na radiu, zamienione TX/RX, brak wspólnej masy i opisany wyżej konflikt z mostkiem.
+
+## W które gniazdo USB wpiąć płytki?
+
+- **S3:** dziennik bramki jest na gnieździe „USB” (wbudowany USB układu), nie na „UART”. Wgrywać można przez dowolne.
+- **Radio:** wgrywać można przez dowolne gniazdo. Do pracy wystarczy samo zasilanie ([okablowanie.md](okablowanie.md#zasilanie-jednym-usb)).

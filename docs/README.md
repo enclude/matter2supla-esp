@@ -9,6 +9,7 @@ Opis projektu i szybki start są w [głównym README](../README.md). Tu jest spi
 | [parowanie.md](parowanie.md) | parowanie z panelu i z konsoli, reset urządzeń |
 | [aktualizacje.md](aktualizacje.md) | wydania GitHub, aktualizacje OTA (z GitHuba, z adresu, z pliku), rollback |
 | [okablowanie.md](okablowanie.md) | połączenie S3 i C5, zasilanie, schemat |
+| [faq.md](faq.md) | co wgrywa strona wgrywania, rozpoznawanie płytek, ESP32-C6 z mostkiem USB-UART |
 | [ble-lacki.md](ble-lacki.md) | łatki ESP-Matter (BLE) i mechanizm budowania |
 | [ram.md](ram.md) | pomiary pamięci |
 

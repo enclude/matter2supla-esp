@@ -75,7 +75,7 @@
     <h2 class="section" id="potrzebne">Czego potrzebujesz</h2>
     <ul class="need">
       <li><b>Bramka</b>Płytka <strong>ESP32-S3 z PSRAM</strong>: ESP32-S3-DevKitC-1 N16R8 (16 MB flash, 8 MB PSRAM oktalny).</li>
-      <li><b>Radio Thread</b>Płytka <strong>ESP32-C5</strong> (ESP32-C5-DevKitC-1). Można spróbować <strong>ESP32-C6</strong> (ESP32-C6-DevKitC-1) - z bramką jeszcze niesprawdzony.</li>
+      <li><b>Radio Thread</b>Płytka <strong>ESP32-C5</strong> (ESP32-C5-DevKitC-1). Zamiast niej może być <strong>ESP32-C6</strong> (np. ESP32-C6-DevKitC-1) - sprawdzony start łącza z bramką, inne piny niż na C5 (krok 3).</li>
       <li><b>Przewody</b>Przewody połączeniowe (krok 3) i kabel USB z transmisją danych.</li>
       <li><b>Komputer i konto</b>Chrome albo Edge na komputerze; konto SUPLA z włączoną rejestracją nowych urządzeń.</li>
     </ul>
@@ -87,7 +87,7 @@
         <div class="card">
           <p class="kicker">Krok 1 · ESP32-C5 albo C6</p>
           <h2>Wgraj radio Thread</h2>
-          <p>Podłącz płytkę radia kablem do komputera (dowolne gniazdo USB płytki: „UART” albo „USB”) i wgraj firmware radia. Strona sama rozpozna, czy to C5, czy C6. Firmware zawsze rozmawia z bramką przez piny UART0 (krok 3), niezależnie od gniazda użytego do wgrania.</p>
+          <p>Podłącz płytkę radia kablem do komputera (dowolne gniazdo USB płytki: „UART” albo „USB”) i wgraj firmware radia. Strona sama rozpozna, czy to C5, czy C6. Firmware zawsze rozmawia z bramką przez piny z kroku 3 (C5: RX/TX, C6: 23/22), niezależnie od gniazda użytego do wgrania.</p>
           <div class="install">
             <esp-web-install-button manifest="firmware/manifest-radio.json">
               <button slot="activate" class="primary">Wgraj radio na C5 / C6</button>
@@ -130,19 +130,19 @@
             <path class="w w1" d="M412 70l12 8-12 8"/><path class="w w2" d="M228 108l-12 8 12 8"/>
             <g class="padc"><circle cx="208" cy="78" r="6"/><circle cx="208" cy="116" r="6"/><circle cx="208" cy="154" r="6"/><circle cx="208" cy="192" r="6"/><circle cx="432" cy="78" r="6"/><circle cx="432" cy="116" r="6"/><circle cx="432" cy="154" r="6"/><circle cx="432" cy="192" r="6"/></g>
             <g class="pin" text-anchor="end"><text x="194" y="82">18 · TX</text><text x="194" y="120">17 · RX</text><text x="194" y="158">G · GND</text><text x="194" y="196">5V</text></g>
-            <g class="pin"><text x="446" y="82">RX</text><text x="446" y="120">TX</text><text x="446" y="158">G · GND</text><text x="446" y="196">5V</text></g>
+            <g class="pin"><text x="446" y="82">RX (C6: 23)</text><text x="446" y="120">TX (C6: 22)</text><text x="446" y="158">G · GND</text><text x="446" y="196">5V</text></g>
             <g class="cap" text-anchor="middle"><text x="320" y="70">dane do radia</text><text x="320" y="108">dane z radia</text><text x="320" y="146">wspólna masa</text><text x="320" y="184">zasilanie radia z S3</text></g>
           </svg>
           <div class="tablewrap">
             <table>
               <tr><th>ESP32-S3 (nadruk)</th><th>kierunek</th><th>ESP32-C5 (nadruk)</th><th>albo ESP32-C6 (nadruk)</th></tr>
-              <tr><td>18 (GPIO18, TX)</td><td>&rarr;</td><td>RX (GPIO12)</td><td>RX (GPIO17)</td></tr>
-              <tr><td>17 (GPIO17, RX)</td><td>&larr;</td><td>TX (GPIO11)</td><td>TX (GPIO16)</td></tr>
+              <tr><td>18 (GPIO18, TX)</td><td>&rarr;</td><td>RX (GPIO12)</td><td>23 (GPIO23, RX)</td></tr>
+              <tr><td>17 (GPIO17, RX)</td><td>&larr;</td><td>TX (GPIO11)</td><td>22 (GPIO22, TX)</td></tr>
               <tr><td>G (GND)</td><td>&mdash;</td><td>G (GND)</td><td>G (GND)</td></tr>
             </table>
           </div>
-          <p>Na S3 użyj pinów opisanych <strong>17 i 18</strong>, nie „TX/RX” (to konsola). Zasilanie: <strong>jeden</strong> kabel USB do S3, a 5V z S3 do 5V na płytce radia (przewód 5V-5V). <strong>Nie łącz 3V3 z 3V3</strong> i nie wpinaj dwóch kabli USB naraz. Przewody UART i GND niech będą krótkie (kilka cm).</p>
-          <p class="muted">Jeśli bramka po starcie nie widzi radia, zamień TX z RX. Od wersji 0.1.18 bramka pokazuje wtedy w sieci <code>Matter2Supla-XXXX</code> pod adresem <code>192.168.4.1</code> stronę „Radio Thread nie odpowiada” z listą rzeczy do sprawdzenia. Opisy, schematy i projekt płytki-nośnika: <a href="https://github.com/enclude/matter2supla-esp" rel="noopener">repozytorium</a>.</p>
+          <p>Na S3 użyj pinów opisanych <strong>17 i 18</strong>, nie „TX/RX” (to konsola). Na C6 użyj pinów <strong>22 i 23</strong>, nie „TX/RX”: na części płytek C6 są one zajęte przez mostek USB-UART i bramka nie mogłaby nadawać do radia. Zasilanie: <strong>jeden</strong> kabel USB do S3, a 5V z S3 do 5V na płytce radia (przewód 5V-5V). <strong>Nie łącz 3V3 z 3V3</strong> i nie wpinaj dwóch kabli USB naraz. Przewody UART i GND niech będą krótkie (kilka cm).</p>
+          <p class="muted">Jeśli bramka po starcie nie widzi radia, zamień przewody danych miejscami. Od wersji 0.1.18 bramka pokazuje wtedy w sieci <code>Matter2Supla-XXXX</code> pod adresem <code>192.168.4.1</code> stronę „Radio Thread nie odpowiada” z listą rzeczy do sprawdzenia. Opisy, schematy i projekt płytki-nośnika: <a href="https://github.com/enclude/matter2supla-esp" rel="noopener">repozytorium</a>.</p>
         </div>
       </section>
 

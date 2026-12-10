@@ -10,7 +10,7 @@ flowchart LR
   S3 -- "Wi-Fi" --> SUPLA["SUPLA Cloud"]
 ```
 
-- **ESP32-C5** to wyłącznie radio Thread (niezmieniony przykład `ot_rcp` z ESP-IDF). Zamiast niego można użyć ESP32-C6 (ten sam `ot_rcp`, inne piny UART0, patrz [docs/okablowanie.md](docs/okablowanie.md)); z bramką niesprawdzone na sprzęcie.
+- **ESP32-C5** to wyłącznie radio Thread (niezmieniony przykład `ot_rcp` z ESP-IDF). Zamiast niego można użyć ESP32-C6 (ten sam `ot_rcp`, UART na GPIO23/GPIO22 zamiast pinów TX/RX, patrz [docs/okablowanie.md](docs/okablowanie.md) i [docs/faq.md](docs/faq.md)); sprawdzony start łącza z bramką, parowanie przez C6 jeszcze nie.
 - Urządzenia Matter na Wi-Fi łączą się z domowym routerem, a bramka rozmawia z nimi przez sieć lokalną; dane Wi-Fi przekazuje im przy parowaniu.
 - **ESP32-S3** (ESP32-S3-DevKitC-1 N16R8: 16 MB flash, 8 MB PSRAM) to kontroler Matter (ESP-Matter 1.6), border router Thread, klient SUPLA (port biblioteki `supla-device`) i panel WWW. Kontroler Matter potrzebuje dużo pamięci, więc wymaga PSRAM. Radio jest na osobnym układzie, bo C5 ma jedną antenę dla Wi-Fi i Thread.
 
@@ -91,6 +91,7 @@ Układ pamięci flash: aplikacja `ota_0` od `0x30000` (4 MB) i `ota_1` od `0x430
 | [docs/aktualizacje.md](docs/aktualizacje.md) | wydania GitHub, aktualizacje OTA, rollback, jak wydać wersję |
 | [docs/parowanie.md](docs/parowanie.md) | parowanie z panelu i z konsoli, reset urządzeń |
 | [docs/okablowanie.md](docs/okablowanie.md) | połączenie S3 i C5, zasilanie, schemat |
+| [docs/faq.md](docs/faq.md) | co wgrywa strona wgrywania, rozpoznawanie płytek, ESP32-C6 z mostkiem USB-UART |
 | [hardware/README.md](hardware/README.md) | płytka-nośnik z USB-C (KiCad, pliki do JLCPCB); [wariant minimalny](hardware/minimal/README.md) bez elementów; oba niesprawdzone na sprzęcie |
 | [docs/ble-lacki.md](docs/ble-lacki.md) | łatki ESP-Matter (BLE) i mechanizm budowania |
 | [docs/ram.md](docs/ram.md) | pomiary pamięci |
