@@ -36,6 +36,8 @@ Bramka i jej punkt dostępowy mają jedno radio: gdy bramka szuka zapisanej siec
 
 Bramka przy starcie pyta radio o wersję. Gdy nie dostaje odpowiedzi, w dzienniku jest `Failed to reset co-processor!` i `tryb ratunkowy: radio Thread nie odpowiada`, a bramka wystawia sieć `Matter2Supla-XXXX` ze stroną pod `192.168.4.1` ([okablowanie.md](okablowanie.md#gdy-radio-nie-odpowiada-tryb-ratunkowy)). Ten sam objaw dają: brak firmware na radiu, zamienione TX/RX, brak wspólnej masy i opisany wyżej konflikt z mostkiem.
 
+Samo radio też daje znak życia. Po podłączeniu płytki radia do komputera na konsoli (115200 bodów, np. zakładka Debug strony wgrywania) przy starcie i co 10 s pojawia się linia w rodzaju `Matter2Supla radio Thread (ot_rcp, ESP-IDF v5.5.x, esp32c6): UART do bramki RX=GPIO23 TX=GPIO22, 460800 bodow`, a przy starcie także logi ESP-IDF. Na ESP32-C6 konsola jest na gnieździe mostka USB-UART (piny z nadrukiem TX/RX) i na wbudowanym porcie USB, na ESP32-C5 tylko na wbudowanym porcie USB. Baner potwierdza, że firmware jest wgrany i działa, oraz na których pinach rozmawia z bramką; nie potwierdza przewodów. Na samych liniach do bramki tekstu nie ma (to protokół binarny). Obrazy radia wgrane przed wersją 0.1.20 nie wypisują nic.
+
 ## W które gniazdo USB wpiąć płytki?
 
 - **S3:** dziennik bramki jest na gnieździe „USB” (wbudowany USB układu), nie na „UART”. Wgrywać można przez dowolne.

@@ -30,7 +30,7 @@ flowchart LR
 
 UART 460800 bodów, 8N1, bez sterowania przepływem. Piny S3 pochodzą z `gateway/main/esp_ot_config.h`; piny C5 to domyślny UART0 układu (`soc/<układ>/include/soc/uart_pins.h` w ESP-IDF), a piny C6 są ustawione opcjami przykładu `ot_rcp` w `webflasher/build-rcp.sh` (RX = GPIO23, TX = GPIO22).
 
-ESP32-C6 (np. ESP32-C6-DevKitC-1) zamiast C5: to ten sam `ot_rcp` bez zmian w kodzie, zbudowany dla C6 z UART na GPIO23/GPIO22 i wgrywany z tej samej strony (strona rozpoznaje układ). Bramka nie aktualizuje firmware radia sama (`CONFIG_AUTO_UPDATE_RCP` wyłączone), więc nie zależy od rodzaju układu. **Pinów opisanych TX/RX na C6 nie używaj**: na płytkach z mostkiem CH343 to połączenie nie działa ([ESP32-C6 z mostkiem USB-UART](#esp32-c6-z-mostkiem-usb-uart-na-pinach-txrx)). Sprawdzony jest start łącza z bramką na jednej płytce C6; parowanie przez C6 jeszcze nie. Na S3 używaj numerów GPIO, a **nie** pinów opisanych na płytce jako TX/RX (to konsola). Do linii UART0 C5 nie podłączaj komputera.
+ESP32-C6 (np. ESP32-C6-DevKitC-1) zamiast C5: to ten sam `ot_rcp`, zbudowany dla C6 z UART na GPIO23/GPIO22 i wgrywany z tej samej strony (strona rozpoznaje układ). Bramka nie aktualizuje firmware radia sama (`CONFIG_AUTO_UPDATE_RCP` wyłączone), więc nie zależy od rodzaju układu. **Pinów opisanych TX/RX na C6 nie używaj**: na płytkach z mostkiem CH343 to połączenie nie działa ([ESP32-C6 z mostkiem USB-UART](#esp32-c6-z-mostkiem-usb-uart-na-pinach-txrx)). Sprawdzony jest start łącza z bramką na jednej płytce C6; parowanie przez C6 jeszcze nie. Na S3 używaj numerów GPIO, a **nie** pinów opisanych na płytce jako TX/RX (to konsola). Do linii UART0 C5 nie podłączaj komputera.
 
 ## Gdy radio nie odpowiada (tryb ratunkowy)
 

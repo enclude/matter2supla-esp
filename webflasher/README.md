@@ -8,7 +8,7 @@ Strona służy tylko do **pierwszego wgrania**. Bramka aktualizuje się sama z w
 
 ## Zawartość obrazu
 
-- `ot_rcp` dla ESP32-C5 i ESP32-C6 budowany w obrazie `espressif/idf:release-v5.5` (`build-rcp.sh`, bez zmian w kodzie; dla C6 trzy opcje konfiguracji z pinami UART),
+- `ot_rcp` dla ESP32-C5 i ESP32-C6 budowany w obrazie `espressif/idf:release-v5.5` (`build-rcp.sh`; dla C6 UART na GPIO23/GPIO22; dopisany baner z wersją i pinami na konsoli, włączone logi ESP-IDF),
 - ESP Web Tools w przypiętej wersji, pobierane z rejestru npm ze sprawdzeniem sumy kontrolnej (strona nie ładuje niczego z zewnętrznych serwerów),
 - nginx ze stroną z `site/`,
 - firmware bramki z katalogu `gateway-firmware/` (nie jest w repozytorium).
