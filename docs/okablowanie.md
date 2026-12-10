@@ -10,7 +10,7 @@ flowchart LR
     S3GND["GND"]
     S35V["5V / VIN"]
   end
-  subgraph C5["ESP32-C5"]
+  subgraph C5["Radio: ESP32-C5 (dla C6 piny w tabeli)"]
     C5RX["GPIO12 (RX, UART0)"]
     C5TX["GPIO11 (TX, UART0)"]
     C5GND["GND"]
@@ -30,11 +30,31 @@ flowchart LR
 
 UART 460800 bodów, 8N1, bez sterowania przepływem. Piny S3 pochodzą z `gateway/main/esp_ot_config.h`; piny C5 to domyślny UART0 układu (`soc/<układ>/include/soc/uart_pins.h` w ESP-IDF), a piny C6 są ustawione opcjami przykładu `ot_rcp` w `webflasher/build-rcp.sh` (RX = GPIO23, TX = GPIO22).
 
-ESP32-C6 (np. ESP32-C6-DevKitC-1) zamiast C5: to ten sam `ot_rcp`, zbudowany dla C6 z UART na GPIO23/GPIO22 i wgrywany z tej samej strony (strona rozpoznaje układ). Bramka nie aktualizuje firmware radia sama (`CONFIG_AUTO_UPDATE_RCP` wyłączone), więc nie zależy od rodzaju układu. **Pinów opisanych TX/RX na C6 nie używaj**: na płytkach z mostkiem CH343 to połączenie nie działa ([ESP32-C6 z mostkiem USB-UART](#esp32-c6-z-mostkiem-usb-uart-na-pinach-txrx)). Sprawdzony jest start łącza z bramką na jednej płytce C6; parowanie przez C6 jeszcze nie. Na S3 używaj numerów GPIO, a **nie** pinów opisanych na płytce jako TX/RX (to konsola). Do linii UART0 C5 nie podłączaj komputera.
+Radiem może być ESP32-C5 albo ESP32-C6; różnią się tylko pinami po stronie radia ([ESP32-C6 jako radio](#esp32-c6-jako-radio)). Na S3 używaj numerów GPIO, a **nie** pinów opisanych na płytce jako TX/RX (to konsola). Do linii UART0 C5 nie podłączaj komputera.
+
+Od wersji 0.1.20 obraz radia wypisuje na konsolę (115200 bodów) baner z wersją ESP-IDF, układem i pinami UART do bramki, przy starcie i co 10 s, oraz logi ESP-IDF. Konsola jest poza liniami do bramki: na C6 na pinach mostka USB-UART (GPIO16/GPIO17, nadruk TX/RX) i na wbudowanym USB, na C5 na wbudowanym USB ([faq.md](faq.md#skąd-wiem-że-radio-w-ogóle-działa)). Baner sprawdzony na C6; obraz dla C5 zbudowany, niesprawdzony na sprzęcie.
+
+Opcjonalnie: GPIO4 S3 do pinu RST radia. Bramka przy starcie i po awarii radia podaje na tej linii krótki impuls zerujący (wyjście typu open-drain, `M2S_C5_RST_GPIO` w `gateway/main/app_main.cpp`), żeby oba układy startowały razem; niepodłączony pin nie przeszkadza. Tak łączą je [płytki z hardware/](../hardware/README.md).
+
+## ESP32-C6 jako radio
+
+ESP32-C6 (np. ESP32-C6-DevKitC-1) działa jako radio Thread tak samo jak C5: to ten sam `ot_rcp`, a bramka nie rozróżnia układów (nie aktualizuje firmware radia sama, `CONFIG_AUTO_UPDATE_RCP` jest wyłączone).
+
+- **Piny.** S3 GPIO18 (TX) do pinu `23` C6 (RX), S3 GPIO17 (RX) do pinu `22` C6 (TX), GND do GND. Liczy się nadruk przy pinie (numer GPIO), nie kolejny numer nóżki w listwie.
+- **Pinów opisanych TX/RX na C6 nie używaj.** Na płytkach z mostkiem USB-UART (CH343) to połączenie nie działa ([opis niżej](#esp32-c6-z-mostkiem-usb-uart-na-pinach-txrx)).
+- **Wgrywanie.** Ze [strony wgrywania](https://matter2supla-esp.zjawa.tech), dowolnym gniazdem USB płytki; strona rozpoznaje układ i wybiera obraz dla C6.
+- **Kontrola.** Po wgraniu radio wypisuje na konsolę baner z pinami (akapit o banerze wyżej); na C6 widać go na obu gniazdach USB.
+- **Zamiana C5 na C6 albo wymiana uszkodzonego radia.** Sieć Thread, klucze Matter i lista urządzeń są w pamięci S3, a radio nie przechowuje żadnych ustawień, więc po wymianie radia urządzeń nie powinno być trzeba parować ponownie. Wynika to z budowy (radio jako RCP); samej wymiany na inny egzemplarz nie sprawdzano.
+- **Stan sprawdzenia (10.12.2026, jedna płytka C6 z modułem ESP32-C6-WROOM-1):** start łącza z bramką, sparowanie przez to radio gniazdka IKEA GRILLPLATS (Thread) i odbiór raportów z niego; po przeprogramowaniu i resecie radia pod pracującą bramką łączność wróciła sama.
+- **Płytki z [hardware/](../hardware/README.md)** są zaprojektowane pod C5 i nie pasują do C6 (inne piny UART).
 
 ## Gdy radio nie odpowiada (tryb ratunkowy)
 
 Jeśli bramka przy starcie nie dostanie odpowiedzi od radia (brak radia, zamienione TX/RX, brak wspólnej masy, radio bez firmware), restartuje się raz, a przy drugim starcie bez odpowiedzi przechodzi w tryb ratunkowy: wystawia sieć `Matter2Supla-XXXX` (bez hasła) ze stroną pod `192.168.4.1`, która mówi, co sprawdzić. Zwykły panel, SUPLA i urządzenia Matter wtedy nie działają. Bramka ponawia start co 5 min bez otwierania strony albo od razu po naciśnięciu „Spróbuj ponownie teraz”. W dzienniku szeregowym widać wtedy `Failed to reset co-processor!` i `tryb ratunkowy: radio Thread nie odpowiada`. Wersje do 0.1.17 restartowały się w takiej sytuacji w pętli co ok. 7 s (sieć Wi-Fi pojawiała się na chwilę i znikała).
+
+Uwaga: strona ratunkowa w wersjach do 0.1.20 włącznie podaje dla ESP32-C6 stare piny (GPIO17/GPIO16). Obowiązują GPIO23/GPIO22 z tabeli wyżej.
+
+Tryb ratunkowy dotyczy tylko braku odpowiedzi przy starcie. Awarię radia zgłoszoną w czasie pracy bramka obsługuje jak dotąd: resetuje radio (jeśli GPIO4 jest połączony z RST) i restartuje się.
 
 ## ESP32-C6 z mostkiem USB-UART na pinach TX/RX
 
@@ -64,17 +84,19 @@ CONFIG_OPENTHREAD_UART_RX_PIN=23
 CONFIG_OPENTHREAD_UART_TX_PIN=22
 ```
 
-Stan: z takim obrazem i przewodami na GPIO22/23 bramka startuje poprawnie (`Software reset co-processor successfully`, `OpenThread started: OK`, bez trybu ratunkowego). Sprawdzony jest sam start łącza; parowanie urządzeń Thread przez C6 nie było jeszcze próbowane. Radio wgrane ze strony przed tą zmianą ma domyślne piny (GPIO16/17) i trzeba je wgrać ponownie.
+Obraz ze strony wgrywania ma te same piny, a od 0.1.20 dodatkowo baner i konsolę na GPIO16/GPIO17 (opcje w `webflasher/build-rcp.sh`).
+
+Stan: z takim obrazem i przewodami na GPIO22/23 bramka startuje poprawnie (`Software reset co-processor successfully`, `OpenThread started: OK`, bez trybu ratunkowego). 10.12.2026 sparowano przez to radio gniazdko IKEA GRILLPLATS (Thread) i raporty z niego przychodzą. Po ponownym wgraniu i resecie radia przy pracującej bramce bramka sama wznowiła łączność, bez restartu. Radio wgrane ze strony przed tą zmianą ma domyślne piny (GPIO16/17) i trzeba je wgrać ponownie.
 
 ## Zasilanie jednym USB
 
 Do zasilania obu płytek jednym kablem można połączyć ich piny 5V (VIN). Zasada: **nie łącz szyn 5V bez diod, jeśli obie płytki mogą być jednocześnie zasilane z USB**, bo jedna zasili drugą przez szynę (tzw. back-feed), a płytki devkit zwykle nie mają diody ideal-diode na wejściu 5V.
 
 Rozwiązania:
-- zasilaj tylko jedną płytkę z USB (S3), a z jej pinu 5V zasil C5 (przewód 5V + GND); drugiego USB nie podłączaj, albo
+- zasilaj tylko jedną płytkę z USB (S3), a z jej pinu 5V zasil radio (przewód 5V + GND); drugiego USB nie podłączaj, albo
 - w szynie 5V dodaj po jednej diodzie Schottky'ego (np. SS14/SS34) od wspólnej szyny do pinu 5V każdej płytki (tak robi [płytka-nośnik](../hardware/README.md)).
 
-Pobór: C5 jako radio to ok. 100 mA, S3 z Wi-Fi do ok. 350 mA; zasilacz 5 V / 1 A wystarcza.
+Pobór: radio (zmierzone na C5) to ok. 100 mA, S3 z Wi-Fi do ok. 350 mA; zasilacz 5 V / 1 A wystarcza.
 
 Wspólna masa (GND) jest wymagana zawsze.
 

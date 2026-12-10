@@ -1,6 +1,6 @@
 # Pamięć RAM na ESP32-S3 (stan 2026-11-29)
 
-Pomiar komendą `matter esp diagnostics mem-dump` i `matter esp m2s memtest` (S3 DevKitC-1 N16R8, ESP-Matter 1.6, ESP-IDF 5.5.5).
+Pomiar komendą `matter esp diagnostics mem-dump` i `matter esp m2s memtest` (S3 DevKitC-1 N16R8, ESP-Matter 1.6, ESP-IDF 5.5.5). Uwaga z 2026-12-10: polecenia `m2s memtest` nie ma w obecnym firmware; raport pamięci daje `m2s mem` (niżej, pomiar 2026-12-05).
 Konfiguracja: Matter (kontroler) + OpenThread i border router (radio na C5 jako RCP) + BLE + Wi-Fi sta+softAP + klient SUPLA z dwoma kanałami (przekaźnik i licznik).
 
 | Stan | Wolna pamięć wewnętrzna | Minimum od startu | Największy blok |

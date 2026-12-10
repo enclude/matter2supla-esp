@@ -1,14 +1,14 @@
 # Webflasher - wgrywanie bramki z przeglądarki
 
 Statyczna strona (ESP Web Tools, Web Serial), publicznie pod adresem <https://matter2supla-esp.zjawa.tech>. Wgrywa:
-1. radio Thread `ot_rcp` na **ESP32-C5** albo **ESP32-C6** (niezmieniony przykład z ESP-IDF, wariant UART 460800 bodów; C5 na domyślnych pinach UART0, C6 na GPIO23/GPIO22 ustawionych opcjami przykładu, bo domyślne bywają zajęte przez mostek USB-UART; na C6 sprawdzony tylko start łącza z bramką); ESP Web Tools wybiera obraz według rozpoznanego układu,
+1. radio Thread `ot_rcp` na **ESP32-C5** albo **ESP32-C6** (przykład z ESP-IDF z dopisanym banerem na konsoli, wariant UART 460800 bodów; C5 na domyślnych pinach UART0: RX = GPIO12, TX = GPIO11, C6 na RX = GPIO23, TX = GPIO22 ustawionych opcjami przykładu, bo domyślne bywają zajęte przez mostek USB-UART; na C6 sprawdzone 10.12.2026 parowanie gniazdka Thread i jego raporty); ESP Web Tools wybiera obraz według rozpoznanego układu,
 2. firmware bramki na **ESP32-S3** (scalony obraz od adresu 0).
 
 Strona służy tylko do **pierwszego wgrania**. Bramka aktualizuje się sama z wydań GitHub (panel `/ota`), a nie z tej strony; patrz [docs/aktualizacje.md](../docs/aktualizacje.md).
 
 ## Zawartość obrazu
 
-- `ot_rcp` dla ESP32-C5 i ESP32-C6 budowany w obrazie `espressif/idf:release-v5.5` (`build-rcp.sh`; dla C6 UART na GPIO23/GPIO22; dopisany baner z wersją i pinami na konsoli, włączone logi ESP-IDF),
+- `ot_rcp` dla ESP32-C5 i ESP32-C6 budowany w obrazie `espressif/idf:release-v5.5` (`build-rcp.sh`; dla C6 UART do bramki na GPIO23/GPIO22; jedyna zmiana w kodzie przykładu to baner z wersją ESP-IDF, układem i pinami, wypisywany na konsolę przy starcie i co 10 s; włączone logi ESP-IDF na poziomie INFO i komunikat o awarii; konsola 115200 bodów poza liniami do bramki: C5 na wbudowanym porcie USB układu, C6 na UART1 na pinach mostka USB-UART (TX = GPIO16, RX = GPIO17) i na wbudowanym porcie USB),
 - ESP Web Tools w przypiętej wersji, pobierane z rejestru npm ze sprawdzeniem sumy kontrolnej (strona nie ładuje niczego z zewnętrznych serwerów),
 - nginx ze stroną z `site/`,
 - firmware bramki z katalogu `gateway-firmware/` (nie jest w repozytorium).
@@ -44,7 +44,7 @@ Polityka CSP nie pozwala na skrypty w treści strony ani zasoby z innych domen: 
 
 ## Konsola na żywo
 
-Zakładka „Debug” (`site/debug.html`, `site/console.js`, Web Serial) pokazuje to, co płytka wypisuje na porcie USB: wybór portu, 115200 albo 460800 bodów, reset płytki liniami RTS/DTR, wysyłanie poleceń do konsoli bramki, pobranie zapisu do pliku i „Wyślij do nas”. Wysyłka idzie na `POST /api/diag` (ta sama usługa i te same limity co zgłoszenia z panelu), z nagłówkiem `Źródło: konsola strony wgrywania`, opisem od użytkownika i najwyżej 480 KB najnowszego logu. Domyślnie przed pobraniem i wysłaniem strona zamienia adresy e-mail oraz końcówki adresów MAC i IPv4; nazwy sieci Wi-Fi i urządzeń zostają. Port szeregowy może być otwarty tylko w jednym miejscu, więc przed wgrywaniem na zakładce „Instalacja” trzeba konsolę rozłączyć.
+Zakładka „Debug” (`site/debug.html`, `site/console.js`, Web Serial) pokazuje to, co płytka wypisuje na porcie USB: wybór portu, 115200 albo 460800 bodów, reset płytki liniami RTS/DTR, wysyłanie poleceń do konsoli bramki (radio przy 115200 bodów wypisuje baner i logi, poleceń nie przyjmuje), pobranie zapisu do pliku i „Wyślij do nas”. Wysyłka idzie na `POST /api/diag` (ta sama usługa i te same limity co zgłoszenia z panelu), z nagłówkiem `Źródło: konsola strony wgrywania`, opisem od użytkownika i najwyżej 480 KB najnowszego logu. Domyślnie przed pobraniem i wysłaniem strona zamienia adresy e-mail oraz końcówki adresów MAC i IPv4; nazwy sieci Wi-Fi i urządzeń zostają. Port szeregowy może być otwarty tylko w jednym miejscu, więc przed wgrywaniem na zakładce „Instalacja” trzeba konsolę rozłączyć.
 
 ### Podgląd na żywo
 

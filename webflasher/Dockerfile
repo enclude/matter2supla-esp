@@ -3,7 +3,7 @@
 #
 # Strona do wgrywania bramki Matter2Supla na dwóch ESP32 z przeglądarki (Web Serial):
 # radio Thread (ot_rcp) na ESP32-C5 lub ESP32-C6 i firmware bramki na ESP32-S3.
-# Etap 1 buduje niezmieniony przykład `ot_rcp` z ESP-IDF, etap 2 pobiera ESP Web Tools, etap 3 to nginx ze statyczną stroną.
+# Etap 1 buduje przykład `ot_rcp` z ESP-IDF (build-rcp.sh: piny UART dla C6, baner i logi na konsoli), etap 2 pobiera ESP Web Tools, etap 3 to nginx ze statyczną stroną.
 # Firmware S3 nie jest budowany w obrazie: zob. prepare-gateway-firmware.sh (katalog gateway-firmware/).
 
 ARG IDF_IMAGE=espressif/idf:release-v5.5

@@ -6,7 +6,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Matter2Supla ESP - bramka Matter do SUPLA na dwóch ESP32</title>
-<meta name="description" content="Wgraj bramkę Matter do SUPLA na ESP32-S3 i radio Thread na ESP32-C5 prosto z przeglądarki - bez Raspberry Pi i Linuksa.">
+<meta name="description" content="Wgraj bramkę Matter do SUPLA na ESP32-S3 i radio Thread na ESP32-C5 albo ESP32-C6 prosto z przeglądarki - bez Raspberry Pi i Linuksa.">
 <meta name="theme-color" content="#0d3b2e">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="alternate icon" href="favicon.ico" sizes="any">
@@ -30,7 +30,7 @@
       <div class="hero-main">
         <p class="eyebrow">Matter &rarr; SUPLA · bez Raspberry Pi i Linuksa</p>
         <h1>Bramka Matter do SUPLA na dwóch płytkach ESP32</h1>
-        <p class="lead">Płytka <strong>ESP32-S3</strong> (kontroler Matter, border router Thread, klient SUPLA i panel WWW) oraz <strong>ESP32-C5</strong> jako radio Thread. Obsługuje urządzenia Matter przez Thread (np. IKEA) i przez Wi-Fi (np. Sonoff MINI). Obie płytki wgrywasz stąd, z przeglądarki.</p>
+        <p class="lead">Płytka <strong>ESP32-S3</strong> (kontroler Matter, border router Thread, klient SUPLA i panel WWW) oraz <strong>ESP32-C5</strong> albo <strong>ESP32-C6</strong> jako radio Thread. Obsługuje urządzenia Matter przez Thread (np. IKEA) i przez Wi-Fi (np. Sonoff MINI). Obie płytki wgrywasz stąd, z przeglądarki.</p>
         <div class="cta">
           <a class="btn primary" href="#krok-1">Zacznij instalację</a>
           <a class="btn ghost" href="debug.html">Coś nie działa? Konsola i zgłoszenie</a>
@@ -75,7 +75,7 @@
     <h2 class="section" id="potrzebne">Czego potrzebujesz</h2>
     <ul class="need">
       <li><b>Bramka</b>Płytka <strong>ESP32-S3 z PSRAM</strong>: ESP32-S3-DevKitC-1 N16R8 (16 MB flash, 8 MB PSRAM oktalny).</li>
-      <li><b>Radio Thread</b>Płytka <strong>ESP32-C5</strong> (ESP32-C5-DevKitC-1). Zamiast niej może być <strong>ESP32-C6</strong> (np. ESP32-C6-DevKitC-1) - sprawdzony start łącza z bramką, inne piny niż na C5 (krok 3).</li>
+      <li><b>Radio Thread</b>Płytka <strong>ESP32-C5</strong> (ESP32-C5-DevKitC-1). Zamiast niej może być <strong>ESP32-C6</strong> (np. ESP32-C6-DevKitC-1) - sprawdzone parowanie i raporty z gniazdka Thread; inne piny niż na C5 (krok 3).</li>
       <li><b>Przewody</b>Przewody połączeniowe (krok 3) i kabel USB z transmisją danych.</li>
       <li><b>Komputer i konto</b>Chrome albo Edge na komputerze; konto SUPLA z włączoną rejestracją nowych urządzeń.</li>
     </ul>
@@ -87,7 +87,7 @@
         <div class="card">
           <p class="kicker">Krok 1 · ESP32-C5 albo C6</p>
           <h2>Wgraj radio Thread</h2>
-          <p>Podłącz płytkę radia kablem do komputera (dowolne gniazdo USB płytki: „UART” albo „USB”) i wgraj firmware radia. Strona sama rozpozna, czy to C5, czy C6. Firmware zawsze rozmawia z bramką przez piny z kroku 3 (C5: RX/TX, C6: 23/22), niezależnie od gniazda użytego do wgrania.</p>
+          <p>Podłącz płytkę radia kablem do komputera (dowolne gniazdo USB płytki: „UART” albo „USB”) i wgraj firmware radia. Strona sama rozpozna, czy to C5, czy C6. Firmware zawsze rozmawia z bramką przez piny z kroku 3 (C5: RX/TX, C6: 23/22), niezależnie od gniazda użytego do wgrania. Po wgraniu radio przy starcie i co 10 s wypisuje na konsoli (zakładka Debug, 115200 bodów) linię z wersją i pinami: C5 na gnieździe „USB”, C6 na obu gniazdach.</p>
           <div class="install">
             <esp-web-install-button manifest="firmware/manifest-radio.json">
               <button slot="activate" class="primary">Wgraj radio na C5 / C6</button>
@@ -142,7 +142,7 @@
             </table>
           </div>
           <p>Na S3 użyj pinów opisanych <strong>17 i 18</strong>, nie „TX/RX” (to konsola). Na C6 użyj pinów <strong>22 i 23</strong>, nie „TX/RX”: na części płytek C6 są one zajęte przez mostek USB-UART i bramka nie mogłaby nadawać do radia. Zasilanie: <strong>jeden</strong> kabel USB do S3, a 5V z S3 do 5V na płytce radia (przewód 5V-5V). <strong>Nie łącz 3V3 z 3V3</strong> i nie wpinaj dwóch kabli USB naraz. Przewody UART i GND niech będą krótkie (kilka cm).</p>
-          <p class="muted">Jeśli bramka po starcie nie widzi radia, zamień przewody danych miejscami. Od wersji 0.1.18 bramka pokazuje wtedy w sieci <code>Matter2Supla-XXXX</code> pod adresem <code>192.168.4.1</code> stronę „Radio Thread nie odpowiada” z listą rzeczy do sprawdzenia. Opisy, schematy i projekt płytki-nośnika: <a href="https://github.com/enclude/matter2supla-esp" rel="noopener">repozytorium</a>.</p>
+          <p class="muted">Jeśli bramka po starcie nie widzi radia, zamień przewody danych miejscami. Od wersji 0.1.19 bramka pokazuje wtedy w sieci <code>Matter2Supla-XXXX</code> pod adresem <code>192.168.4.1</code> stronę „Radio Thread nie odpowiada” z listą rzeczy do sprawdzenia. Opisy, schematy i projekt płytki-nośnika: <a href="https://github.com/enclude/matter2supla-esp" rel="noopener">repozytorium</a>.</p>
         </div>
       </section>
 
@@ -152,8 +152,8 @@
           <p class="kicker">Krok 4 · konfiguracja</p>
           <h2>Pierwsze uruchomienie</h2>
           <ol class="firstrun">
-            <li>Bez zapisanej sieci Wi-Fi bramka tworzy punkt dostępowy <code>Matter2Supla-XXXX</code>. Połącz się z nim i otwórz <code>192.168.4.1</code>.</li>
-            <li>Wpisz Wi-Fi, serwer i e-mail konta SUPLA; ustaw hasło panelu (użytkownik <code>admin</code>).</li>
+            <li>Bez zapisanej sieci Wi-Fi bramka tworzy punkt dostępowy <code>Matter2Supla-XXXX</code> (bez hasła). Połącz się z nim i otwórz <code>192.168.4.1</code>.</li>
+            <li>Wpisz Wi-Fi, serwer i e-mail konta SUPLA; ustaw hasło panelu (użytkownik <code>admin</code>). Jeśli zapisana sieć przez 3 minuty od startu nie da bramce adresu IP (zła nazwa albo hasło, sieć niedostępna), bramka od wersji 0.1.20 sama włącza ten sam punkt dostępowy z panelem pod <code>192.168.4.1</code> i wyłącza go po połączeniu z Wi-Fi.</li>
             <li>W panelu otwórz „Urządzenia Matter”, zrób zdjęcie kodu QR urządzenia (albo wpisz kod) i kliknij „Paruj”. Typ urządzenia bramka rozpoznaje sama.</li>
           </ol>
         </div>
@@ -173,7 +173,7 @@
 
 <footer>
   <div class="wrap">
-    <p>Firmware bramki powstaje z przykładu kontrolera Matter z ESP-Matter (Espressif, Apache-2.0) z OpenThread Border Router i portu biblioteki supla-device; radio to niezmieniony przykład <code>ot_rcp</code> z ESP-IDF. Wgrywanie obsługuje ESP Web Tools (Apache-2.0); wszystko działa w Twojej przeglądarce - strona wysyła na serwer tylko zapis konsoli z zakładki Debug, i tylko gdy klikniesz „Wyślij do nas” albo „Udostępnij podgląd na żywo”.</p>
+    <p>Firmware bramki powstaje z przykładu kontrolera Matter z ESP-Matter (Espressif, Apache-2.0) z OpenThread Border Router i portu biblioteki supla-device; radio to przykład <code>ot_rcp</code> z ESP-IDF z dopisanym banerem na konsoli (wersja, układ, piny) i włączonymi logami, na C6 z UART do bramki na GPIO23/GPIO22. Wgrywanie obsługuje ESP Web Tools (Apache-2.0); wszystko działa w Twojej przeglądarce - strona wysyła na serwer tylko zapis konsoli z zakładki Debug, i tylko gdy klikniesz „Wyślij do nas” albo „Udostępnij podgląd na żywo”.</p>
     <p>Kod źródłowy: <a href="https://github.com/enclude/matter2supla-esp" rel="noopener">github.com/enclude/matter2supla-esp</a> · © 2026 Zjawa.IT - Jarosław Zjawiński · strona na licencji GPL-2.0-or-later · kroje pisma Chakra Petch i IBM Plex (OFL 1.1)</p>
   </div>
 </footer>

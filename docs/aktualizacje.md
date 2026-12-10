@@ -27,9 +27,13 @@ Po aktualizacji nowy obraz jest „do weryfikacji”. Jeśli bramka zrestartuje 
 2. Utwórz tag zgodny z wersjonowaniem semantycznym i wypchnij go: `git tag v1.2.3 && git push origin v1.2.3`.
 3. Workflow `firmware` buduje firmware (wersja z tagu trafia do obrazu, panelu i SUPLA), tworzy pliki (`scripts/make-release-assets.sh`) i **wydanie GitHub** z plikami `gateway-esp32s3.bin` (pełny obraz), `gateway-esp32s3-app.bin` (OTA), `version.json` i `SHA256SUMS`.
 4. Bramki zobaczą nową wersję przy następnym sprawdzeniu.
-5. Strona instalatora: `webflasher/fetch-release.sh && docker compose up -d --build` (patrz [webflasher/README.md](../webflasher/README.md)).
+5. Strona instalatora: w katalogu `webflasher/` na serwerze strony `./fetch-release.sh && docker compose up -d --build` (patrz [webflasher/README.md](../webflasher/README.md)).
 
 Budowa lokalna: `scripts/build-gateway.sh` (wersja z `git describe`, np. `1.2.3-4-gabcdef`; `M2S_VERSION=... scripts/build-gateway.sh` wymusza wersję), potem `scripts/make-release-assets.sh <wersja>` tworzy `dist/`.
+
+## Firmware radia Thread
+
+Wydanie GitHub i aktualizacja z panelu dotyczą tylko bramki (ESP32-S3). Firmware radia (`ot_rcp` na ESP32-C5 albo C6) nie jest plikiem wydania i bramka go nie aktualizuje: buduje je strona instalatora (`webflasher/build-rcp.sh`) i wgrywa się je z tej strony kablem USB. Po zmianie w obrazie radia (np. UART na GPIO23/GPIO22 dla C6 albo baner z wersją i pinami na konsoli, obie z 10.12.2026) radio trzeba wgrać ze strony ponownie; ustawień bramki to nie zmienia.
 
 ## Bezpieczeństwo i plan
 

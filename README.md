@@ -4,15 +4,15 @@ Bramka **Matter → SUPLA** dla urządzeń Matter over Thread i Matter over Wi-F
 
 ```mermaid
 flowchart LR
-  D["Urządzenia Matter<br/>(Thread)"] -- "802.15.4" --> C5["ESP32-C5<br/>ot_rcp (radio)"]
+  D["Urządzenia Matter<br/>(Thread)"] -- "802.15.4" --> C5["ESP32-C5 (albo C6)<br/>ot_rcp (radio)"]
   W["Urządzenia Matter<br/>(Wi-Fi)"] -- "Wi-Fi (router domowy)" --> S3
   C5 -- "UART 460800" --> S3["ESP32-S3<br/>kontroler Matter + OTBR<br/>klient SUPLA + panel WWW"]
   S3 -- "Wi-Fi" --> SUPLA["SUPLA Cloud"]
 ```
 
-- **ESP32-C5** to wyłącznie radio Thread (niezmieniony przykład `ot_rcp` z ESP-IDF). Zamiast niego można użyć ESP32-C6 (ten sam `ot_rcp`, UART na GPIO23/GPIO22 zamiast pinów TX/RX, patrz [docs/okablowanie.md](docs/okablowanie.md) i [docs/faq.md](docs/faq.md)); sprawdzony start łącza z bramką, parowanie przez C6 jeszcze nie.
+- **ESP32-C5 albo ESP32-C6** to wyłącznie radio Thread (przykład `ot_rcp` z ESP-IDF; jedyny dopisek to baner z wersją, układem i pinami UART wypisywany na konsolę radia przy starcie i co 10 s, do tego włączone logi ESP-IDF). Oba układy dostają ten sam `ot_rcp`, różnią się pinami UART do bramki: C5 ma RX = GPIO12 i TX = GPIO11, C6 ma RX = GPIO23 i TX = GPIO22 (nie piny opisane TX/RX). Strona wgrywania sama rozpoznaje układ i dobiera obraz. Na C6 sprawdzone na jednej płytce (10.12.2026): start łącza z bramką oraz parowanie gniazdka IKEA GRILLPLATS i raporty z niego. Szczegóły: [docs/okablowanie.md](docs/okablowanie.md#esp32-c6-jako-radio) i [docs/faq.md](docs/faq.md).
 - Urządzenia Matter na Wi-Fi łączą się z domowym routerem, a bramka rozmawia z nimi przez sieć lokalną; dane Wi-Fi przekazuje im przy parowaniu.
-- **ESP32-S3** (ESP32-S3-DevKitC-1 N16R8: 16 MB flash, 8 MB PSRAM) to kontroler Matter (ESP-Matter 1.6), border router Thread, klient SUPLA (port biblioteki `supla-device`) i panel WWW. Kontroler Matter potrzebuje dużo pamięci, więc wymaga PSRAM. Radio jest na osobnym układzie, bo C5 ma jedną antenę dla Wi-Fi i Thread.
+- **ESP32-S3** (ESP32-S3-DevKitC-1 N16R8: 16 MB flash, 8 MB PSRAM) to kontroler Matter (ESP-Matter 1.6), border router Thread, klient SUPLA (port biblioteki `supla-device`) i panel WWW. Kontroler Matter potrzebuje dużo pamięci, więc wymaga PSRAM. Radio jest na osobnym układzie, bo C5 i C6 mają jedną antenę dla Wi-Fi i Thread.
 
 ## Wgranie z przeglądarki (bez instalowania narzędzi)
 
@@ -76,9 +76,9 @@ Układ pamięci flash: aplikacja `ota_0` od `0x30000` (4 MB) i `ota_1` od `0x430
 
 ## Pierwsze uruchomienie
 
-1. Wgraj firmware na S3 i wgraj `ot_rcp` na C5 (webflasher).
-2. Połącz płytki ([okablowanie](docs/okablowanie.md)).
-3. Bez zapisanej sieci Wi-Fi bramka otwiera punkt dostępowy `Matter2Supla-XXXX` z panelem pod adresem `192.168.4.1`. Wpisz Wi-Fi, serwer i e-mail konta SUPLA. Ten sam punkt dostępowy pojawia się, gdy bramka przez 3 minuty od startu nie połączy się z zapisaną siecią (np. po zmianie hasła Wi-Fi), i znika po połączeniu.
+1. Wgraj firmware na S3 i wgraj `ot_rcp` na C5 albo C6 (webflasher).
+2. Połącz płytki ([okablowanie](docs/okablowanie.md)). Gdy radio nie odpowiada przy starcie (brak radia, zamienione TX/RX, radio bez firmware), bramka po jednym restarcie przechodzi w tryb ratunkowy: wystawia sieć `Matter2Supla-XXXX` ze stroną pod `192.168.4.1`, która mówi, co sprawdzić ([opis](docs/okablowanie.md#gdy-radio-nie-odpowiada-tryb-ratunkowy)).
+3. Bez zapisanej sieci Wi-Fi bramka otwiera (po 90 s od startu) punkt dostępowy `Matter2Supla-XXXX` z panelem pod adresem `192.168.4.1`. Wpisz Wi-Fi, serwer i e-mail konta SUPLA. Ten sam punkt dostępowy pojawia się, gdy bramka przez 3 minuty od startu nie połączy się z zapisaną siecią (np. po zmianie hasła Wi-Fi), i znika po połączeniu. W routerze (lista klientów DHCP) bramka jest widoczna pod tą samą nazwą `Matter2Supla-XXXX`.
 4. Ustaw hasło panelu (`/haslo`) - bez hasła panel przekierowuje na tę stronę.
 5. Utwórz sieć Thread (raz) i sparuj urządzenia: [docs/parowanie.md](docs/parowanie.md).
 
@@ -90,8 +90,8 @@ Układ pamięci flash: aplikacja `ota_0` od `0x30000` (4 MB) i `ota_1` od `0x430
 | [docs/panel.md](docs/panel.md) | panel WWW, hasło, OTA, komendy konsoli |
 | [docs/aktualizacje.md](docs/aktualizacje.md) | wydania GitHub, aktualizacje OTA, rollback, jak wydać wersję |
 | [docs/parowanie.md](docs/parowanie.md) | parowanie z panelu i z konsoli, reset urządzeń |
-| [docs/okablowanie.md](docs/okablowanie.md) | połączenie S3 i C5, zasilanie, schemat |
-| [docs/faq.md](docs/faq.md) | co wgrywa strona wgrywania, rozpoznawanie płytek, ESP32-C6 z mostkiem USB-UART |
+| [docs/okablowanie.md](docs/okablowanie.md) | połączenie S3 i C5 (albo C6), zasilanie, schemat, tryb ratunkowy, gdy radio nie odpowiada |
+| [docs/faq.md](docs/faq.md) | co wgrywa strona wgrywania, rozpoznawanie płytek, ESP32-C6 z mostkiem USB-UART, awaryjny punkt dostępowy, konsola radia |
 | [hardware/README.md](hardware/README.md) | płytka-nośnik z USB-C (KiCad, pliki do JLCPCB); [wariant minimalny](hardware/minimal/README.md) bez elementów; oba niesprawdzone na sprzęcie |
 | [docs/ble-lacki.md](docs/ble-lacki.md) | łatki ESP-Matter (BLE) i mechanizm budowania |
 | [docs/ram.md](docs/ram.md) | pomiary pamięci |

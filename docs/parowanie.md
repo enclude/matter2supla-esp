@@ -29,4 +29,4 @@ Po fabrycznym resecie urządzenie rozgłasza się pod nowym adresem BLE. Pierwsz
 
 ## Sieć Thread (raz)
 
-Bramka ma dataset Thread z pierwszego uruchomienia. Ręcznie z konsoli: `matter esp ot_cli dataset init new`, `dataset commit active`, `ifconfig up`, `thread start`; po kilkunastu sekundach `matter esp ot_cli state` daje `leader`.
+Dopóki bramka nie ma sieci Thread, panel `/matter` pokazuje „Brak sieci Thread” i przycisk „Utwórz sieć Thread”, a formularz parowania jest ukryty (także dla urządzeń na Wi-Fi). Sieć tworzy się raz; bramka ją zapamiętuje. Ręcznie z konsoli: `matter esp ot_cli dataset init new`, `dataset commit active`, `ifconfig up`, `thread start`; po kilkunastu sekundach `matter esp ot_cli state` daje `leader`.

@@ -6,7 +6,7 @@ Dwa osobne obrazy, każdy od adresu 0:
 
 | Płytka | Co jest wgrywane | Skąd pochodzi |
 | --- | --- | --- |
-| ESP32-C5 albo ESP32-C6 (radio Thread) | `ot_rcp`, przykład z ESP-IDF bez zmian w kodzie: wariant UART, 460800 bodów. C5: domyślne piny UART0 (RX = GPIO12, TX = GPIO11). C6: **RX = GPIO23, TX = GPIO22**, ustawione opcjami przykładu (nie piny opisane TX/RX) | budowany w obrazie `espressif/idf:release-v5.5` skryptem `webflasher/build-rcp.sh` |
+| ESP32-C5 albo ESP32-C6 (radio Thread) | `ot_rcp`, przykład z ESP-IDF: wariant UART, 460800 bodów. Jedyna zmiana w kodzie (od 0.1.20) to baner na konsoli, razem z nim włączone są logi ESP-IDF ([niżej](#skąd-wiem-że-radio-w-ogóle-działa)). C5: domyślne piny UART0 (RX = GPIO12, TX = GPIO11). C6: **RX = GPIO23, TX = GPIO22**, ustawione opcjami przykładu (nie piny opisane TX/RX) | budowany w obrazie `espressif/idf:release-v5.5` skryptem `webflasher/build-rcp.sh` |
 | ESP32-S3 (bramka) | firmware Matter2Supla (UART do radia: TX = GPIO18, RX = GPIO17) | wydanie GitHub |
 
 Strona rozpoznaje **układ** (C5 czy C6) i według niego wybiera obraz radia. Samo radio nie ma żadnych ustawień: nie zna sieci Wi-Fi, SUPLA ani sparowanych urządzeń, wszystko to jest w bramce na S3.
@@ -36,7 +36,9 @@ Bramka i jej punkt dostępowy mają jedno radio: gdy bramka szuka zapisanej siec
 
 Bramka przy starcie pyta radio o wersję. Gdy nie dostaje odpowiedzi, w dzienniku jest `Failed to reset co-processor!` i `tryb ratunkowy: radio Thread nie odpowiada`, a bramka wystawia sieć `Matter2Supla-XXXX` ze stroną pod `192.168.4.1` ([okablowanie.md](okablowanie.md#gdy-radio-nie-odpowiada-tryb-ratunkowy)). Ten sam objaw dają: brak firmware na radiu, zamienione TX/RX, brak wspólnej masy i opisany wyżej konflikt z mostkiem.
 
-Samo radio też daje znak życia. Po podłączeniu płytki radia do komputera na konsoli (115200 bodów, np. zakładka Debug strony wgrywania) przy starcie i co 10 s pojawia się linia w rodzaju `Matter2Supla radio Thread (ot_rcp, ESP-IDF v5.5.x, esp32c6): UART do bramki RX=GPIO23 TX=GPIO22, 460800 bodow`, a przy starcie także logi ESP-IDF. Na ESP32-C6 konsola jest na gnieździe mostka USB-UART (piny z nadrukiem TX/RX) i na wbudowanym porcie USB, na ESP32-C5 tylko na wbudowanym porcie USB. Baner potwierdza, że firmware jest wgrany i działa, oraz na których pinach rozmawia z bramką; nie potwierdza przewodów. Na samych liniach do bramki tekstu nie ma (to protokół binarny). Obrazy radia wgrane przed wersją 0.1.20 nie wypisują nic.
+Samo radio też daje znak życia. Po podłączeniu płytki radia do komputera na konsoli (115200 bodów, np. zakładka Debug strony wgrywania) przy starcie i co 10 s pojawia się linia w rodzaju `Matter2Supla radio Thread (ot_rcp, ESP-IDF v5.5.x, esp32c6): UART do bramki RX=GPIO23 TX=GPIO22, 460800 bodow`, a przy starcie także logi ESP-IDF. Na ESP32-C6 konsola jest na gnieździe mostka USB-UART (piny z nadrukiem TX/RX) i na wbudowanym porcie USB, na ESP32-C5 tylko na wbudowanym porcie USB. Baner potwierdza, że firmware jest wgrany i działa, oraz na których pinach rozmawia z bramką; nie potwierdza przewodów: przy starcie bramki i nawiązaniu łącza na konsoli radia nie pojawia się nic poza banerem, więc nie da się z niej odczytać, czy ramki od bramki dochodzą. Na samych liniach do bramki tekstu nie ma (to protokół binarny). Obrazy radia wgrane przed wersją 0.1.20 nie wypisują nic. Baner sprawdzony 10.12.2026 na ESP32-C6; obraz dla ESP32-C5 jest zbudowany, ale niesprawdzony na sprzęcie.
+
+Radio można wgrać ponownie i zresetować przy pracującej bramce: w próbie z 10.12.2026 (C6) bramka sama wznowiła łączność, bez restartu.
 
 ## W które gniazdo USB wpiąć płytki?
 

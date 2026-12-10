@@ -28,7 +28,7 @@ Wszystkie linie są połączone **bezpośrednio** (bez rezystorów szeregowych);
 - Zasilasz **jednym kablem USB wpiętym do jednego z devkitów** (np. do S3). Jego pin 5V zasila drugi devkit przez płytkę.
 - **Nigdy nie wpinaj dwóch kabli USB naraz** (do obu devkitów albo devkita i zasilacza). Szyny 5 V są połączone bezpośrednio, bez diod, a nie wiem, czy devkity same blokują prąd na pinie 5V (nie udało się odczytać ich schematów).
 - Używaj **zasilacza USB**, nie portu laptopa: S3 z Wi-Fi i C5 razem zbliżają się do limitu 500 mA.
-- **Linie reset i boot nie mają rezystorów.** Firmware S3 musi ustawić GPIO4 i GPIO5 jako wyjścia typu open-drain albo wejścia (stan spoczynku), inaczej wymusi stan na C5. Dziś bramka ich nie używa. Wgrywanie `ot_rcp` na C5 przez S3 (przyszła funkcja): GPIO5 w dół, impuls GPIO4 w dół i puszczenie, po ok. 100 ms puszczenie GPIO5.
+- **Linie reset i boot nie mają rezystorów.** Firmware S3 musi ustawić GPIO4 i GPIO5 jako wyjścia typu open-drain albo wejścia (stan spoczynku), inaczej wymusi stan na C5. Dziś bramka używa tylko GPIO4: przy starcie i po awarii radia podaje na RST krótki impuls zerujący, wyjściem typu open-drain (`M2S_C5_RST_GPIO` w `gateway/main/app_main.cpp`). GPIO5 nie jest używany. Wgrywanie `ot_rcp` na C5 przez S3 (przyszła funkcja): GPIO5 w dół, impuls GPIO4 w dół i puszczenie, po ok. 100 ms puszczenie GPIO5.
 - Ścieżka 5V ma 0,4 mm (szerzej nie mieści się w szczelinie między padami); wystarcza dla obciążenia obu devkitów.
 
 ## Szablon do sprawdzenia pinoutu (wydruk 1:1)

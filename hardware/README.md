@@ -1,6 +1,6 @@
 # Płytka-nośnik ESP32-S3 + ESP32-C5
 
-Płytka 2-warstwowa (69,5 x 80 mm), na której stoją dwie gotowe płytki deweloperskie: **ESP32-S3-DevKitC-1** i **ESP32-C5-DevKitC-1** (na żeńskich listwach 2,54 mm). Łączy je zgodnie z [okablowaniem bramki](../docs/okablowanie.md), ma wspólną masę, **gniazdo USB-C do zasilania obu płytek** oraz wyprowadzenia **reset i boot układu C5 sterowane z S3**.
+Płytka 2-warstwowa (69,5 x 80 mm), na której stoją dwie gotowe płytki deweloperskie: **ESP32-S3-DevKitC-1** i **ESP32-C5-DevKitC-1** (na żeńskich listwach 2,54 mm). Łączy je zgodnie z [okablowaniem bramki](../docs/okablowanie.md), ma wspólną masę, **gniazdo USB-C do zasilania obu płytek** oraz wyprowadzenia **reset i boot układu C5 sterowane z S3**. Płytka jest zaprojektowana pod C5; radio na ESP32-C6 ma UART na innych pinach (GPIO23/GPIO22) i ten projekt go nie obejmuje.
 
 > **Stan: projekt niesprawdzony na sprzęcie.** Schemat przechodzi ERC bez uwag, a PCB DRC bez błędów, ale nikt jeszcze nie zamówił ani nie zmontował tej płytki. Przed zamówieniem przejdź [listę kontrolną](#przed-zamówieniem-sprawdź) poniżej.
 
@@ -35,7 +35,7 @@ Wycięcia w górnej krawędzi płytki zostawiają wolną strefę pod antenami ob
 | 5V (J1.21) | 5V (J1.14) | zasilanie z szyny przez SS34 |
 | GND | GND | wspólna masa |
 
-Wgrywanie `ot_rcp` na C5 przez S3 (przyszła funkcja): GPIO5 w dół, impuls GPIO4 w dół i puszczenie, po ok. 100 ms puszczenie GPIO5. **GPIO4 i GPIO5 trzeba w firmware S3 ustawić jako wyjścia typu open-drain (lub wejścia w stanie spoczynku)**, inaczej wymuszą stan na C5. Dziś firmware bramki tych pinów nie używa.
+Wgrywanie `ot_rcp` na C5 przez S3 (przyszła funkcja): GPIO5 w dół, impuls GPIO4 w dół i puszczenie, po ok. 100 ms puszczenie GPIO5. **GPIO4 i GPIO5 trzeba w firmware S3 ustawić jako wyjścia typu open-drain (lub wejścia w stanie spoczynku)**, inaczej wymuszą stan na C5. Dziś firmware bramki używa tylko GPIO4: przy starcie i po awarii radia podaje na RST krótki impuls zerujący, wyjściem typu open-drain (`M2S_C5_RST_GPIO` w `gateway/main/app_main.cpp`). GPIO5 nie jest używany.
 
 ## Zamawianie w JLCPCB (z montażem)
 

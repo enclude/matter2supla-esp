@@ -1,13 +1,15 @@
 # Panel WWW i konsola
 
-Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powinien być wystawiany do Internetu**. Adres: IP bramki w sieci lokalnej (z routera) albo `192.168.4.1` w trybie punktu dostępowego `Matter2Supla-XXXX`. Punkt dostępowy włącza się w trzech sytuacjach: bez zapisanej sieci Wi-Fi (po 90 s od startu), w trybie konfiguracji (`m2s cfgmode`) oraz awaryjnie, gdy bramka od startu przez 3 minuty ani razu nie dostała adresu z zapisanej sieci (zmienione hasło, inna nazwa sieci, wyłączony router). W tym ostatnim przypadku bramka pracuje normalnie i dalej próbuje się połączyć, a po połączeniu sama wyłącza punkt dostępowy. Gdy sieć zniknie w czasie pracy (np. restart routera), punktu dostępowego nie ma: bramka czeka na powrót sieci. Na liście urządzeń routera (serwer DHCP) bramka zgłasza się pod tą samą nazwą `Matter2Supla-XXXX` (XXXX to końcówka adresu MAC punktu dostępowego bramki, czyli ta sama co w nazwie jej sieci).
+Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powinien być wystawiany do Internetu**. Adres: IP bramki w sieci lokalnej (z routera) albo `192.168.4.1` w trybie punktu dostępowego `Matter2Supla-XXXX`. Punkt dostępowy włącza się w trzech sytuacjach: bez zapisanej sieci Wi-Fi (po 90 s od startu), w trybie konfiguracji (`m2s cfgmode`) oraz awaryjnie, gdy bramka od startu przez 3 minuty ani razu nie dostała adresu z zapisanej sieci (zmienione hasło, inna nazwa sieci, wyłączony router). W tym ostatnim przypadku bramka pracuje normalnie i dalej próbuje się połączyć, a po połączeniu sama wyłącza punkt dostępowy. Dopóki bramka od startu nie dostała adresu, dane Wi-Fi poprawione na stronie `/` stosuje od razu po „Zapisz” (w ciągu kilku sekund), bez restartu. Gdy sieć zniknie w czasie pracy (np. restart routera), punktu dostępowego nie ma: bramka czeka na powrót sieci. Na liście urządzeń routera (serwer DHCP) bramka zgłasza się pod tą samą nazwą `Matter2Supla-XXXX` (XXXX to końcówka adresu MAC punktu dostępowego bramki, czyli ta sama co w nazwie jej sieci).
+
+Tę samą sieć `Matter2Supla-XXXX` bramka wystawia też w trybie ratunkowym, gdy radio Thread nie odpowiada przy starcie. Pod `192.168.4.1` nie ma wtedy panelu, tylko strona z opisem, co sprawdzić, i przyciskiem „Spróbuj ponownie teraz”; bramka sama ponawia start co 5 min. Szczegóły: [okablowanie.md](okablowanie.md#gdy-radio-nie-odpowiada-tryb-ratunkowy).
 
 ## Strony
 
 | Adres | Funkcja |
 | --- | --- |
 | `/` | ustawienia SUPLA i Wi-Fi (z portu `supla-device`, po polsku): stan urządzenia („Ostatni stan”, wersja, GUID, MAC, czas pracy), „Ustawienia Wi-Fi” (nazwa sieci, hasło, konfiguracja IP: DHCP albo adres statyczny), „Ustawienia SUPLA” (serwer, e-mail, weryfikacja certyfikatu), „Ustawienia MQTT”, przyciski „Zapisz” i „Zapisz i uruchom ponownie” oraz odnośniki do pozostałych stron |
-| `/matter` | lista kanałów ze stanem (odświeżana co 30 s), przyciski „Lokalizuj” (urządzenie miga) i „Zamień w grupę” (pojedyncze światło -> grupa świateł), parowanie (zdjęcie kodu QR aparatem lub z galerii telefonu, kod `MT:...` albo 11-cyfrowy kod ręczny), wybór typu (domyślnie rozpoznawanie automatyczne; m.in. „Roleta na dwóch przekaźnikach”) i kanału dla żarówki, nowa grupa świateł |
+| `/matter` | lista kanałów ze stanem (odświeżana co 30 s; licznik gniazdka pokazuje „brak pomiarów”, dopóki urządzenie nie przysłało żadnej wartości), przyciski „Lokalizuj” (urządzenie miga) i „Zamień w grupę” (pojedyncze światło -> grupa świateł), parowanie (zdjęcie kodu QR aparatem lub z galerii telefonu, kod `MT:...` albo 11-cyfrowy kod ręczny), wybór typu (domyślnie rozpoznawanie automatyczne; m.in. „Roleta na dwóch przekaźnikach”) i kanału dla żarówki, nowa grupa świateł; gdy bramka nie ma jeszcze sieci Thread, zamiast formularza parowania jest przycisk „Utwórz sieć Thread” |
 | `/ota` | aktualizacja firmware: sprawdzenie najnowszej wersji w wydaniach GitHub i aktualizacja jednym przyciskiem; można też podać własny adres HTTPS pliku aplikacji albo wskazać plik aplikacji z dysku. Bramka zapisuje obraz do drugiej partycji OTA i restartuje się; przy błędzie albo awarii zostaje poprzednie firmware. Szczegóły: [aktualizacje.md](aktualizacje.md) |
 | `/zaawansowane` | zamiana i odłączanie urządzeń (np. po awarii), przypisanie sparowanego urządzenia do kanałów innego węzła, dodanie kanałów urządzeniu sparowanemu bez kanału (rozpoznanie typu albo roleta na dwóch przekaźnikach), przypisanie żarówek do grup świateł, lokalne nazwy kanałów; pod numerem węzła marka, model i wersja firmware urządzenia (odczytane z urządzenia po połączeniu, zapamiętane w bramce); szczegóły w [urzadzenia.md](urzadzenia.md#zamiana-i-odłączanie-urządzeń) |
 | `/akcje` | akcje lokalne. Czujniki: reguły „zmiana stanu czujnika zalania, ruchu albo otwarcia -> kanał i akcja” (dodawanie, wyłączanie, próba, usuwanie). Piloty: dla każdego gestu wybór kanału i akcji, nazwa pilota, stan (połączenie, bateria, ostatni gest), „Lokalizuj”, usunięcie pilota. Sekcje są domyślnie zwinięte; rozwija je kliknięcie w nagłówek albo „Rozwiń”, a przeglądarka pamięta rozwinięte. Odnośnik „Akcje” pojawia się w nawigacji po sparowaniu pierwszego pilota albo czujnika zalania, ruchu lub otwarcia; szczegóły w [urzadzenia.md](urzadzenia.md#piloty-i-akcje-lokalne) |
@@ -17,6 +19,10 @@ Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powin
 | `/dev` | strona ukryta (bez odnośnika w nawigacji, otwiera się po wpisaniu adresu): dane diagnostyczne bramki w jednym pliku tekstowym - wersja, przyczyna startu, pamięć, Wi-Fi, Thread, stan SUPLA, historia startów, kanały, urządzenia (marka i model), grupy, piloty, reguły, ostatnia mapa sieci, zrzut urządzenia, ślad ostatniej awarii i dzienniki (bieżący, sprzed restartu, ze startu bez Wi-Fi). Szczegóły niżej w sekcji [Dane diagnostyczne](#dane-diagnostyczne-dev) |
 
 ### Zrzuty ekranu
+
+Strona główna (`/`): stan bramki, ustawienia Wi-Fi, SUPLA i MQTT oraz odnośniki do pozostałych stron. Dane sieci i konta na zrzucie są przykładowe:
+
+![Panel: strona główna (SUPLA i Wi-Fi)](img/panel-glowna.png)
 
 Lista kanałów, parowanie i status (`/matter`) na komputerze. Przyciski akcji mieszczą się w jednej linii; „Zamień w grupę” ma obrys, bo zmiana jest nieodwracalna (przed wykonaniem panel pyta o potwierdzenie):
 
@@ -79,7 +85,7 @@ Anonimizacja działa na wzorcach, więc przed wysłaniem przejrzyj podgląd, zw�
 
 ## Hasło
 
-HTTP Basic, użytkownik `admin`. Bez ustawionego hasła każda strona przekierowuje na `/haslo`. Hasło jest przechowywane jako solony skrót SHA-256 (1000 iteracji) w NVS. Po 5 błędnych próbach logowanie jest blokowane na 60 s.
+HTTP Basic, użytkownik `admin`. Bez ustawionego hasła każda strona przekierowuje na `/haslo`. Hasło ma od 8 do 64 znaków i jest przechowywane jako solony skrót SHA-256 (1000 iteracji) w NVS. Po 5 błędnych próbach logowanie jest blokowane na 60 s.
 Reset hasła z konsoli: `matter esp m2s passwd -`.
 
 ## Konsola szeregowa
@@ -108,6 +114,8 @@ Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie komendy zaczynają 
 | `diagnostics mem-dump` | statystyki pamięci |
 
 Konsola jest na porcie USB układu S3 i uruchamia się tylko wtedy, gdy przy starcie bramki na tym porcie jest komputer (bramka czeka na niego do 1,5 s). Przy zasilaniu z ładowarki konsola jest wyłączona do następnego startu, a dziennik jest dostępny w panelu (`/logi`); żeby użyć konsoli, podłącz komputer i zrestartuj bramkę.
+
+Radio Thread (C5 albo C6) ma osobną konsolę (115200 bodów), tylko do odczytu: przy starcie i co 10 s wypisuje linię z wersją ESP-IDF, układem i pinami UART do bramki, a przy starcie także logi ESP-IDF. Na C5 jest na wbudowanym porcie USB, na C6 na gnieździe mostka USB-UART i na wbudowanym porcie USB; patrz [faq.md](faq.md).
 
 **Uwaga:** otwarcie portu konsoli może zresetować płytkę (zależnie od sterownika). Po otwarciu odczekaj ok. 15 s na start; kanały Thread wracają po 70-100 s. Długie linie wysyłaj znak po znaku (przerwa 8 ms), inaczej się gubią.
 
