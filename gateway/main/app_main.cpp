@@ -12,6 +12,7 @@
 #include <nvs_flash.h>
 
 #include "m2s_addr.h"
+#include "m2s_backup.h"
 #include "m2s_devinfo.h"
 #include "m2s_console.h"
 #include "m2s_boot.h"
@@ -181,6 +182,8 @@ extern "C" void app_main()
     esp_log_level_set("NimBLE", ESP_LOG_DEBUG);
     /* Initialize the ESP NVS layer */
     nvs_flash_init();
+    // Kopia zapasowa przyjęta przez panel przed restartem: odtwarzana tutaj, zanim cokolwiek otworzy NVS.
+    m2s::backup_apply_pending();
     m2s::boot_log_start();
     m2s::boot_stage("konsola");
 #if CONFIG_ENABLE_CHIP_SHELL

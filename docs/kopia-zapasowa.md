@@ -1,0 +1,47 @@
+# Kopia zapasowa konfiguracji bramki
+
+Cała konfiguracja bramki leży w pamięci ESP32-S3: sparowane urządzenia Matter i klucze, sieć Thread, tożsamość i ustawienia SUPLA, Wi-Fi, kanały, grupy, piloty, reguły i hasło panelu. Radio Thread (C5 albo C6) nie przechowuje nic. Kopia zapasowa pozwala po awarii albo wymianie S3 odtworzyć bramkę bez ponownego parowania urządzeń.
+
+## Pobranie kopii
+
+Panel, strona **Kopia zapasowa** (`/kopia`, odnośnik na stronie głównej i w „Zaawansowane”), przycisk „Pobierz kopię”. Przeglądarka zapisuje plik `matter2supla-kopia.m2s` (kilka-kilkanaście KB).
+
+- **Pobieraj kopię po każdym parowaniu i większej zmianie.** Urządzeń sparowanych później w starszej kopii nie ma i po odtworzeniu trzeba je dodać ponownie.
+- **Plik nie jest zaszyfrowany.** Zawiera hasło Wi-Fi oraz klucze sieci Thread, Matter i SUPLA. Przechowuj go jak hasło.
+- W kopii nie ma kalibracji radia (jest właściwa dla egzemplarza układu) ani dzienników diagnostycznych.
+
+## Odtworzenie
+
+Odtworzenie zastępuje **całą** konfigurację bramki, dlatego panel pozwala na nie tylko na świeżej bramce: bez utworzonej sieci Thread i bez sparowanych urządzeń. Na bramce z urządzeniami strona pokazuje wyjaśnienie zamiast formularza.
+
+1. Wgraj firmware bramki ze [strony wgrywania](https://matter2supla-esp.zjawa.tech) z zaznaczonym „Erase device” (wersja taka sama albo nowsza niż ta, z której pochodzi kopia).
+2. Połącz się z siecią `Matter2Supla-XXXX`, otwórz `192.168.4.1` i ustaw hasło panelu (dowolne; po odtworzeniu wraca hasło z kopii).
+3. Otwórz `/kopia`, wybierz plik `.m2s` i kliknij „Wyślij plik i odtwórz”.
+4. Bramka sprawdza plik, uruchamia się ponownie i odtwarza konfigurację. Potem łączy się z siecią Wi-Fi zapisaną w kopii i jest dostępna pod adresem z tej sieci, z hasłem panelu z kopii.
+
+Zasady:
+
+- **Stara i nowa bramka nie mogą działać jednocześnie.** Miałyby tę samą tożsamość w Matter, Thread i SUPLA.
+- **Sieci Thread nie twórz przed odtworzeniem.** Po kliknięciu „Utwórz sieć Thread” import jest już zablokowany.
+- Plik uszkodzony, ucięty albo pochodzący z nowszego firmware bramka odrzuca i nic nie zmienia.
+- Odtworzenie wymaga działającego radia: w trybie ratunkowym panel nie jest dostępny.
+
+## Jak to działa
+
+Plik to lista wpisów NVS (przestrzenie `chip-config`, `chip-counters`, `CHIP_KVS`, `openthread`, `nvs.net80211`, `supla`, `m2s`) z nagłówkiem (wersja formatu i firmware) i sumą SHA-256 na końcu. Pomijane są przestrzeń `phy` i klucze `bootlog`, `bootlog2`, `bootfail`, `rstlog` z przestrzeni `m2s`.
+
+Import ma dwa etapy, żeby nie zapisywać NVS pod pracującym Matter i Thread. Panel zapisuje plik w nieużywanej partycji OTA i sprawdza go (struktura, suma, wersja). Dopiero poprawny plik dostaje znacznik i bramka restartuje się. Przy starcie, zanim cokolwiek otworzy NVS, bramka jeszcze raz sprawdza plik, kasuje NVS i zapisuje wpisy z kopii. Znacznik znika na końcu, więc po zaniku zasilania w trakcie odtwarzanie powtarza się przy następnym starcie. Kod: `gateway/main/m2s_backup.cpp`.
+
+Pamięć: plik jest wysyłany i odbierany porcjami, bufory są w PSRAM; wolna pamięć wewnętrzna się nie zmienia.
+
+## Stan sprawdzenia
+
+Sprawdzone 10.12.2026 na jednej bramce (ESP32-S3-DevKitC-1 N16R8, radio na ESP32-C6, jedno gniazdko IKEA GRILLPLATS z licznikiem): pobranie kopii, wymazanie konfiguracji, odtworzenie z pliku. Po odtworzeniu (116 wpisów, ok. 1 s) bramka wróciła do Wi-Fi i SUPLA, została liderem sieci Thread, a gniazdko zgłosiło się po ok. 1,5 min i raportowało pomiary bez ponownego parowania. Pliki uszkodzony, ucięty, z nowszą wersją firmware i przypadkowy zostały odrzucone, a import na bramce z siecią Thread został odmówiony.
+
+Niesprawdzone:
+
+- import przez punkt dostępowy bramki (`192.168.4.1`): w próbie hasło panelu i Wi-Fi ustawiono z konsoli szeregowej, a plik wysłano przez sieć lokalną,
+- odtworzenie na **innym egzemplarzu** S3 (inny adres MAC; bramka dostanie wtedy inną nazwę hosta i zwykle inny adres IP),
+- odtworzenie starszej kopii po dłuższej pracy bramki (urządzenia Thread pamiętają nowsze liczniki ramek; spodziewane jest ponowne dołączenie, ale tego nie próbowano),
+- zanik zasilania w trakcie odtwarzania,
+- bramka z wieloma urządzeniami, grupami i pilotami.

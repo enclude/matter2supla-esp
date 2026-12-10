@@ -8,6 +8,7 @@ Opis projektu i szybki start są w [głównym README](../README.md). Tu jest spi
 | [panel.md](panel.md) | panel WWW (wszystkie strony i zrzuty), hasło, dziennik, dane diagnostyczne (`/dev`), komendy konsoli |
 | [parowanie.md](parowanie.md) | parowanie z panelu i z konsoli, reset urządzeń |
 | [aktualizacje.md](aktualizacje.md) | wydania GitHub, aktualizacje OTA (z GitHuba, z adresu, z pliku), rollback, jak wydać wersję |
+| [kopia-zapasowa.md](kopia-zapasowa.md) | kopia zapasowa konfiguracji, odtworzenie po wymianie S3, stan sprawdzenia |
 | [okablowanie.md](okablowanie.md) | połączenie S3 i C5 (albo C6), zasilanie, schemat, tryb ratunkowy, gdy radio nie odpowiada |
 | [faq.md](faq.md) | co wgrywa strona wgrywania, rozpoznawanie płytek, ESP32-C6 z mostkiem USB-UART, awaryjny punkt dostępowy, konsola radia |
 | [ble-lacki.md](ble-lacki.md) | łatki ESP-Matter (BLE) i mechanizm budowania |

@@ -44,3 +44,7 @@ Radio można wgrać ponownie i zresetować przy pracującej bramce: w próbie z 
 
 - **S3:** dziennik bramki jest na gnieździe „USB” (wbudowany USB układu), nie na „UART”. Wgrywać można przez dowolne.
 - **Radio:** wgrywać można przez dowolne gniazdo. Do pracy wystarczy samo zasilanie ([okablowanie.md](okablowanie.md#zasilanie-jednym-usb)).
+
+## Padł albo wymieniam ESP32-S3. Czy muszę parować wszystko od nowa?
+
+Nie, jeśli masz plik kopii zapasowej pobrany z panelu (strona „Kopia zapasowa”). Na nowy S3 wgrywasz firmware z opcją „Erase device”, ustawiasz hasło panelu i na stronie `/kopia` odtwarzasz konfigurację z pliku: [kopia-zapasowa.md](kopia-zapasowa.md). Bez kopii urządzenia trzeba zresetować i sparować ponownie. Wymiana samego radia (C5 albo C6) kopii nie wymaga, bo radio nie przechowuje ustawień.

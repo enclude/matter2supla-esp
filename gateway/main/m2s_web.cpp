@@ -32,6 +32,7 @@
 
 #include "m2s_addr.h"
 #include "m2s_auth.h"
+#include "m2s_backup.h"
 #include "m2s_boot.h"
 #include "m2s_devinfo.h"
 #include "m2s_mem.h"
@@ -899,7 +900,7 @@ static esp_err_t advanced_get(httpd_req_t* req, void*) {
   if (pair_status().state == PairState::Running) send(req, "<meta http-equiv=refresh content=3>");
   send(req, "</head><body><main><h1>Matter2Supla: zaawansowane</h1>"
             "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a>"
-            "<a class=b href=\"/haslo\">Hasło</a>");
+            "<a class=b href=\"/haslo\">Hasło</a><a class=b href=\"/kopia\">Kopia</a>");
   send_actions_link(req);
   send(req, "</nav>");
   if (g_web_msg[0]) {
@@ -1194,6 +1195,7 @@ static esp_err_t ota_get(httpd_req_t* req, void*) {
 // (base64 w wariancie URL, 5400 B danych na żądanie): upbegin (rozmiar) -> upchunk (offset, dane) ... -> upend.
 static struct {
   bool active;
+  bool import;  // true: import kopii zapasowej (bez uchwytu OTA), false: aktualizacja firmware
   esp_ota_handle_t handle;
   const esp_partition_t* part;
   size_t size, written;
@@ -1203,7 +1205,7 @@ static struct {
 constexpr size_t kUpB64 = 7300, kUpBin = 5500;
 
 static void upload_abort() {
-  if (g_up.active) esp_ota_abort(g_up.handle);
+  if (g_up.active && !g_up.import) esp_ota_abort(g_up.handle);
   free(g_up.b64);
   free(g_up.bin);
   g_up = {};
@@ -1216,6 +1218,21 @@ static esp_err_t upload_reply(httpd_req_t* req, bool ok, const char* text) {
   }
   httpd_resp_set_type(req, "text/plain; charset=utf-8");
   return httpd_resp_send(req, text, HTTPD_RESP_USE_STRLEN);
+}
+
+// Kawałek pliku z żądania (pola "off" i "d") do g_up.bin. Zwraca nullptr albo komunikat błędu.
+static const char* upload_take_chunk(const Supla::EspIdfWebServer::CustomPostRequest& post, size_t* len) {
+  char off[16] = {};
+  post.getValue("off", off, sizeof(off));
+  if (strtoul(off, nullptr, 10) != g_up.written) return "Kawałek pliku poza kolejnością.";
+  if (!post.getValue("d", g_up.b64, kUpB64 - 4)) return "Za duży albo pusty kawałek pliku.";
+  size_t n = strlen(g_up.b64);
+  for (size_t i = 0; i < n; i++) g_up.b64[i] = g_up.b64[i] == '-' ? '+' : (g_up.b64[i] == '_' ? '/' : g_up.b64[i]);
+  while (n % 4) g_up.b64[n++] = '=';
+  *len = 0;
+  if (mbedtls_base64_decode(g_up.bin, kUpBin, len, reinterpret_cast<const unsigned char*>(g_up.b64), n) != 0 || *len == 0)
+    return "Uszkodzony kawałek pliku.";
+  return nullptr;
 }
 
 static esp_err_t upload_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, const char* action) {
@@ -1236,18 +1253,10 @@ static esp_err_t upload_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
     ESP_LOGI(TAG, "aktualizacja z pliku: %u B do partycji %s", (unsigned)g_up.size, g_up.part->label);
     return upload_reply(req, true, "ok");
   }
-  if (!g_up.active) return upload_reply(req, false, "Wysyłanie nie zostało rozpoczęte (odśwież stronę i spróbuj ponownie).");
+  if (!g_up.active || g_up.import) return upload_reply(req, false, "Wysyłanie nie zostało rozpoczęte (odśwież stronę i spróbuj ponownie).");
   if (strcmp(action, "upchunk") == 0) {
-    char off[16] = {};
-    post.getValue("off", off, sizeof(off));
-    if (strtoul(off, nullptr, 10) != g_up.written) return upload_reply(req, false, "Kawałek pliku poza kolejnością.");
-    if (!post.getValue("d", g_up.b64, kUpB64 - 4)) return upload_reply(req, false, "Za duży albo pusty kawałek pliku.");
-    size_t n = strlen(g_up.b64);
-    for (size_t i = 0; i < n; i++) g_up.b64[i] = g_up.b64[i] == '-' ? '+' : (g_up.b64[i] == '_' ? '/' : g_up.b64[i]);
-    while (n % 4) g_up.b64[n++] = '=';
     size_t len = 0;
-    if (mbedtls_base64_decode(g_up.bin, kUpBin, &len, reinterpret_cast<const unsigned char*>(g_up.b64), n) != 0 || len == 0)
-      return upload_reply(req, false, "Uszkodzony kawałek pliku.");
+    if (const char* e = upload_take_chunk(post, &len)) return upload_reply(req, false, e);
     if (g_up.written == 0) {
       // Nagłówek obrazu (24 B) + nagłówek segmentu (8 B), potem opis aplikacji. Pełny obraz (z bootloaderem) go tu nie ma.
       const esp_app_desc_t* desc = reinterpret_cast<const esp_app_desc_t*>(g_up.bin + 32);
@@ -1271,6 +1280,129 @@ static esp_err_t upload_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
   ota_set(2, "Firmware z pliku zapisany. Bramka restartuje się za chwilę.");
   schedule_restart(3000);
   return upload_reply(req, true, "Firmware zapisany. Bramka restartuje się; strona odświeży się sama.");
+}
+
+// ---- kopia zapasowa (/kopia) -------------------------------------------------------------------------------------------------
+
+// Import jest dozwolony tylko na bramce bez sieci Thread i bez urządzeń: odtworzenie kasuje całą konfigurację.
+static const char* import_blocked() {
+  if (thread_active()) return "bramka ma już utworzoną sieć Thread";
+  uint64_t spare[1];
+  if (registry_count() > 0 || group_count() > 0 || remote_count() > 0 || spare_list(spare, 1) > 0) return "bramka ma już sparowane urządzenia";
+  return nullptr;
+}
+
+static bool backup_chunk(void* ctx, const uint8_t* data, size_t len) {
+  return httpd_resp_send_chunk(static_cast<httpd_req_t*>(ctx), reinterpret_cast<const char*>(data), len) == ESP_OK;
+}
+
+static esp_err_t backup_file_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "application/octet-stream");
+  httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"matter2supla-kopia.m2s\"");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  // Przerwany eksport zamyka połączenie bez końcowej sumy, więc takiego pliku import nie przyjmie.
+  if (!backup_export(backup_chunk, req)) return ESP_FAIL;
+  return httpd_resp_send_chunk(req, nullptr, 0);
+}
+
+static esp_err_t backup_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  send(req, kHead);
+  send(req, "</head><body><main><h1>Matter2Supla: kopia zapasowa</h1>"
+            "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a>"
+            "<a class=b href=\"/zaawansowane\">Zaawansowane</a></nav>");
+  if (backup_restored() != 0) {
+    char msg[120];
+    if (backup_restored() > 0)
+      snprintf(msg, sizeof(msg), "<div class=box><p class=ok>Przy tym starcie odtworzono kopię zapasową (%d wpisów).</p></div>", backup_restored());
+    else
+      snprintf(msg, sizeof(msg), "<div class=box><p class=err>Odtworzenie kopii zapasowej przy tym starcie nie powiodło się.</p></div>");
+    send(req, msg);
+  }
+  send(req, "<div class=box><h2>Pobierz kopię</h2><p>Plik zawiera całą konfigurację bramki: sparowane urządzenia Matter, sieć Thread, "
+            "ustawienia SUPLA i Wi-Fi, kanały, grupy, piloty, reguły i hasło panelu. Pobieraj ją po każdym parowaniu: urządzeń "
+            "dodanych później w starszej kopii nie będzie.</p>"
+            "<p><a class=b href=\"/kopia.m2s\" download=\"matter2supla-kopia.m2s\">Pobierz kopię</a></p>"
+            "<p class=muted><b>Plik nie jest zaszyfrowany</b>: zawiera hasło Wi-Fi oraz klucze sieci Thread, Matter i SUPLA. "
+            "Przechowuj go jak hasło.</p></div><div class=box><h2>Odtwórz z kopii</h2>");
+  const char* blocked = import_blocked();
+  if (blocked) {
+    send(req, "<p>Odtworzenie jest możliwe tylko na świeżo zainstalowanej bramce, a ta ");
+    send(req, blocked);
+    send(req, ". Żeby odtworzyć kopię, wgraj firmware ze strony wgrywania z opcją „Erase device”.</p></div>");
+  } else {
+    send(req, "<form onsubmit=\"return false\">");
+    send_csrf(req);
+    send(req,
+         "<p>Plik kopii (<b>.m2s</b>)<input type=file id=upf accept=\".m2s\"></p>"
+         "<button type=button id=upb>Wyślij plik i odtwórz</button></form>"
+         "<p id=ups class=muted>Bramka zastąpi całą swoją konfigurację zawartością kopii i uruchomi się ponownie. Po odtworzeniu "
+         "obowiązuje hasło panelu z kopii, a bramka łączy się z siecią Wi-Fi zapisaną w kopii.</p>"
+         "<p class=muted>Bramka, z której pochodzi kopia, nie może działać jednocześnie z tą: miałyby tę samą tożsamość w Matter, "
+         "Thread i SUPLA.</p></div>"
+         "<script>(function(){var f=document.getElementById('upf'),b=document.getElementById('upb'),s=document.getElementById('ups'),"
+         "T=document.querySelector('input[name=csrf]').value;"
+         "function post(o){var p='csrf='+T;for(var k in o)p+='&'+k+'='+o[k];return fetch('/kopia',{method:'POST',"
+         "headers:{'Content-Type':'application/x-www-form-urlencoded'},body:p}).then(function(r){return r.text().then(function(t){"
+         "if(!r.ok)throw new Error(t||('HTTP '+r.status));return t})})}"
+         "b.onclick=function(){var x=f.files[0];if(!x){s.textContent='Wybierz plik.';return}"
+         "if(!confirm('Zastąpić całą konfigurację bramki zawartością kopii?'))return;b.disabled=true;s.className='muted';"
+         "x.arrayBuffer().then(function(ab){var u=new Uint8Array(ab),C=5400,o=0;"
+         "function step(){if(o>=u.length)return post({action:'impend'}).then(function(t){s.className='ok';s.textContent=t});"
+         "var e=Math.min(o+C,u.length),n='';for(var i=o;i<e;i++)n+=String.fromCharCode(u[i]);"
+         "var d=btoa(n).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=/g,'');"
+         "return post({action:'impchunk',off:o,d:d}).then(function(){o=e;"
+         "s.textContent='Wysyłanie: '+Math.round(o/1024)+' z '+Math.round(u.length/1024)+' KB';return step()})}"
+         "return post({action:'impbegin',size:u.length}).then(step)}).catch(function(e){s.className='err';"
+         "s.textContent='Błąd: '+e.message;b.disabled=false})}})();</script>");
+  }
+  send(req, "</main></body></html>");
+  return httpd_resp_sendstr_chunk(req, nullptr);
+}
+
+static esp_err_t backup_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, void*) {
+  char action[12] = {};
+  post.getValue("action", action, sizeof(action));
+  static char reason[120];
+  if (const char* blocked = import_blocked()) {
+    snprintf(reason, sizeof(reason), "Odtworzenie niedostępne: %s.", blocked);
+    return upload_reply(req, false, reason);
+  }
+  if (strcmp(action, "impbegin") == 0) {
+    if (g_ota_state == 1) return upload_reply(req, false, "Trwa aktualizacja firmware.");
+    upload_abort();  // porzucone wcześniejsze wysyłanie (także aktualizacji z pliku)
+    char sz[16] = {};
+    post.getValue("size", sz, sizeof(sz));
+    g_up.size = strtoul(sz, nullptr, 10);
+    if (const char* e = backup_stage_begin(g_up.size)) return upload_reply(req, false, e);
+    g_up.b64 = static_cast<char*>(heap_caps_malloc(kUpB64, MALLOC_CAP_SPIRAM));
+    g_up.bin = static_cast<uint8_t*>(heap_caps_malloc(kUpBin, MALLOC_CAP_SPIRAM));
+    if (!g_up.b64 || !g_up.bin) return upload_reply(req, false, "Brak pamięci.");
+    g_up.active = g_up.import = true;
+    ESP_LOGI(TAG, "import kopii zapasowej: %u B", (unsigned)g_up.size);
+    return upload_reply(req, true, "ok");
+  }
+  if (!g_up.active || !g_up.import) return upload_reply(req, false, "Wysyłanie nie zostało rozpoczęte (odśwież stronę i spróbuj ponownie).");
+  if (strcmp(action, "impchunk") == 0) {
+    size_t len = 0;
+    if (const char* e = upload_take_chunk(post, &len)) return upload_reply(req, false, e);
+    if (g_up.written + len > g_up.size) return upload_reply(req, false, "Plik dłuższy niż zapowiedziany.");
+    if (const char* e = backup_stage_write(g_up.written, g_up.bin, len)) return upload_reply(req, false, e);
+    g_up.written += len;
+    return upload_reply(req, true, "ok");
+  }
+  if (strcmp(action, "impend") != 0) return upload_reply(req, false, "Nieznana akcja.");
+  if (g_up.written != g_up.size) return upload_reply(req, false, "Plik niekompletny.");
+  char version[kBackupVersionLen] = {};
+  if (const char* e = backup_stage_verify(g_up.size, version)) return upload_reply(req, false, e);
+  if (version_newer(version, current_version())) {
+    snprintf(reason, sizeof(reason), "Kopia pochodzi z nowszego firmware (%s). Najpierw zaktualizuj bramkę.", version);
+    return upload_reply(req, false, reason);
+  }
+  if (const char* e = backup_stage_commit(g_up.size)) return upload_reply(req, false, e);
+  upload_abort();
+  schedule_restart(3000);
+  return upload_reply(req, true, "Kopia przyjęta. Bramka uruchamia się ponownie i odtwarza konfigurację; potem połącz się z nią pod adresem z sieci zapisanej w kopii.");
 }
 
 static esp_err_t ota_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, void*) {
@@ -2285,7 +2417,8 @@ class M2sLinks : public Supla::HtmlElement {
     sender->send("<a class=\"wide-link\" href=\"/mapa\">Mapa sieci Thread</a>");
     sender->send("<a class=\"wide-link\" href=\"/matter\">Matter: urządzenia i parowanie</a>"
                  "<a class=\"wide-link\" href=\"/ota\">Aktualizacja firmware</a>"
-                 "<a class=\"wide-link\" href=\"/haslo\">Hasło panelu</a>");
+                 "<a class=\"wide-link\" href=\"/haslo\">Hasło panelu</a>"
+                 "<a class=\"wide-link\" href=\"/kopia\">Kopia zapasowa</a>");
   }
 };
 
@@ -2305,6 +2438,8 @@ static Supla::EspIdfWebServer::CustomPage g_page_dev_private;
 static Supla::EspIdfWebServer::CustomPage g_page_dev_dump_status;
 static Supla::EspIdfWebServer::CustomPage g_page_dev_dump;
 static Supla::EspIdfWebServer::CustomPage g_page_dev_coredump;
+static Supla::EspIdfWebServer::CustomPage g_page_backup;
+static Supla::EspIdfWebServer::CustomPage g_page_backup_file;
 
 void web_register(Supla::EspIdfWebServer* server) {
   g_server = server;
@@ -2362,6 +2497,13 @@ void web_register(Supla::EspIdfWebServer* server) {
   g_page_dev_dump.uri = "/dev/zrzut.json";
   g_page_dev_dump.getHandler = dev_dump_get;
   if (!server->registerCustomPage(&g_page_dev_dump)) ESP_LOGW(TAG, "nie zarejestrowano /dev/zrzut.json");
+  g_page_backup.uri = "/kopia";
+  g_page_backup.getHandler = backup_get;
+  g_page_backup.postHandler = backup_post;
+  if (!server->registerCustomPage(&g_page_backup)) ESP_LOGW(TAG, "nie zarejestrowano /kopia");
+  g_page_backup_file.uri = "/kopia.m2s";
+  g_page_backup_file.getHandler = backup_file_get;
+  if (!server->registerCustomPage(&g_page_backup_file)) ESP_LOGW(TAG, "nie zarejestrowano /kopia.m2s");
   if (!server->registerCustomPage(&g_page_advanced)) ESP_LOGW(TAG, "nie zarejestrowano /zaawansowane");
   if (!server->registerCustomPage(&g_page_haslo)) ESP_LOGW(TAG, "nie zarejestrowano /haslo");
   if (!server->registerCustomPage(&g_page_jsqr)) ESP_LOGW(TAG, "nie zarejestrowano /jsqr.js");

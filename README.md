@@ -54,7 +54,9 @@ Poza kanałami bramka ma:
 - **konsolę szeregową** z komendami `matter esp m2s ...` (gdy przy starcie do portu USB S3 podłączony jest komputer),
 - **grupy świateł**: jeden kanał SUPLA dla kilku żarówek; patrz [docs/urzadzenia.md](docs/urzadzenia.md#grupy-świateł-wiele-żarówek-w-jednym-kanale).
 
-Nie ma jeszcze: kopii zapasowych ustawień, podpisu obrazów OTA.
+Kopia zapasowa konfiguracji (pobranie pliku i odtworzenie na świeżej bramce): [docs/kopia-zapasowa.md](docs/kopia-zapasowa.md).
+
+Nie ma jeszcze: podpisu obrazów OTA.
 
 ## Połączenie płytek
 
@@ -89,6 +91,7 @@ Układ pamięci flash: aplikacja `ota_0` od `0x30000` (4 MB) i `ota_1` od `0x430
 | [docs/urzadzenia.md](docs/urzadzenia.md) | obsługiwane urządzenia, mapowanie na kanały SUPLA, ograniczenia |
 | [docs/panel.md](docs/panel.md) | panel WWW, hasło, OTA, komendy konsoli |
 | [docs/aktualizacje.md](docs/aktualizacje.md) | wydania GitHub, aktualizacje OTA, rollback, jak wydać wersję |
+| [docs/kopia-zapasowa.md](docs/kopia-zapasowa.md) | kopia zapasowa konfiguracji i odtworzenie po wymianie S3 |
 | [docs/parowanie.md](docs/parowanie.md) | parowanie z panelu i z konsoli, reset urządzeń |
 | [docs/okablowanie.md](docs/okablowanie.md) | połączenie S3 i C5 (albo C6), zasilanie, schemat, tryb ratunkowy, gdy radio nie odpowiada |
 | [docs/faq.md](docs/faq.md) | co wgrywa strona wgrywania, rozpoznawanie płytek, ESP32-C6 z mostkiem USB-UART, awaryjny punkt dostępowy, konsola radia |
