@@ -43,7 +43,9 @@ enum MeterValue { kMeterVoltage = 1, kMeterCurrent = 2, kMeterPower = 3, kMeterE
 
 void matter_set_callbacks(const MatterCallbacks& callbacks);
 esp_err_t matter_subscribe_onoff(uint64_t node, uint16_t endpoint);
-// Subskrypcja pomiarów (klastry 0x0090 i 0x0091) na danym endpoincie.
+// Gniazdko z licznikiem: jedna subskrypcja OnOff (wszystkie endpointy węzła) i pomiarów (klastry 0x0090 i 0x0091 na danym endpoincie).
+// Obsługuje też przekaźnik tego węzła, więc osobnej subskrypcji OnOff się dla niego nie zakłada. Nic nie robi, gdy poprzednie
+// żądanie dla tego węzła jeszcze czeka na połączenie.
 esp_err_t matter_subscribe_meter(uint64_t node, uint16_t endpoint);
 // Jedna subskrypcja pomiarów (atrybut MeasuredValue wszystkich klastrów, wszystkie endpointy węzła): temperatura, wilgotność, CO2, PM2.5.
 // Jedna subskrypcja całego węzła (wszystkie endpointy, klastry i atrybuty): urządzenia dopuszczają niewiele subskrypcji na fabric

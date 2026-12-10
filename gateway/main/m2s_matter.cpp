@@ -36,7 +36,38 @@ constexpr uint32_t kAttrColorMode = 0x0008;
 constexpr uint32_t kClusterIdentify = 0x0003;
 constexpr uint32_t kCmdIdentify = 0x00;
 
+// Żądania subskrypcji gniazdek z licznikiem, które czekają na połączenie z węzłem. Bez tego ponawianie co 30 s (Thread składa się
+// po starcie 70-100 s) ustawiało w kolejce kilka kompletów naraz i gniazdko dostawało zduplikowane subskrypcje na dwóch sesjach.
+constexpr int64_t kMeterPendingTimeoutUs = 120 * 1000000LL;
+struct MeterPending {
+  uint64_t node;
+  int64_t since_us;
+};
+static MeterPending g_meter_pending[16] = {};
+
+// Zwraca false, gdy żądanie dla tego węzła jeszcze trwa. Wywoływane z blokadą stosu Matter.
+static bool MeterPendingBegin(uint64_t node) {
+  const int64_t now = esp_timer_get_time();
+  MeterPending* slot = nullptr;
+  for (auto& p : g_meter_pending) {
+    if (p.node == node) {
+      if (now - p.since_us < kMeterPendingTimeoutUs) return false;
+      slot = &p;
+      break;
+    }
+    if (p.node == 0 && slot == nullptr) slot = &p;
+  }
+  if (slot != nullptr) *slot = {node, now};
+  return true;  // brak miejsca w tablicy: wysyłamy bez blokady, jak dawniej
+}
+
+static void MeterPendingEnd(uint64_t node) {
+  for (auto& p : g_meter_pending)
+    if (p.node == node) p = {};
+}
+
 static void ReportOnline(uint64_t node, bool online) {
+  MeterPendingEnd(node);  // każda odpowiedź (nawiązanie, zakończenie, błąd połączenia) kończy oczekiwanie
   if (g_callbacks.on_online) g_callbacks.on_online(node, online);
 }
 
@@ -107,25 +138,47 @@ static void OnMeterAttr(uint64_t n, const chip::app::ConcreteDataAttributePath& 
   }
 }
 
-static esp_err_t SubscribeCluster(uint64_t node, uint16_t endpoint, uint32_t cluster) {
+// Gniazdko z licznikiem: jedna subskrypcja z trzema ścieżkami (OnOff na wszystkich endpointach, pomiary mocy i energii na endpoincie
+// licznika). Urządzenia dopuszczają niewiele subskrypcji na fabric (specyfikacja gwarantuje 3); osobne subskrypcje przekaźnika, mocy
+// i energii na GRILLPLATS zrywały się albo nie dochodziły wcale, a licznik pokazywał same zera.
+esp_err_t matter_subscribe_meter(uint64_t node, uint16_t endpoint) {
+  if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
+  esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
+  if (!MeterPendingBegin(node)) return ESP_OK;  // poprzednie żądanie jeszcze czeka na połączenie
+  chip::Platform::ScopedMemoryBufferWithSize<chip::app::AttributePathParams> attrs;
+  chip::Platform::ScopedMemoryBufferWithSize<chip::app::EventPathParams> events;
+  attrs.Alloc(3);
+  if (!attrs.Get()) {
+    MeterPendingEnd(node);
+    return ESP_ERR_NO_MEM;
+  }
+  attrs[0] = chip::app::AttributePathParams(chip::kInvalidEndpointId, kClusterOnOff, kAttrOnOff);  // kInvalidEndpointId = każdy endpoint
+  attrs[1] = chip::app::AttributePathParams(endpoint, kClusterPower);
+  attrs[2] = chip::app::AttributePathParams(endpoint, kClusterEnergy);
+  attribute_report_cb_t on_attr = [](uint64_t n, const chip::app::ConcreteDataAttributePath& path, chip::TLV::TLVReader* data,
+                                     const chip::app::StatusIB& status) {
+    if (path.mClusterId == kClusterOnOff) {
+      bool on = false;
+      if (data != nullptr && status.IsSuccess() && path.mAttributeId == kAttrOnOff && data->Get(on) == CHIP_NO_ERROR && g_callbacks.on_onoff)
+        g_callbacks.on_onoff(n, path.mEndpointId, on);
+      return;
+    }
+    OnMeterAttr(n, path, data, status);
+  };
   auto* cmd = chip::Platform::New<subscribe_command>(
-      node, endpoint, cluster, kAnyAttribute, SUBSCRIBE_ATTRIBUTE,
-      /*min_interval=*/static_cast<uint16_t>(1), /*max_interval=*/static_cast<uint16_t>(60),
-      /*auto_resubscribe=*/true, attribute_report_cb_t(OnMeterAttr), /*event_cb=*/event_report_cb_t(),
+      node, std::move(attrs), std::move(events), /*min_interval=*/static_cast<uint16_t>(1), /*max_interval=*/static_cast<uint16_t>(60),
+      /*auto_resubscribe=*/true, on_attr, /*event_cb=*/event_report_cb_t(),
       /*established=*/+[](uint64_t n, uint32_t) { ReportOnline(n, true); },
       /*terminated=*/+[](uint64_t n, uint32_t) { ReportOnline(n, false); },
       on_connect_failure_cb_t([](void*, const chip::ScopedNodeId& id, CHIP_ERROR) { ReportOnline(id.GetNodeId(), false); }),
       /*keep_subscription=*/true);
-  if (cmd == nullptr) return ESP_ERR_NO_MEM;
-  return cmd->send_command();
-}
-
-esp_err_t matter_subscribe_meter(uint64_t node, uint16_t endpoint) {
-  if (node == 0) return ESP_ERR_INVALID_ARG;  // kanał odłączony (wolny)
-  esp_matter::lock::ScopedChipStackLock lock(portMAX_DELAY);
-  esp_err_t a = SubscribeCluster(node, endpoint, kClusterPower);
-  esp_err_t b = SubscribeCluster(node, endpoint, kClusterEnergy);
-  return a != ESP_OK ? a : b;
+  if (cmd == nullptr) {
+    MeterPendingEnd(node);
+    return ESP_ERR_NO_MEM;
+  }
+  esp_err_t err = cmd->send_command();
+  if (err != ESP_OK) MeterPendingEnd(node);
+  return err;
 }
 
 static void OnLightAttr(uint64_t n, const chip::app::ConcreteDataAttributePath& path, chip::TLV::TLVReader* data,
@@ -233,6 +286,8 @@ static void OnNodeAttr(uint64_t n, const chip::app::ConcreteDataAttributePath& p
   } else if (path.mClusterId == kClusterOnOff && path.mAttributeId == kAttrOnOff) {
     bool on = false;
     if (data->Get(on) == CHIP_NO_ERROR && g_callbacks.on_onoff) g_callbacks.on_onoff(n, path.mEndpointId, on);
+  } else if (path.mClusterId == kClusterPower || path.mClusterId == kClusterEnergy) {
+    OnMeterAttr(n, path, data, status);  // węzeł z czujnikiem i licznikiem jednocześnie
   } else {
     OnSensorAttr(n, path, data, status);
   }

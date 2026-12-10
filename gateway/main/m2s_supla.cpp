@@ -634,6 +634,10 @@ class MatterMeter : public Supla::Sensor::ElectricityMeter {
   void setOnline(bool online) { online_.store(online); }
   bool online() const { return online_.load(); }
   void describe(char* buf, size_t size) const {
+    if (seen_.load() == 0) {  // subskrypcja działa, ale urządzenie nie przysłało jeszcze żadnego pomiaru
+      snprintf(buf, size, "brak pomiarów");
+      return;
+    }
     snprintf(buf, size, "%.1f V, %.3f A, %.1f W, %.3f kWh", voltage_mV_.load() / 1000.0, current_mA_.load() / 1000.0,
              power_mW_.load() / 1000.0, energy_mWh_.load() / 1000000.0);
   }
@@ -1929,8 +1933,13 @@ static void supla_task(void*) {
           }
           continue;
         }
+        // Węzeł z licznikiem (gniazdko): jedna subskrypcja zakładana przy wpisie licznika obsługuje też jego przekaźnik.
+        bool node_has_meter = false;
+        for (int k = 0; k < g_count; k++) node_has_meter |= g_meters[k] && g_entries[k].node == g_entries[i].node;
         if (g_entries[i].kind == kKindMeter) {
           matter_subscribe_meter(g_entries[i].node, g_entries[i].endpoint);
+        } else if (node_has_meter) {
+          continue;
         } else if (g_entries[i].kind == kKindCover) {
           matter_subscribe_cover(g_entries[i].node, g_entries[i].endpoint);
         } else if (g_entries[i].kind == kKindCoverRelays) {
