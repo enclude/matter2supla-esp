@@ -8,7 +8,7 @@ Parowanie przez BLE z urządzeniami IKEA ujawniło trzy błędy w ESP-Matter 1.6
 | `patches/ble-mtu-already-exchanged.py` | KAJPLATS sam inicjuje wymianę MTU; `ble_gattc_exchange_mtu` zwraca `BLE_HS_EALREADY`, a ESP-Matter traktuje to jako błąd (0xAC) i wyłącza CHIPoBLE |
 | `patches/ble-cancel-connect-guard.py` | po tym błędzie `CancelConnect` kończy się awarią (LoadProhibited) |
 
-Dodatkowo `patches/supla-web-server-mbedtls3.py` (zgodność serwera `supla-device` z mbedTLS 3) i `patches/supla-web-server-auth.py` (hasło panelu: sprawdzanie przy każdym żądaniu).
+Dodatkowo `patches/supla-web-server-mbedtls3.py` (zgodność serwera `supla-device` z mbedTLS 3) i `patches/supla-web-server-auth.py` (hasło panelu: sprawdzanie przy każdym żądaniu) oraz `patches/supla-web-polish.py` (polskie teksty strony głównej panelu i statusów `supla-device`).
 
 ## Pułapka budowania
 

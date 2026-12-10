@@ -25,6 +25,7 @@ docker run --rm -v "$CACHE_MOUNT:/cache" -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/c
   git -C /cache/supla-device checkout -q -f "$SUPLA_DEVICE_REF"
   python3 /patches/supla-web-server-mbedtls3.py /cache/supla-device/extras/porting/esp-idf/esp_idf_web_server.cpp
   python3 /patches/supla-web-server-auth.py /cache/supla-device/extras/porting/esp-idf/esp_idf_web_server.cpp
+  python3 /patches/supla-web-polish.py /cache/supla-device
   export SUPLA_DEVICE_PATH=/cache/supla-device
   # trwały katalog budowy w woluminie (kolejne budowy są przyrostowe)
   mkdir -p /cache/gw && cd /cache/gw

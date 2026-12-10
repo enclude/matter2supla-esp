@@ -6,7 +6,7 @@ Panel działa po HTTP (bez HTTPS, żeby oszczędzić pamięć RAM) i **nie powin
 
 | Adres | Funkcja |
 | --- | --- |
-| `/` | ustawienia SUPLA i Wi-Fi (z portu `supla-device`) |
+| `/` | ustawienia SUPLA i Wi-Fi (z portu `supla-device`, po polsku): stan urządzenia („Ostatni stan”, wersja, GUID, MAC, czas pracy), „Ustawienia Wi-Fi” (nazwa sieci, hasło, konfiguracja IP: DHCP albo adres statyczny), „Ustawienia SUPLA” (serwer, e-mail, weryfikacja certyfikatu), „Ustawienia MQTT”, przyciski „Zapisz” i „Zapisz i uruchom ponownie” oraz odnośniki do pozostałych stron |
 | `/matter` | lista kanałów ze stanem (odświeżana co 30 s), przyciski „Lokalizuj” (urządzenie miga) i „Zamień w grupę” (pojedyncze światło -> grupa świateł), parowanie (zdjęcie kodu QR aparatem lub z galerii telefonu, kod `MT:...` albo 11-cyfrowy kod ręczny), wybór typu (domyślnie rozpoznawanie automatyczne; m.in. „Roleta na dwóch przekaźnikach”) i kanału dla żarówki, nowa grupa świateł |
 | `/ota` | aktualizacja firmware: sprawdzenie najnowszej wersji w wydaniach GitHub i aktualizacja jednym przyciskiem; można też podać własny adres HTTPS pliku aplikacji albo wskazać plik aplikacji z dysku. Bramka zapisuje obraz do drugiej partycji OTA i restartuje się; przy błędzie albo awarii zostaje poprzednie firmware. Szczegóły: [aktualizacje.md](aktualizacje.md) |
 | `/zaawansowane` | zamiana i odłączanie urządzeń (np. po awarii), przypisanie sparowanego urządzenia do kanałów innego węzła, dodanie kanałów urządzeniu sparowanemu bez kanału (rozpoznanie typu albo roleta na dwóch przekaźnikach), przypisanie żarówek do grup świateł, lokalne nazwy kanałów; pod numerem węzła marka, model i wersja firmware urządzenia (odczytane z urządzenia po połączeniu, zapamiętane w bramce); szczegóły w [urzadzenia.md](urzadzenia.md#zamiana-i-odłączanie-urządzeń) |
@@ -58,7 +58,7 @@ Aktualizacja firmware (`/ota`) i hasło panelu (`/haslo`). Pod wersją panel pod
 
 ![Panel: hasło](img/panel-haslo.png)
 
-Strona `/` (ustawienia SUPLA i Wi-Fi) pochodzi z portu `supla-device` i zawiera dane konta, więc nie ma jej na zrzutach.
+Strona `/` (ustawienia SUPLA i Wi-Fi) pochodzi z portu `supla-device` i zawiera dane konta, więc nie ma jej na zrzutach. Biblioteka ma ją po angielsku; polskie teksty (także wpisy „Ostatni stan”: statusy połączenia z siecią i serwerem SUPLA) nakłada przy budowie łatka `patches/supla-web-polish.py`.
 
 ## Dane diagnostyczne (`/dev`)
 
