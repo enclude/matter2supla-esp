@@ -6,6 +6,10 @@ Cała konfiguracja bramki leży w pamięci ESP32-S3: sparowane urządzenia Matte
 
 Panel, strona **Kopia zapasowa** (`/kopia`, odnośnik na stronie głównej i w „Zaawansowane”), przycisk „Pobierz kopię”. Przeglądarka zapisuje plik `matter2supla-kopia.m2s` (kilka-kilkanaście KB).
 
+![Panel: kopia zapasowa](img/panel-kopia.png)
+
+Na zrzucie bramka z utworzoną siecią Thread: odtworzenie jest wtedy niedostępne, a strona to wyjaśnia. Na świeżej bramce w tym miejscu jest wybór pliku i przycisk „Wyślij plik i odtwórz”.
+
 - **Pobieraj kopię po każdym parowaniu i większej zmianie.** Urządzeń sparowanych później w starszej kopii nie ma i po odtworzeniu trzeba je dodać ponownie.
 - **Plik nie jest zaszyfrowany.** Zawiera hasło Wi-Fi oraz klucze sieci Thread, Matter i SUPLA. Przechowuj go jak hasło.
 - W kopii nie ma kalibracji radia (jest właściwa dla egzemplarza układu) ani dzienników diagnostycznych.
