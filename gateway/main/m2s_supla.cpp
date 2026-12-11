@@ -806,6 +806,13 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     int target = absolute > 0 ? absolute : base + delta;
     if (absolute <= 0 && delta < 0 && base <= 0) return false;
     target = target < 1 ? 1 : (target > 100 ? 100 : target);
+    // Bez zmiany (np. dalszy obrót pokrętła przy 100 % albo 1 %): nic nie wysyłamy, zapamiętana wartość zostaje ważna.
+    if (target == base && localIsOn()) {
+      localBright_ = target;
+      localBrightMs_ = now;
+      localBrightValid_ = true;
+      return true;
+    }
     int level = (target * 254 + 50) / 100;
     if (level < 1) level = 1;
     pendLevel_ = level;
@@ -824,6 +831,12 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     const int base = (localTempValid_ && now - localTempMs_ < 3000) ? localTemp_ : temperature();
     int target = next ? (base < 25 ? 50 : (base < 75 ? 100 : 0)) : base + delta;
     target = target < 0 ? 0 : (target > 100 ? 100 : target);
+    if (target == base) {  // skraj zakresu bieli: bez polecenia
+      localTemp_ = target;
+      localTempMs_ = now;
+      localTempValid_ = true;
+      return true;
+    }
     pendMireds_ = static_cast<uint16_t>(kMiredsWarm - (target * (kMiredsWarm - kMiredsCold) + 50) / 100);
     localTemp_ = target;
     localTempMs_ = now;
