@@ -232,8 +232,8 @@ static void send_page_start(httpd_req_t* req, const char* title, const char* cur
   send(req, "<nav class=row>");
   for (const auto& n : kNav) {
     // Akcje lokalne: dopiero gdy jest sparowany pilot albo czujnik.
-    if (strcmp(n.uri, "/akcje") == 0 && !actions_visible()) continue;
     const bool is_cur = cur && strcmp(cur, n.uri) == 0;
+    if (strcmp(n.uri, "/akcje") == 0 && !actions_visible() && !is_cur) continue;
     send(req, is_cur ? "<a class=\"b cur\" aria-current=page href=\"" : "<a class=b href=\"");
     send(req, n.uri);
     send(req, "\">");
