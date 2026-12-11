@@ -42,8 +42,8 @@ Zwykły obraz na innych płytkach C6 (np. DevKitC) niczego nie zmienia: po prób
 | --- | --- | --- |
 | XIAO ESP32-S3, pierwsze wgranie | `gateway-esp32s3-xiao.bin` (od adresu 0) | wydanie GitHub, strona wgrywania (przycisk „XIAO ESP32-S3 (8 MB)”) |
 | XIAO ESP32-S3, aktualizacje | `gateway-esp32s3-app.bin`, ten sam plik co dla DevKitC | panel bramki (`/ota`) |
-| XIAO ESP32-C6, antena na płytce | `ot_rcp-esp32c6-uart.bin` (od adresu 0) | strona wgrywania (przycisk „C5 / C6”) |
-| XIAO ESP32-C6, antena zewnętrzna | `ot_rcp-esp32c6-uart-xiao-ext.bin` (od adresu 0) | strona wgrywania (przycisk „XIAO C6 z anteną zewnętrzną”) |
+| XIAO ESP32-C6, antena na płytce | `ot_rcp-esp32c6-uart.bin` (od adresu 0) | strona wgrywania, krok 1, antena „wewnętrzna” |
+| XIAO ESP32-C6, antena zewnętrzna | `ot_rcp-esp32c6-uart-xiao-ext.bin` (od adresu 0) | strona wgrywania, krok 1, antena „zewnętrzna (gniazdo u.FL)” |
 
 Obraz XIAO S3 różni się od obrazu DevKitC tylko bootloaderem (nagłówek 8 MB flash) i tabelą partycji (`gateway/partitions_m2s_xiao.csv`: sloty aplikacji po 3,875 MB zamiast 4 MB, zrzut awarii od `0x7F0000`). Aplikacja jest ta sama. Firmware rozpoznaje XIAO po rozmiarze slotu aplikacji i wybiera piny do radia (`gateway/main/m2s_board.cpp`), dlatego plik aktualizacji jest jeden dla obu płytek. Budowa (`scripts/build-gateway.sh`) kończy się błędem, gdy aplikacja nie mieści się w slocie XIAO; w wersji 0.1.22 zajmuje 3,19 MB, zostaje 21%.
 
@@ -86,9 +86,36 @@ Obie płytki zgłaszają się tym samym identyfikatorem USB (`303A:1001`), a num
 | 3V3 | 3V3 | **nie łączyć** |
 | D3 (GPIO4) | pole EN na spodzie | opcjonalny reset radia |
 
+```mermaid
+flowchart LR
+  subgraph S3["XIAO ESP32-S3 (bramka)"]
+    S3TX["D5 · GPIO6 (TX)"]
+    S3RX["D4 · GPIO5 (RX)"]
+    S3GND["GND"]
+    S35V["5V"]
+    S33V["3V3"]
+  end
+  subgraph C6["XIAO ESP32-C6 (radio)"]
+    C6RX["D5 · GPIO23 (RX)"]
+    C6TX["D4 · GPIO22 (TX)"]
+    C6GND["GND"]
+    C65V["5V"]
+    C63V["3V3"]
+  end
+  S3TX --> C6RX
+  C6TX --> S3RX
+  S3GND --- C6GND
+  S35V -- "zasilanie, jeden kabel USB" --- C65V
+  S33V -. "nie łączyć" .- C63V
+```
+
 UART 460800 bodów, jak przy pozostałych płytkach. Po stronie C6 to piny zwykłego obrazu radia (GPIO23/GPIO22), więc XIAO C6 nie potrzebuje osobnego obrazu ze względu na piny.
 
 ### Kanapka
+
+![Kanapka XIAO ESP32-S3 i XIAO ESP32-C6: piny listew widziane z góry](../webflasher/site/xiao-kanapka.svg)
+
+Rysunek pokazuje obie płytki naraz (leżą jedna na drugiej): przy każdym pinie jest GPIO bramki i GPIO radia. Ten sam rysunek jest na stronie wgrywania (krok 3).
 
 Listwy obu płytek mają te same pozycje: D0-D6 z jednej strony, 5V, GND, 3V3, D10-D7 z drugiej (schematy i wiki Seeed). Po złożeniu D5 trafia w D5, a D4 w D4, czyli dokładnie tak, jak w tabeli wyżej.
 

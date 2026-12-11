@@ -143,6 +143,11 @@ h2.section { font: 700 22px/1.2 var(--display); margin: 34px 0 4px; }
 .card h3 { font-size: 17px; }
 .kicker { font: 600 12px/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--copper); margin: 0 0 8px; }
 .card > p:last-child, .card > ol:last-child { margin-bottom: 0; }
+.choice { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px 12px; margin: 14px 0 0; }
+.choice legend { font: 600 12px/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 0 6px; }
+.choice label { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; cursor: pointer; font-size: 15px; }
+.choice input { margin-top: 4px; accent-color: var(--go); flex: none; }
+.figure { display: block; width: 100%; max-width: 760px; height: auto; margin: 12px auto 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
 .install { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 16px 0 4px; }
 .install .muted { font: 13px/1.3 var(--mono); padding: 6px 10px; border-radius: 6px; background: var(--sunk); }
 .install .muted:empty { display: none; }
@@ -205,3 +210,4 @@ footer p { margin-bottom: 8px; }
 .hints dd { margin: 0; }
 @media (max-width: 640px) { .hints dl { grid-template-columns: 1fr; gap: 2px; } .hints dd { margin-bottom: 10px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .traces path { stroke-dashoffset: 0; } .traces circle { opacity: 1; } html { scroll-behavior: auto; } }
+#xiao { margin-top: 22px; }

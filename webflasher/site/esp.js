@@ -22,12 +22,29 @@ setVersion("gateway/manifest-gateway.json", "gateway-status").then((m) => {
     document.getElementById("gateway-status").textContent = "firmware bramki nie jest jeszcze opublikowany na tej stronie";
   }
 });
-// Wariant radia dla XIAO ESP32-C6 z anteną zewnętrzną: przycisk znika, gdy obraz strony go nie zawiera.
+// Wybór anteny radia: przełącza manifest przycisku (ESP Web Tools czyta atrybut przy kliknięciu) i podpis.
+// Gdy obraz strony nie zawiera wariantu z anteną zewnętrzną, wybór znika i zostaje zwykły obraz.
+const radioButton = document.getElementById("radio-button");
+const radioChoice = document.getElementById("radio-choice");
+function applyRadioChoice() {
+  const picked = radioChoice.querySelector("input:checked");
+  const external = picked.value.indexOf("xiao-ext") !== -1;
+  radioButton.setAttribute("manifest", picked.value);
+  document.getElementById("radio-activate").textContent = external
+    ? "Wgraj radio na XIAO C6 (antena zewnętrzna)"
+    : "Wgraj radio na C5 / C6";
+}
+radioChoice.addEventListener("change", applyRadioChoice);
+applyRadioChoice();
 fetch("firmware/manifest-radio-xiao-ext.json")
   .then((r) => r.ok)
   .catch(() => false)
   .then((ok) => {
-    if (!ok) document.getElementById("radio-xiao-ext-button").style.display = "none";
+    if (!ok) {
+      radioChoice.querySelector("input").checked = true;
+      applyRadioChoice();
+      radioChoice.style.display = "none";
+    }
   });
 // Obraz XIAO ESP32-S3 jest w wydaniach od wersji, która go wprowadziła; bez niego przycisk znika.
 fetch("gateway/manifest-gateway-xiao.json")
