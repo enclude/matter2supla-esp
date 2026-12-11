@@ -74,8 +74,8 @@
 
     <h2 class="section" id="potrzebne">Czego potrzebujesz</h2>
     <ul class="need">
-      <li><b>Bramka</b>Płytka <strong>ESP32-S3 z PSRAM</strong>: ESP32-S3-DevKitC-1 N16R8 (16 MB flash, 8 MB PSRAM oktalny) albo Seeed Studio XIAO ESP32-S3 (8 MB flash, 8 MB PSRAM; wymaga anteny w gnieździe u.FL; sprawdzony start, praca z radiem jeszcze nie).</li>
-      <li><b>Radio Thread</b>Płytka <strong>ESP32-C5</strong> (ESP32-C5-DevKitC-1). Zamiast niej może być <strong>ESP32-C6</strong> (np. ESP32-C6-DevKitC-1) - sprawdzone parowanie i raporty z gniazdka Thread; inne piny niż na C5 (krok 3). Obsługiwana jest też <strong>Seeed Studio XIAO ESP32-C6</strong> (antena na płytce albo zewnętrzna, wybór w kroku 1; sprawdzony start łącza z bramką).</li>
+      <li><b>Bramka</b>Płytka <strong>ESP32-S3 z PSRAM</strong>: ESP32-S3-DevKitC-1 N16R8 (16 MB flash, 8 MB PSRAM oktalny) albo Seeed Studio XIAO ESP32-S3 (8 MB flash, 8 MB PSRAM; wymaga anteny w gnieździe u.FL; sprawdzona praca z radiem na XIAO ESP32-C6 i gniazdkiem Thread przeniesionym kopią zapasową).</li>
+      <li><b>Radio Thread</b>Płytka <strong>ESP32-C5</strong> (ESP32-C5-DevKitC-1). Zamiast niej może być <strong>ESP32-C6</strong> (np. ESP32-C6-DevKitC-1) - sprawdzone parowanie i raporty z gniazdka Thread; inne piny niż na C5 (krok 3). Obsługiwana jest też <strong>Seeed Studio XIAO ESP32-C6</strong> (antena na płytce albo zewnętrzna, wybór w kroku 1; sprawdzona z bramką na XIAO ESP32-S3 i gniazdkiem Thread). XIAO ESP32-C6 działa jako <strong>samodzielny moduł radia z dowolną bramką</strong>, także z ESP32-S3-DevKitC-1: nie musi być składana w kanapkę z XIAO ESP32-S3 (<a href="#xiao">piny</a>).</li>
       <li><b>Przewody</b>Przewody połączeniowe (krok 3) i kabel USB z transmisją danych.</li>
       <li><b>Komputer i konto</b>Chrome albo Edge na komputerze; konto SUPLA z włączoną rejestracją nowych urządzeń.</li>
     </ul>
@@ -166,6 +166,7 @@
               <tr><td>5V</td><td>&mdash;</td><td>5V</td><td>5V</td><td>5V</td></tr>
             </table>
           </div>
+          <p><strong>XIAO ESP32-C6 jako samodzielne radio.</strong> Kanapka nie jest wymagana. XIAO ESP32-C6 możesz podłączyć czterema przewodami do dowolnej bramki, także do ESP32-S3-DevKitC-1: 18 &rarr; D5, 17 &larr; D4, GND i 5V (pierwsza kolumna tabeli). Obraz radia i wybór anteny z kroku 1 są te same. Sprawdzone z bramką na XIAO ESP32-S3; z DevKitC piny wynikają z tabeli, ale tej pary jeszcze nie uruchamiano.</p>
           <p><strong>Kanapka.</strong> XIAO ESP32-S3 i XIAO ESP32-C6 mają te same listwy, więc można je złożyć jedna na drugiej bez przewodów: D5 trafia w D5, a D4 w D4.</p>
           <img class="figure" src="xiao-kanapka.svg" width="860" height="470" alt="Kanapka XIAO ESP32-S3 i XIAO ESP32-C6, widok z góry: wymagane piny D4, D5, GND i 5V, pin 3V3 niepołączony, pozostałe piny mogą być połączone">
           <ul>
@@ -174,7 +175,7 @@
             <li><strong>Jeden kabel USB naraz</strong>, także przy wgrywaniu: piny 5V obu płytek są połączone wprost z gniazdami USB.</li>
             <li><strong>Anteny:</strong> XIAO ESP32-S3 nie ma anteny na płytce i bez anteny w gnieździe u.FL panel działa bardzo wolno. Anteny ceramicznej XIAO ESP32-C6 nie zasłaniaj drugą płytką, a anteny zewnętrzne odsuń od siebie na kilka cm.</li>
           </ul>
-          <p class="muted">Sprawdzone 11.12.2026 na jednej parze płytek: start bramki, łącze z radiem i Wi-Fi przy połączonych D5, D4, GND i 5V. Parowanie urządzeń i kanapka ze wszystkimi pinami jeszcze niesprawdzone. Więcej: <a href="https://github.com/enclude/matter2supla-esp/blob/main/docs/xiao.md" rel="noopener">docs/xiao.md</a>.</p>
+          <p class="muted">Sprawdzone 11.12.2026 na jednej parze płytek: start bramki, łącze z radiem i Wi-Fi przy połączonych D5, D4, GND i 5V. Gniazdko Thread przeniesione kopią zapasową z innej bramki zgłosiło się i podaje pomiary. Parowanie nowych urządzeń i kanapka ze wszystkimi pinami jeszcze niesprawdzone. Więcej: <a href="https://github.com/enclude/matter2supla-esp/blob/main/docs/xiao.md" rel="noopener">docs/xiao.md</a>.</p>
         </div>
       </section>
 

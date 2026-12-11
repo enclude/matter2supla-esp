@@ -151,10 +151,12 @@ Sprawdzone 11.12.2026 (jedna XIAO ESP32-S3, jedna XIAO ESP32-C6, firmware 0.1.22
 - XIAO S3: wgranie obrazu, start (8 MB flash, tabela partycji XIAO, 8 MB PSRAM), rozpoznanie płytki, tryb ratunkowy bez radia, połączenie z Wi-Fi, odpowiedź panelu.
 - XIAO C6: zwykły obraz rozpoznał płytkę i zgłosił antenę na płytce; obraz z anteną zewnętrzną zgłosił gniazdo u.FL (oba według banera).
 - Razem (D5, D4, GND i 5V połączone, jeden kabel USB w S3, obie płytki z antenami zewnętrznymi): radio odpowiada, OpenThread startuje.
+- Przeniesienie bramki z DevKitC na XIAO S3 przez [kopię zapasową](kopia-zapasowa.md): po odtworzeniu XIAO S3 została liderem sieci Thread (ok. 19 s od startu), a gniazdko IKEA GRILLPLATS sparowane wcześniej z DevKitC zgłosiło się po ok. 2 min 40 s i podało stan oraz pomiary. Para XIAO S3 + XIAO C6 pracuje więc z urządzeniem Thread.
 
 Niesprawdzone:
 
-- utworzenie sieci Thread, parowanie urządzeń i zasięg Thread (także różnica między anteną ceramiczną a zewnętrzną radia),
+- utworzenie nowej sieci Thread i parowanie urządzeń na XIAO (sieć i gniazdko pochodziły z kopii), sterowanie urządzeniem z SUPLA, zasięg Thread (także różnica między anteną ceramiczną a zewnętrzną radia),
+- XIAO C6 jako radio bramki na DevKitC (piny wynikają z tabeli, tej pary nie uruchamiano),
 - aktualizacja OTA na XIAO S3,
 - przyciski XIAO na stronie wgrywania (wgrywano tylko esptoolem),
 - kanapka ze wszystkimi pinami listew połączonymi i reset radia przewodem D3-EN,

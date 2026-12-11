@@ -42,10 +42,11 @@ Pamięć: plik jest wysyłany i odbierany porcjami, bufory są w PSRAM; wolna pa
 
 Sprawdzone 10.12.2026 na jednej bramce (ESP32-S3-DevKitC-1 N16R8, radio na ESP32-C6, jedno gniazdko IKEA GRILLPLATS z licznikiem): pobranie kopii, wymazanie konfiguracji, odtworzenie z pliku. Po odtworzeniu (116 wpisów, ok. 1 s) bramka wróciła do Wi-Fi i SUPLA, została liderem sieci Thread, a gniazdko zgłosiło się po ok. 1,5 min i raportowało pomiary bez ponownego parowania. Pliki uszkodzony, ucięty, z nowszą wersją firmware i przypadkowy zostały odrzucone, a import na bramce z siecią Thread został odmówiony.
 
+Sprawdzone 11.12.2026: odtworzenie tej kopii (z firmware 0.1.21) na **innym egzemplarzu i innej płytce**, XIAO ESP32-S3 z radiem na XIAO ESP32-C6 (firmware 0.1.22), przy wyłączonej pierwotnej bramce. Plik wysłano przez sieć lokalną na bramkę bez sieci Thread i urządzeń. Po odtworzeniu (116 wpisów) bramka dostała z DHCP ten sam adres IP co przed odtworzeniem, została liderem sieci Thread po ok. 19 s, a gniazdko zgłosiło się po ok. 2 min 40 s i podało stan oraz pomiary bez ponownego parowania. Sterowania z SUPLA w tej próbie nie sprawdzano.
+
 Niesprawdzone:
 
 - import przez punkt dostępowy bramki (`192.168.4.1`): w próbie hasło panelu i Wi-Fi ustawiono z konsoli szeregowej, a plik wysłano przez sieć lokalną,
-- odtworzenie na **innym egzemplarzu** S3 (inny adres MAC; bramka dostanie wtedy inną nazwę hosta i zwykle inny adres IP),
 - odtworzenie starszej kopii po dłuższej pracy bramki (urządzenia Thread pamiętają nowsze liczniki ramek; spodziewane jest ponowne dołączenie, ale tego nie próbowano),
 - zanik zasilania w trakcie odtwarzania,
 - bramka z wieloma urządzeniami, grupami i pilotami.
