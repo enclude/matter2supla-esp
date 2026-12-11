@@ -25,7 +25,7 @@ Po aktualizacji nowy obraz jest „do weryfikacji”. Jeśli bramka zrestartuje 
 
 1. Upewnij się, że `main` jest wypchnięty i zielony (workflow `firmware` buduje każdy push).
 2. Utwórz tag zgodny z wersjonowaniem semantycznym i wypchnij go: `git tag v1.2.3 && git push origin v1.2.3`.
-3. Workflow `firmware` buduje firmware (wersja z tagu trafia do obrazu, panelu i SUPLA), tworzy pliki (`scripts/make-release-assets.sh`) i **wydanie GitHub** z plikami `gateway-esp32s3.bin` (pełny obraz), `gateway-esp32s3-app.bin` (OTA), `version.json` i `SHA256SUMS`.
+3. Workflow `firmware` buduje firmware (wersja z tagu trafia do obrazu, panelu i SUPLA), tworzy pliki (`scripts/make-release-assets.sh`) i **wydanie GitHub** z plikami `gateway-esp32s3.bin` (pełny obraz dla DevKitC N16R8), `gateway-esp32s3-xiao.bin` (pełny obraz dla XIAO ESP32-S3), `gateway-esp32s3-app.bin` (OTA, wspólny dla obu płytek), `version.json` i `SHA256SUMS`.
 4. Bramki zobaczą nową wersję przy następnym sprawdzeniu.
 5. Strona instalatora: w katalogu `webflasher/` na serwerze strony `./fetch-release.sh && docker compose up -d --build` (patrz [webflasher/README.md](../webflasher/README.md)).
 

@@ -1,0 +1,9 @@
+# Matter2Supla, XIAO ESP32-S3 (flash 8 MB): jak partitions_m2s.csv, ale sloty aplikacji po 3,875 MB zamiast 4 MB.
+# Rozmiar slotu poniżej 4 MB jest też znacznikiem płytki XIAO dla firmware (gateway/main/m2s_board.cpp).
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x20000
+otadata,  data, ota,     0x29000,  0x2000
+phy_init, data, phy,     0x2b000,  0x1000
+ota_0,    app,  ota_0,   0x30000,  0x3E0000
+ota_1,    app,  ota_1,   0x410000, 0x3E0000
+coredump, data, coredump,0x7F0000, 0x10000

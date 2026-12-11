@@ -3,6 +3,7 @@
 
 #include "m2s_rescue.h"
 
+#include "m2s_board.h"
 #include "m2s_boot.h"
 #include "m2s_network.h"
 
@@ -39,9 +40,10 @@ static const char kPageHead[] =
     "panel, SUPLA i urządzenia Matter nie działają, dopóki radio nie odpowie.</p>"
     "<p><b>Sprawdź:</b></p><ol>"
     "<li>Linie danych są skrzyżowane (TX bramki do RX radia, RX bramki do TX radia):"
-    "<table><tr><th>Bramka ESP32-S3</th><th>ESP32-C5</th><th>ESP32-C6</th></tr>"
-    "<tr><td>GPIO18 (TX)</td><td>GPIO12 (RX)</td><td>GPIO23 (RX)</td></tr>"
-    "<tr><td>GPIO17 (RX)</td><td>GPIO11 (TX)</td><td>GPIO22 (TX)</td></tr>"
+    "<table><tr><th>Bramka ESP32-S3</th><th>ESP32-C5</th><th>ESP32-C6</th></tr>";
+
+// Wiersze tabeli z pinami bramki zależą od płytki (m2s_board.cpp) i są wstawiane między kPageHead a kPageChecks.
+static const char kPageChecks[] =
     "<tr><td>GND</td><td>GND</td><td>GND</td></tr></table></li>"
     "<li>Masa (GND) obu płytek jest połączona, a radio ma zasilanie.</li>"
     "<li>Na układzie radia jest wgrany firmware radia (krok 1 na stronie wgrywania), a nie firmware bramki.</li>"
@@ -57,7 +59,14 @@ static esp_err_t page_get(httpd_req_t* req) {
            (int)(kRetryS / 60), esp_app_get_description()->version, (long long)now_s());
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  const m2s_board_t* board = m2s_board();
+  char pins[256];
+  snprintf(pins, sizeof(pins),
+           "<tr><td>%s</td><td>GPIO12 (RX)</td><td>GPIO23 (RX)</td></tr><tr><td>%s</td><td>GPIO11 (TX)</td><td>GPIO22 (TX)</td></tr>",
+           board->tx_label, board->rx_label);
   httpd_resp_sendstr_chunk(req, kPageHead);
+  httpd_resp_sendstr_chunk(req, pins);
+  httpd_resp_sendstr_chunk(req, kPageChecks);
   httpd_resp_sendstr_chunk(req, tail);
   return httpd_resp_sendstr_chunk(req, nullptr);
 }

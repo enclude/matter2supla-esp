@@ -36,7 +36,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /tmp/m2s-esp-cache
-          key: m2s-esp-cache-${{ hashFiles('gateway/sdkconfig.defaults*', 'patches/**', 'scripts/build-gateway.sh') }}
+          key: m2s-esp-cache-${{ hashFiles('gateway/sdkconfig.defaults*', 'gateway/sdkconfig.overlay*', 'gateway/partitions*.csv', 'patches/**', 'scripts/build-gateway.sh') }}
           restore-keys: m2s-esp-cache-
 
       - name: Wersja

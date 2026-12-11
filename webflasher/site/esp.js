@@ -22,3 +22,17 @@ setVersion("gateway/manifest-gateway.json", "gateway-status").then((m) => {
     document.getElementById("gateway-status").textContent = "firmware bramki nie jest jeszcze opublikowany na tej stronie";
   }
 });
+// Wariant radia dla XIAO ESP32-C6 z anteną zewnętrzną: przycisk znika, gdy obraz strony go nie zawiera.
+fetch("firmware/manifest-radio-xiao-ext.json")
+  .then((r) => r.ok)
+  .catch(() => false)
+  .then((ok) => {
+    if (!ok) document.getElementById("radio-xiao-ext-button").style.display = "none";
+  });
+// Obraz XIAO ESP32-S3 jest w wydaniach od wersji, która go wprowadziła; bez niego przycisk znika.
+fetch("gateway/manifest-gateway-xiao.json")
+  .then((r) => r.ok)
+  .catch(() => false)
+  .then((ok) => {
+    if (!ok) document.getElementById("gateway-xiao-button").style.display = "none";
+  });

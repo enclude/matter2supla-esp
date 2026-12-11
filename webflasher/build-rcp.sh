@@ -11,13 +11,16 @@
 # odróżnić działającego radia od niewgranego. Konsola (115200 bodów) jest poza liniami do bramki:
 # - ESP32-C5: wbudowany port USB układu (USB Serial/JTAG),
 # - ESP32-C6: UART1 na pinach TX = GPIO16, RX = GPIO17 (gniazdo mostka USB-UART, nadruk „TX/RX”) oraz wbudowany port USB.
+# Na C6 obraz rozpoznaje płytkę Seeed Studio XIAO ESP32-C6 i włącza jej przełącznik antenowy (antena na płytce); baner to potwierdza.
 # Wynik: scalone obrazy wgrywane od adresu 0 i manifest; ESP Web Tools wybiera obraz według rozpoznanego układu.
 # Uruchamiany w obrazie espressif/idf po export.sh.
 set -euo pipefail
 OUT="${1:?katalog wyjściowy}"
 mkdir -p "$OUT"
 IDF_VERSION="$(git -C "$IDF_PATH" describe --tags --always 2>/dev/null || echo unknown)"
-TARGETS=(esp32c5 esp32c6)
+# Wpis "układ" albo "układ:wariant". Wariant xiao-ext: Seeed Studio XIAO ESP32-C6 z anteną zewnętrzną w gnieździe u.FL
+# (osobny obraz i manifest manifest-radio-xiao-ext.json, bo strona rozpoznaje tylko układ, a wyboru anteny nie da się wykryć).
+TARGETS=(esp32c5 esp32c6 esp32c6:xiao-ext)
 declare -A FAMILY=([esp32c5]=ESP32-C5 [esp32c6]=ESP32-C6)
 # Piny UART radia "RX TX"; brak wpisu = domyślny UART0 układu.
 declare -A PINS=([esp32c6]="23 22")
@@ -25,8 +28,10 @@ declare -A PINS=([esp32c6]="23 22")
 declare -A PINDESC=([esp32c5]="RX=GPIO12 TX=GPIO11" [esp32c6]="RX=GPIO23 TX=GPIO22")
 declare -A CONSOLE=([esp32c5]="usb" [esp32c6]="uart 16 17")
 builds=()
-for target in "${TARGETS[@]}"; do
-  work="/tmp/ot_rcp-$target-uart"
+for entry in "${TARGETS[@]}"; do
+  target="${entry%%:*}"; variant=""; [ "$entry" != "$target" ] && variant="${entry#*:}"
+  suffix="${variant:+-$variant}"
+  work="/tmp/ot_rcp-$target-uart$suffix"
   rm -rf "$work"; cp -r "$IDF_PATH/examples/openthread/ot_rcp" "$work"; cd "$work"
   pins="${PINS[$target]:-}"
   if [ -n "$pins" ]; then
@@ -48,6 +53,7 @@ for target in "${TARGETS[@]}"; do
   banner="Matter2Supla radio Thread (ot_rcp, ESP-IDF $IDF_VERSION, $target): UART do bramki ${PINDESC[$target]}, 460800 bodow"
   printf '\n#define M2S_BANNER "%s"\n' "$banner" >> main/esp_ot_rcp.c
   [ -n "$pins" ] && printf '#define M2S_RX_GPIO %s\n#define M2S_TX_GPIO %s\n' "$rx" "$tx" >> main/esp_ot_rcp.c
+  [ "$variant" = xiao-ext ] && printf '#define M2S_XIAO_EXT_ANTENNA 1\n' >> main/esp_ot_rcp.c
   cat >> main/esp_ot_rcp.c <<'BANNER'
 #ifdef M2S_RX_GPIO
 #include "driver/pulse_cnt.h"
@@ -78,9 +84,50 @@ static int m2s_edges(pcnt_unit_handle_t unit)
 }
 #endif
 
+static const char *m2s_antenna = "";
+
+#if CONFIG_IDF_TARGET_ESP32C6
+#include "driver/gpio.h"
+
+// Seeed Studio XIAO ESP32-C6 ma przełącznik antenowy zasilany dopiero po podaniu stanu niskiego na GPIO3 (GPIO14: 0 = antena
+// ceramiczna na płytce, 1 = gniazdo u.FL). Bez tego radio pracuje przez wyłączony przełącznik, z dużo słabszym sygnałem.
+// Płytkę rozpoznajemy po jej rezystorach: GPIO3 ma zewnętrzne podciągnięcie 10 kΩ do 3,3 V, GPIO14 ściągnięcie 5,1 kΩ do masy;
+// oba wygrywają ze słabymi (ok. 45 kΩ) rezystorami wewnętrznymi włączonymi na czas próby w przeciwną stronę. Na innych płytkach
+// C6 te piny są wolne i po próbie zostają wejściami.
+// Wariant z M2S_XIAO_EXT_ANTENNA (osobny obraz dla XIAO z anteną w gnieździe u.FL) nie rozpoznaje płytki: zawsze włącza
+// przełącznik i wybiera gniazdo u.FL.
+static void m2s_xiao_antenna(void)
+{
+#ifdef M2S_XIAO_EXT_ANTENNA
+    gpio_set_level(GPIO_NUM_3, 0);
+    gpio_set_direction(GPIO_NUM_3, GPIO_MODE_OUTPUT);
+    gpio_set_level(GPIO_NUM_14, 1);
+    gpio_set_direction(GPIO_NUM_14, GPIO_MODE_OUTPUT);
+    m2s_antenna = "; XIAO ESP32-C6: antena zewnetrzna u.FL (GPIO3=0, GPIO14=1)";
+#else
+    gpio_config_t in = { .pin_bit_mask = (1ULL << 3) | (1ULL << 14), .mode = GPIO_MODE_INPUT };
+    gpio_config(&in);
+    gpio_set_pull_mode(GPIO_NUM_3, GPIO_PULLDOWN_ONLY);
+    gpio_set_pull_mode(GPIO_NUM_14, GPIO_PULLUP_ONLY);
+    vTaskDelay(pdMS_TO_TICKS(5));
+    bool xiao = gpio_get_level(GPIO_NUM_3) == 1 && gpio_get_level(GPIO_NUM_14) == 0;
+    gpio_set_pull_mode(GPIO_NUM_3, GPIO_FLOATING);
+    gpio_set_pull_mode(GPIO_NUM_14, GPIO_FLOATING);
+    if (!xiao) {
+        return;
+    }
+    gpio_set_level(GPIO_NUM_3, 0);
+    gpio_set_direction(GPIO_NUM_3, GPIO_MODE_OUTPUT);
+    gpio_set_level(GPIO_NUM_14, 0);
+    gpio_set_direction(GPIO_NUM_14, GPIO_MODE_OUTPUT);
+    m2s_antenna = "; XIAO ESP32-C6: antena na plytce wlaczona (GPIO3=0, GPIO14=0)";
+#endif
+}
+#endif
+
 static void m2s_banner_task(void *arg)
 {
-    printf(M2S_BANNER "\n");
+    printf(M2S_BANNER "%s\n", m2s_antenna);
 #ifdef M2S_RX_GPIO
     // Po starcie UART (esp_openthread_start), żeby jego konfiguracja pinów nie wyłączyła wejścia licznika na linii TX.
     vTaskDelay(pdMS_TO_TICKS(1000));
@@ -90,15 +137,18 @@ static void m2s_banner_task(void *arg)
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(10000));
 #ifdef M2S_RX_GPIO
-        printf(M2S_BANNER "; zbocza od startu: od bramki (RX) %d, do bramki (TX) %d\n", m2s_edges(rx), m2s_edges(tx));
+        printf(M2S_BANNER "%s; zbocza od startu: od bramki (RX) %d, do bramki (TX) %d\n", m2s_antenna, m2s_edges(rx), m2s_edges(tx));
 #else
-        printf(M2S_BANNER "\n");
+        printf(M2S_BANNER "%s\n", m2s_antenna);
 #endif
     }
 }
 
 void m2s_banner_start(void)
 {
+#if CONFIG_IDF_TARGET_ESP32C6
+    m2s_xiao_antenna();   // przed startem radia (esp_openthread_start)
+#endif
     xTaskCreate(m2s_banner_task, "m2s_banner", 3072, NULL, 1, NULL);
 }
 BANNER
@@ -121,13 +171,27 @@ BANNER
   else
     grep -q '^CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y' sdkconfig || { echo "ot_rcp dla $target: konsola nie jest na wbudowanym USB" >&2; exit 1; }
   fi
-  name="ot_rcp-$target-uart.bin"
+  name="ot_rcp-$target-uart$suffix.bin"
   (cd build && python -m esptool --chip "$target" merge_bin -o "$OUT/$name" @flash_args >/dev/null)
   desc="domyślny UART0"; [ -n "$pins" ] && desc="RX=GPIO$rx TX=GPIO$tx"
   echo "zbudowano $name ($(stat -c %s "$OUT/$name") B, piny UART: $desc)"
   # Bez "serialType": obraz pasuje do każdego portu (mostek USB-UART i wbudowany USB Serial/JTAG). Port wgrywania nie ma znaczenia,
   # bo radio i tak rozmawia z bramką przez UART0; z "serialType": "uart" ESP Web Tools odrzucał płytkę na porcie USB („not supported”).
-  builds+=("    {\"chipFamily\": \"${FAMILY[$target]}\", \"parts\": [{\"path\": \"$name\", \"offset\": 0}]}")
+  if [ -z "$variant" ]; then
+    builds+=("    {\"chipFamily\": \"${FAMILY[$target]}\", \"parts\": [{\"path\": \"$name\", \"offset\": 0}]}")
+  else
+    cat > "$OUT/manifest-radio-$variant.json" <<JSON
+{
+  "name": "Matter2Supla - radio Thread (XIAO ESP32-C6, antena zewnętrzna)",
+  "version": "ot_rcp, ESP-IDF $IDF_VERSION",
+  "new_install_prompt_erase": false,
+  "new_install_improv_wait_time": 0,
+  "builds": [
+    {"chipFamily": "${FAMILY[$target]}", "parts": [{"path": "$name", "offset": 0}]}
+  ]
+}
+JSON
+  fi
 done
 {
   echo '{'

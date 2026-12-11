@@ -7,7 +7,7 @@ Dwa osobne obrazy, każdy od adresu 0:
 | Płytka | Co jest wgrywane | Skąd pochodzi |
 | --- | --- | --- |
 | ESP32-C5 albo ESP32-C6 (radio Thread) | `ot_rcp`, przykład z ESP-IDF: wariant UART, 460800 bodów. Jedyna zmiana w kodzie (od 0.1.20) to baner na konsoli, razem z nim włączone są logi ESP-IDF ([niżej](#skąd-wiem-że-radio-w-ogóle-działa)). C5: domyślne piny UART0 (RX = GPIO12, TX = GPIO11). C6: **RX = GPIO23, TX = GPIO22**, ustawione opcjami przykładu (nie piny opisane TX/RX) | budowany w obrazie `espressif/idf:release-v5.5` skryptem `webflasher/build-rcp.sh` |
-| ESP32-S3 (bramka) | firmware Matter2Supla (UART do radia: TX = GPIO18, RX = GPIO17) | wydanie GitHub |
+| ESP32-S3 (bramka) | firmware Matter2Supla (UART do radia: TX = GPIO18, RX = GPIO17; na XIAO ESP32-S3: TX = D5/GPIO6, RX = D4/GPIO5) | wydanie GitHub |
 
 Strona rozpoznaje **układ** (C5 czy C6) i według niego wybiera obraz radia. Samo radio nie ma żadnych ustawień: nie zna sieci Wi-Fi, SUPLA ani sparowanych urządzeń, wszystko to jest w bramce na S3.
 

@@ -1,0 +1,6 @@
+# Matter2Supla - XIAO ESP32-S3 (flash 8 MB, PSRAM 8 MB oktalny). Nakładka używana tylko do zbudowania bootloadera i tabeli partycji
+# obrazu instalacyjnego XIAO (scripts/build-gateway.sh); plik aplikacji jest wspólny z DevKitC i pochodzi z głównej budowy.
+# Nazwa bez "defaults", żeby główna budowa (sdkconfig.defaults*) nie zależała od tego pliku.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=n
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_m2s_xiao.csv"

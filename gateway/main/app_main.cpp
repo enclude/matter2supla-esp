@@ -72,23 +72,20 @@ uint16_t switch_endpoint_id = 0;
 
 #if CONFIG_OPENTHREAD_BORDER_ROUTER
 // ---- radio Thread (C5, RCP): reset i obsługa awarii --------------------------------------------------------------------
-// GPIO S3 połączony z pinem RST układu C5 (płytka-nośnik: GPIO4 -> RST przez 1 kΩ). Niepodłączony pin jest nieszkodliwy.
-// Linia jest typu open-drain (stan wysoki = puszczona), żeby nie wymuszać poziomu na C5.
-#ifndef M2S_C5_RST_GPIO
-#define M2S_C5_RST_GPIO 4
-#endif
-
+// GPIO S3 połączony z pinem RST układu radia (płytka-nośnik: GPIO4 -> RST przez 1 kΩ; pin zależy od płytki, m2s_board.cpp).
+// Niepodłączony pin jest nieszkodliwy. Linia jest typu open-drain (stan wysoki = puszczona), żeby nie wymuszać poziomu na radiu.
 static void m2s_c5_reset(void)
 {
-    if (M2S_C5_RST_GPIO < 0) return;
+    const int rst = m2s_board()->radio_rst_gpio;
+    if (rst < 0) return;
     gpio_config_t io = {};
-    io.pin_bit_mask = 1ULL << M2S_C5_RST_GPIO;
+    io.pin_bit_mask = 1ULL << rst;
     io.mode = GPIO_MODE_OUTPUT_OD;
-    gpio_set_level((gpio_num_t)M2S_C5_RST_GPIO, 1);
+    gpio_set_level((gpio_num_t)rst, 1);
     gpio_config(&io);
-    gpio_set_level((gpio_num_t)M2S_C5_RST_GPIO, 0);
+    gpio_set_level((gpio_num_t)rst, 0);
     vTaskDelay(pdMS_TO_TICKS(20));
-    gpio_set_level((gpio_num_t)M2S_C5_RST_GPIO, 1);
+    gpio_set_level((gpio_num_t)rst, 1);
 }
 
 // Kolejne starty, w których radio nie odpowiedziało przy inicjalizacji OpenThread. Pamięć RTC przetrwa restart programowy
@@ -179,6 +176,7 @@ extern "C" void app_main()
     esp_err_t err = ESP_OK;
 
     m2s::log_capture_start();
+    m2s_board_init();
     esp_log_level_set("NimBLE", ESP_LOG_DEBUG);
     /* Initialize the ESP NVS layer */
     nvs_flash_init();

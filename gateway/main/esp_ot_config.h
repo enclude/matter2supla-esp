@@ -17,6 +17,7 @@
 #include "sdkconfig.h"
 #if CONFIG_OPENTHREAD_BORDER_ROUTER
 #include "esp_openthread_types.h"
+#include "m2s_board.h"
 
 #if CONFIG_OPENTHREAD_RADIO_NATIVE
 #define ESP_OPENTHREAD_DEFAULT_RADIO_CONFIG() \
@@ -39,8 +40,8 @@
                     .rx_flow_ctrl_thresh = 0,              \
                     .source_clk = UART_SCLK_DEFAULT,       \
                 },                                         \
-            .rx_pin = GPIO_NUM_17,                         \
-            .tx_pin = GPIO_NUM_18,                         \
+            .rx_pin = (gpio_num_t)m2s_board()->radio_rx_gpio, \
+            .tx_pin = (gpio_num_t)m2s_board()->radio_tx_gpio, \
         },                                                 \
     }
 #else

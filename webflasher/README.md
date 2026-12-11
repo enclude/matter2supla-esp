@@ -1,8 +1,8 @@
 # Webflasher - wgrywanie bramki z przeglądarki
 
 Statyczna strona (ESP Web Tools, Web Serial), publicznie pod adresem <https://matter2supla-esp.zjawa.tech>. Wgrywa:
-1. radio Thread `ot_rcp` na **ESP32-C5** albo **ESP32-C6** (przykład z ESP-IDF z dopisanym banerem na konsoli, wariant UART 460800 bodów; C5 na domyślnych pinach UART0: RX = GPIO12, TX = GPIO11, C6 na RX = GPIO23, TX = GPIO22 ustawionych opcjami przykładu, bo domyślne bywają zajęte przez mostek USB-UART; na C6 sprawdzone 10.12.2026 parowanie gniazdka Thread i jego raporty); ESP Web Tools wybiera obraz według rozpoznanego układu,
-2. firmware bramki na **ESP32-S3** (scalony obraz od adresu 0).
+1. radio Thread `ot_rcp` na **ESP32-C5** albo **ESP32-C6** (przykład z ESP-IDF z dopisanym banerem na konsoli, wariant UART 460800 bodów; C5 na domyślnych pinach UART0: RX = GPIO12, TX = GPIO11, C6 na RX = GPIO23, TX = GPIO22 ustawionych opcjami przykładu, bo domyślne bywają zajęte przez mostek USB-UART; na C6 sprawdzone 10.12.2026 parowanie gniazdka Thread i jego raporty); ESP Web Tools wybiera obraz według rozpoznanego układu; obraz C6 rozpoznaje płytkę Seeed Studio XIAO ESP32-C6 i włącza jej antenę na płytce, a dla XIAO C6 z anteną w gnieździe u.FL jest osobny obraz i przycisk (`manifest-radio-xiao-ext.json`),
+2. firmware bramki na **ESP32-S3** (scalony obraz od adresu 0): osobny przycisk i manifest dla ESP32-S3-DevKitC-1 N16R8 (`manifest-gateway.json`) i dla XIAO ESP32-S3 (`manifest-gateway-xiao.json`), bo ESP Web Tools rozpoznaje tylko rodzinę układu, a nie płytkę. Przycisk XIAO znika, gdy wydanie nie zawiera obrazu XIAO.
 
 Strona służy tylko do **pierwszego wgrania**. Bramka aktualizuje się sama z wydań GitHub (panel `/ota`), a nie z tej strony; patrz [docs/aktualizacje.md](../docs/aktualizacje.md).
 

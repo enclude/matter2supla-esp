@@ -1,7 +1,9 @@
 #!/bin/bash
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Buduje firmware bramki (ESP32-S3) w obrazie espressif/esp-matter. Wynik: out/gateway/ (scalony obraz + pliki).
+# Buduje firmware bramki (ESP32-S3) w obrazie espressif/esp-matter. Wynik: out/gateway/ (scalone obrazy + pliki):
+# gateway-esp32s3.bin (ESP32-S3-DevKitC-1 N16R8, flash 16 MB) i gateway-esp32s3-xiao.bin (XIAO ESP32-S3, flash 8 MB).
+# Oba obrazy zawierają tę samą aplikację; różnią się bootloaderem (rozmiar flash) i tabelą partycji.
 # Użycie: scripts/build-gateway.sh   (wymaga Dockera; pierwsza budowa pobiera obraz ok. 6 GB)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,7 +32,7 @@ docker run --rm -v "$CACHE_MOUNT:/cache" -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/c
   # trwały katalog budowy w woluminie (kolejne budowy są przyrostowe)
   mkdir -p /cache/gw && cd /cache/gw
   for d in main components; do mkdir -p "$d"; cp -rup "/src/$d/." "$d/"; done
-  cp -f /src/CMakeLists.txt /src/partitions*.csv /src/sdkconfig.defaults* .
+  cp -f /src/CMakeLists.txt /src/partitions*.csv /src/sdkconfig.defaults* /src/sdkconfig.overlay.xiao .
   python3 /patches/ble-sendwrite-null-peer.py /opt/espressif/esp-matter/connectedhomeip/connectedhomeip/src/platform/ESP32/nimble/BLEManagerImpl.cpp
   python3 /patches/ble-cancel-connect-guard.py /opt/espressif/esp-matter/connectedhomeip/connectedhomeip/src/platform/ESP32/nimble/BLEManagerImpl.cpp
   python3 /patches/ble-mtu-already-exchanged.py /opt/espressif/esp-matter/connectedhomeip/connectedhomeip/src/platform/ESP32/nimble/BLEManagerImpl.cpp
@@ -52,6 +54,44 @@ docker run --rm -v "$CACHE_MOUNT:/cache" -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/c
   idf.py build
   python -m esptool --chip esp32s3 merge_bin -o /out/gateway-esp32s3.bin @build/flash_args 2>/dev/null \
     || (cd build && python -m esptool --chip esp32s3 merge_bin -o /out/gateway-esp32s3.bin @flash_args)
+  # --- Obraz instalacyjny XIAO ESP32-S3 (flash 8 MB) ---
+  # Plik aplikacji jest wspólny dla obu płytek (jeden plik OTA), więc musi mieścić się w mniejszym slocie XIAO.
+  XIAO_SLOT=$(( $(awk -F, "\$1 ~ /^ota_0/ {gsub(/ /,\"\",\$5); print \$5}" partitions_m2s_xiao.csv) ))
+  APP_SIZE=$(stat -c %s build/controller.bin)
+  if [ "$APP_SIZE" -gt "$XIAO_SLOT" ]; then
+    echo "BŁĄD: aplikacja ($APP_SIZE B) nie mieści się w slocie XIAO ($XIAO_SLOT B)" >&2; exit 1
+  fi
+  echo "aplikacja: $APP_SIZE B, slot XIAO: $XIAO_SLOT B, wolne $(( (XIAO_SLOT - APP_SIZE) * 100 / XIAO_SLOT ))%"
+  # Bootloader (nagłówek z rozmiarem flash 8 MB) i tabela partycji XIAO: osobny katalog budowy z nakładką sdkconfig.overlay.xiao,
+  # budowane są tylko te dwa cele. Aplikacja pochodzi z głównej budowy.
+  XHASH="$(cat sdkconfig.defaults* sdkconfig.overlay.xiao | md5sum | cut -c1-12)"
+  if [ "$(cat .cfg-hash-xiao 2>/dev/null)" != "$XHASH" ] || [ ! -f sdkconfig.xiao ]; then
+    rm -rf sdkconfig.xiao build-xiao
+    echo "$XHASH" > .cfg-hash-xiao
+  fi
+  idf.py -B build-xiao -D SDKCONFIG=sdkconfig.xiao -D IDF_TARGET=esp32s3 \
+    -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.otbr;sdkconfig.defaults.m2s;sdkconfig.overlay.xiao" bootloader partition-table
+  sed -e "s#bootloader/bootloader.bin#../build-xiao/bootloader/bootloader.bin#" \
+      -e "s#partition_table/partition-table.bin#../build-xiao/partition_table/partition-table.bin#" \
+      -e "s#--flash_size [0-9A-Za-z]*#--flash_size 8MB#" build/flash_args > build/flash_args_xiao
+  (cd build && python -m esptool --chip esp32s3 merge_bin -o /out/gateway-esp32s3-xiao.bin @flash_args_xiao)
+  # Kontrola obu obrazów: rozmiar flash w nagłówku bootloadera (bajt 3, górna połówka: 3 = 8 MB, 4 = 16 MB), ta sama aplikacja
+  # od 0x30000 i tabela partycji XIAO mieszcząca się w 8 MB.
+  python3 -I - /out/gateway-esp32s3.bin /out/gateway-esp32s3-xiao.bin build/controller.bin <<PY
+import struct, sys
+dev, xiao, app = (open(p, "rb").read() for p in sys.argv[1:4])
+assert dev[0] == 0xE9 and xiao[0] == 0xE9, "brak nagłówka bootloadera"
+assert dev[3] >> 4 == 4, "obraz DevKitC: nagłówek bootloadera nie wskazuje 16 MB"
+assert xiao[3] >> 4 == 3, "obraz XIAO: nagłówek bootloadera nie wskazuje 8 MB"
+assert dev[0x30000:] == app and xiao[0x30000:] == app, "aplikacja w obrazach scalonych różni się od controller.bin"
+end = 0
+for i in range(0x8000, 0x8C00, 32):
+    magic, _, _, off, size = struct.unpack_from("<HBBII", xiao, i)
+    if magic != 0x50AA: break
+    end = max(end, off + size)
+assert 0 < end <= 0x800000, "tabela partycji XIAO wychodzi poza 8 MB (koniec 0x%x)" % end
+print("obrazy scalone sprawdzone: DevKitC 16 MB, XIAO 8 MB (koniec partycji 0x%x), wspólna aplikacja %d B" % (end, len(app)))
+PY
   cp sdkconfig /out/sdkconfig.used
   cp build/controller.elf /out/controller.elf
   idf.py size > /out/size.txt 2>&1 || true
