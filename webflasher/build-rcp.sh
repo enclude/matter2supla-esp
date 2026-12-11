@@ -27,6 +27,36 @@ declare -A PINS=([esp32c6]="23 22")
 # Opis pinów do banera i konsola: "uart <TX> <RX>" = UART1 na podanych pinach + wbudowany USB, "usb" = tylko wbudowany USB.
 declare -A PINDESC=([esp32c5]="RX=GPIO12 TX=GPIO11" [esp32c6]="RX=GPIO23 TX=GPIO22")
 declare -A CONSOLE=([esp32c5]="usb" [esp32c6]="uart 16 17")
+# Łatka ESP-IDF (strona radia): polecenie z bramki przychodzi właściwością Spinel SPINEL_PROP_VENDOR_ESP_SET_CONSOLE_CMD. Fabrycznie
+# obsługuje ją tylko opcja CONFIG_OPENTHREAD_RCP_SPINEL_CONSOLE, która przekierowuje całe wyjście konsoli radia do bramki (znika
+# baner na porcie USB), więc zostaje wyłączona, a właściwość trafia do funkcji z obrazu radia (wybór anteny XIAO ESP32-C6).
+python3 - "$IDF_PATH/components/openthread/src/ncp/esp_openthread_ncp.cpp" <<'PATCH'
+import sys
+path = sys.argv[1]
+src = open(path, encoding="utf-8").read()
+if "m2s_rcp_command_cb" not in src:
+    decl = '#include "ncp_base.hpp"\n'
+    anchor = '#endif // CONFIG_OPENTHREAD_RCP_SPINEL_CONSOLE\n\n    default:\n        error = OT_ERROR_NOT_FOUND;'
+    if src.count(decl) != 1 or src.count(anchor) != 1:
+        sys.exit("esp_openthread_ncp.cpp: nie ma miejsca na polecenie wyboru anteny (zmienił się kod ESP-IDF)")
+    src = src.replace(decl, decl + '\nextern "C" {\nbool (*m2s_rcp_command_cb)(const char *cmd, uint16_t len) = nullptr;\n}\n')
+    src = src.replace(anchor, """#endif // CONFIG_OPENTHREAD_RCP_SPINEL_CONSOLE
+#if !CONFIG_OPENTHREAD_RCP_SPINEL_CONSOLE
+    case SPINEL_PROP_VENDOR_ESP_SET_CONSOLE_CMD: {
+        const uint8_t *data = nullptr;
+        uint16_t len = 0;
+        mDecoder.ReadDataWithLen(data, len);
+        if (m2s_rcp_command_cb == nullptr || !m2s_rcp_command_cb(reinterpret_cast<const char *>(data), len)) {
+            error = OT_ERROR_NOT_FOUND;
+        }
+        break;
+    }
+#endif
+
+    default:
+        error = OT_ERROR_NOT_FOUND;""")
+    open(path, "w", encoding="utf-8").write(src)
+PATCH
 builds=()
 for entry in "${TARGETS[@]}"; do
   target="${entry%%:*}"; variant=""; [ "$entry" != "$target" ] && variant="${entry#*:}"
@@ -87,7 +117,27 @@ static int m2s_edges(pcnt_unit_handle_t unit)
 static const char *m2s_antenna = "";
 
 #if CONFIG_IDF_TARGET_ESP32C6
+#include <string.h>
 #include "driver/gpio.h"
+
+// Wybór anteny z bramki (panel, zakładka Zaawansowane): bramka wysyła "m2sant 1" (antena na płytce) albo "m2sant 2" (gniazdo
+// u.FL) właściwością Spinel przeznaczoną na polecenia konsoli radia; odbiera ją łatka w esp_openthread_ncp.cpp (niżej w tym
+// skrypcie) i woła tę funkcję. Działa tylko na rozpoznanej płytce XIAO ESP32-C6 (albo w obrazie xiao-ext); inne płytki C6
+// odrzucają polecenie i nie ruszają pinów. Wybór nie jest zapisywany w radiu: bramka wysyła go po każdym swoim starcie.
+extern bool (*m2s_rcp_command_cb)(const char *cmd, uint16_t len);
+static bool m2s_xiao = false;
+
+static bool m2s_rcp_command(const char *cmd, uint16_t len)
+{
+    if (!m2s_xiao || len != 8 || memcmp(cmd, "m2sant ", 7) != 0 || (cmd[7] != '1' && cmd[7] != '2')) {
+        return false;
+    }
+    bool ext = cmd[7] == '2';
+    gpio_set_level(GPIO_NUM_14, ext ? 1 : 0);
+    m2s_antenna = ext ? "; XIAO ESP32-C6: antena zewnetrzna u.FL (GPIO3=0, GPIO14=1), wybor z bramki"
+                      : "; XIAO ESP32-C6: antena na plytce wlaczona (GPIO3=0, GPIO14=0), wybor z bramki";
+    return true;
+}
 
 // Seeed Studio XIAO ESP32-C6 ma przełącznik antenowy zasilany dopiero po podaniu stanu niskiego na GPIO3 (GPIO14: 0 = antena
 // ceramiczna na płytce, 1 = gniazdo u.FL). Bez tego radio pracuje przez wyłączony przełącznik, z dużo słabszym sygnałem.
@@ -98,7 +148,9 @@ static const char *m2s_antenna = "";
 // przełącznik i wybiera gniazdo u.FL.
 static void m2s_xiao_antenna(void)
 {
+    m2s_rcp_command_cb = m2s_rcp_command;
 #ifdef M2S_XIAO_EXT_ANTENNA
+    m2s_xiao = true;
     gpio_set_level(GPIO_NUM_3, 0);
     gpio_set_direction(GPIO_NUM_3, GPIO_MODE_OUTPUT);
     gpio_set_level(GPIO_NUM_14, 1);
@@ -116,6 +168,7 @@ static void m2s_xiao_antenna(void)
     if (!xiao) {
         return;
     }
+    m2s_xiao = true;
     gpio_set_level(GPIO_NUM_3, 0);
     gpio_set_direction(GPIO_NUM_3, GPIO_MODE_OUTPUT);
     gpio_set_level(GPIO_NUM_14, 0);

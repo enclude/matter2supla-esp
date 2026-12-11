@@ -90,7 +90,7 @@
           <p>Podłącz płytkę radia kablem do komputera (dowolne gniazdo USB płytki: „UART” albo „USB”) i wgraj firmware radia. Strona sama rozpozna, czy to C5, czy C6. Firmware zawsze rozmawia z bramką przez piny z kroku 3 (C5: RX/TX, C6: 23/22), niezależnie od gniazda użytego do wgrania. Po wgraniu radio przy starcie i co 10 s wypisuje na konsoli (zakładka Debug, 115200 bodów) linię z wersją i pinami: C5 na gnieździe „USB”, C6 na obu gniazdach.</p>
           <fieldset class="choice" id="radio-choice">
             <legend>Antena radia</legend>
-            <label><input type="radio" name="radio-antenna" value="firmware/manifest-radio.json" checked> <span><strong>Wewnętrzna albo płytka bez wyboru anteny</strong>: ESP32-C5, ESP32-C6 (DevKitC) i XIAO ESP32-C6 z anteną na płytce. Obraz sam rozpoznaje XIAO ESP32-C6 i włącza jej antenę ceramiczną.</span></label>
+            <label><input type="radio" name="radio-antenna" value="firmware/manifest-radio.json" checked> <span><strong>Wewnętrzna albo płytka bez wyboru anteny</strong>: ESP32-C5, ESP32-C6 (DevKitC) i XIAO ESP32-C6 z anteną na płytce. Obraz sam rozpoznaje XIAO ESP32-C6 i włącza jej antenę ceramiczną. Antenę XIAO ESP32-C6 można potem przełączyć w panelu bramki (Zaawansowane, „Antena radia Thread”) bez ponownego wgrywania.</span></label>
             <label><input type="radio" name="radio-antenna" value="firmware/manifest-radio-xiao-ext.json"> <span><strong>Zewnętrzna (gniazdo u.FL)</strong>: tylko XIAO ESP32-C6 z anteną podłączoną do gniazda. Nie wgrywaj na inne płytki C6.</span></label>
           </fieldset>
           <div class="install">

@@ -162,6 +162,7 @@ static void app_event_cb(const ChipDeviceEvent *event, intptr_t arg)
                 esp_openthread_border_router_init();
                 esp_openthread_lock_release();
                 sThreadBRInitialized = true;
+                m2s_radio_antenna_apply();  // zapisany wybór anteny radia (XIAO ESP32-C6)
             }
 #endif
         }

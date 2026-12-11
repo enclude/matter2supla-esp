@@ -5,6 +5,17 @@
 #include <driver/gpio.h>
 #include <esp_log.h>
 #include <esp_partition.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <nvs.h>
+#include <sdkconfig.h>
+#include <string.h>
+#if CONFIG_OPENTHREAD_BORDER_ROUTER
+#include <esp_openthread.h>
+#include <esp_openthread_lock.h>
+#include <esp_openthread_spinel.h>
+#include <openthread/platform/radio.h>
+#endif
 
 static const char* TAG = "m2s_board";
 
@@ -34,4 +45,55 @@ void m2s_board_init(void) {
     gpio_reset_pin(GPIO_NUM_43);
     gpio_reset_pin(GPIO_NUM_44);
   }
+}
+
+// ---- antena radia (XIAO ESP32-C6) ---------------------------------------------------------------------------------------
+
+uint8_t m2s_radio_antenna(void) {
+  nvs_handle_t h;
+  uint8_t mode = 0;
+  if (nvs_open("m2s", NVS_READONLY, &h) != ESP_OK) return 0;
+  if (nvs_get_u8(h, "rant", &mode) != ESP_OK || mode > 2) mode = 0;
+  nvs_close(h);
+  return mode;
+}
+
+void m2s_radio_version(char* out, size_t size) {
+  if (size == 0) return;
+  out[0] = 0;
+#if CONFIG_OPENTHREAD_BORDER_ROUTER
+  esp_openthread_lock_acquire(portMAX_DELAY);
+  otInstance* inst = esp_openthread_get_instance();
+  const char* v = inst ? otPlatRadioGetVersionString(inst) : nullptr;
+  if (v) strlcpy(out, v, size);
+  esp_openthread_lock_release();
+#endif
+}
+
+void m2s_radio_antenna_apply(void) {
+#if CONFIG_OPENTHREAD_BORDER_ROUTER
+  const uint8_t mode = m2s_radio_antenna();
+  if (mode == 0) return;
+  char version[8];
+  m2s_radio_version(version, sizeof(version));
+  if (!version[0]) return;  // radio nie odpowiada: nie ma do kogo wysyłać
+  // Polecenie idzie właściwością Spinel przeznaczoną na polecenia konsoli radia; obraz radia Matter2Supla obsługuje w niej
+  // tylko "m2sant 1" i "m2sant 2". Radio, które polecenia nie zna, odpowiada błędem (bez przerwy w pracy).
+  esp_openthread_lock_acquire(portMAX_DELAY);
+  esp_openthread_rcp_send_command(mode == 2 ? "m2sant 2" : "m2sant 1");
+  esp_openthread_lock_release();
+  ESP_LOGI(TAG, "antena radia: wyslano wybor %s", mode == 2 ? "zewnetrzna (u.FL)" : "na plytce");
+#endif
+}
+
+bool m2s_radio_antenna_set(uint8_t mode) {
+  if (mode > 2) return false;
+  nvs_handle_t h;
+  if (nvs_open("m2s", NVS_READWRITE, &h) != ESP_OK) return false;
+  const bool ok = nvs_set_u8(h, "rant", mode) == ESP_OK && nvs_commit(h) == ESP_OK;
+  nvs_close(h);
+  // Wysyłka w osobnym zadaniu: wymiana ze Spinel (czekanie na odpowiedź radia) potrzebuje więcej stosu, niż ma zadanie serwera
+  // WWW, z którego przychodzi zapis z panelu (wysyłka wprost z niego przepełniała stos).
+  if (ok) xTaskCreate([](void*) { m2s_radio_antenna_apply(); vTaskDelete(nullptr); }, "m2s_ant", 8192, nullptr, 3, nullptr);
+  return ok;
 }

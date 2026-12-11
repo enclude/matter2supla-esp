@@ -34,6 +34,8 @@ Bez anteny bramka łączy się z siecią i dostaje adres, ale panel ładuje się
 | ceramiczna na płytce | zwykły obraz C6 (`ot_rcp-esp32c6-uart.bin`); rozpoznaje XIAO po rezystorach na GPIO3 i GPIO14 | `XIAO ESP32-C6: antena na plytce wlaczona (GPIO3=0, GPIO14=0)` |
 | zewnętrzna w gnieździe u.FL | osobny obraz (`ot_rcp-esp32c6-uart-xiao-ext.bin`), bo wyboru anteny nie da się wykryć | `XIAO ESP32-C6: antena zewnetrzna u.FL (GPIO3=0, GPIO14=1)` |
 
+**Zmiana anteny z panelu bramki.** Antenę radia da się też przełączyć bez ponownego wgrywania: panel, zakładka „Zaawansowane”, sekcja „Antena radia Thread” (widoczna, gdy radiem jest ESP32-C6). Do wyboru: „Bez zmian” (decyduje wgrany obraz, jak w tabeli wyżej), „Wewnętrzna” i „Zewnętrzna (gniazdo u.FL)”. Bramka zapisuje wybór u siebie i wysyła go radiu po każdym swoim starcie oraz od razu po zapisaniu; radio potwierdza go w banerze dopiskiem `wybor z bramki`. Wybór z panelu ma pierwszeństwo przed obrazem (działa w obu obrazach C6), a po powrocie do „Bez zmian” obraz decyduje ponownie od następnego włączenia zasilania radia. Wymaga obrazu radia zbudowanego po 11.12.2026; starszy obraz i płytki C6 inne niż XIAO odrzucają polecenie i pracują dalej bez zmian. Stan na 11.12.2026: sprawdzone na kanapce XIAO S3 + XIAO C6 według banera radia (domyślnie antena na płytce, po wyborze w panelu u.FL i z powrotem, bez restartu bramki i radia) oraz to, że bramka z radiem na starszym obrazie pracuje po zapisaniu wyboru bez zakłóceń. Zasięg na każdej z anten nie był mierzony.
+
 Zwykły obraz na innych płytkach C6 (np. DevKitC) niczego nie zmienia: po próbie rozpoznania GPIO3 i GPIO14 zostają wejściami. Obrazu z anteną zewnętrzną nie wgrywaj na inne płytki C6, bo ustawia oba piny jako wyjścia bez sprawdzania płytki.
 
 ## Obrazy

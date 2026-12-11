@@ -33,6 +33,7 @@
 #include "m2s_addr.h"
 #include "m2s_auth.h"
 #include "m2s_backup.h"
+#include "m2s_board.h"
 #include "m2s_boot.h"
 #include "m2s_devinfo.h"
 #include "m2s_mem.h"
@@ -163,11 +164,13 @@ static void check_task_once(void*) {
 }
 
 
+// Nagłówek strony w dwóch częściach: między nimi trafia tytuł karty przeglądarki (send_page_start).
+static const char kHeadTitle[] =
+    "<!doctype html><html lang=pl><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Matter2Supla: ";
 static const char kHead[] =
-    "<!doctype html><html lang=pl><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">"
-    "<title>Matter2Supla</title><style>"
+    "</title><style>"
     "body{font-family:Helvetica,Arial,sans-serif;background:#00d151;color:#fff;margin:0;padding:20px 10px}"
-    "main{max-width:820px;margin:0 auto}h1{font-weight:300;font-size:26px}"
+    "main{max-width:820px;margin:0 auto}h1{font-weight:300;font-size:26px;margin:6px 0 12px}"
     ".box{background:#fff;color:#000;border-radius:10px;padding:8px 14px;margin:12px 0;box-shadow:0 5px 6px rgba(0,0,0,.3)}"
     "table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 4px;border-bottom:1px solid #eee;text-align:left}"
     "input,select{width:100%;padding:6px;border:1px solid #ccc;border-radius:6px;font:inherit;box-sizing:border-box}"
@@ -178,14 +181,18 @@ static const char kHead[] =
     "tr.sub td{background:#fafafa;font-size:13px}tr.sub td:nth-child(2){padding-left:22px}"
     "td form{margin:0}button.s{display:inline-block;width:auto;margin:0;padding:4px 8px;font-size:12px;border-radius:6px}"
     ".row{display:flex;gap:8px}.row button,.row a.b{margin:6px 0}"
-    "nav.row{flex-wrap:wrap}nav.row a.b{flex:1 1 0;min-width:80px;font-size:13px;padding:7px 4px;background:rgba(0,0,0,.25)}"
+    // Nawigacja: te same pozycje w tej samej kolejności na każdej stronie, bieżąca strona wyróżniona (biała).
+    "nav.row{flex-wrap:wrap;gap:6px}nav.row a.b{flex:1 1 auto;width:auto;margin:0;font-size:14px;padding:8px 12px;background:rgba(0,0,0,.4);white-space:nowrap}"
+    "nav.row a.b:hover{background:rgba(0,0,0,.6)}nav.row a.b.cur{background:#fff;color:#00571f;font-weight:bold}"
+    "a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #0b57d0;outline-offset:2px}"
+    "p.sum{margin:0 0 6px;font-size:13px;color:#444}p.sum b.off{font-weight:normal}"
     "a.s{display:inline-block;background:#000;color:#fff;text-decoration:none;padding:4px 8px;font-size:12px;border-radius:6px;white-space:nowrap}"
     "a.s.s2{background:#fff;color:#000;border:1px solid #000}"
-    "small{color:#777;font-size:11px}.off{color:#a30000}.warn{color:#b36b00}tr.dead td{color:#999}"
+    "small{color:#666;font-size:12px}.off{color:#a30000}.warn{color:#b36b00}tr.dead td{color:#999}"
     "details summary{cursor:pointer;padding:6px 0}button:disabled{opacity:.6}"
     // Przyciski akcji w jednej linii; "Zamień w grupę" (zmiana nieodwracalna) jako przycisk drugorzędny z obrysem.
     ".act{display:flex;gap:6px;justify-content:flex-end;align-items:center}.act button{white-space:nowrap}"
-    "button.s2{background:#fff;color:#000;border:1px solid #000}p.foot{color:rgba(255,255,255,.9);font-size:12px;text-align:center}"
+    "button.s2{background:#fff;color:#000;border:1px solid #000}p.foot{color:#fff;font-size:12px;text-align:center}"
     "input[type=checkbox]{width:auto;margin:0 4px 0 0;vertical-align:middle}label.cb{display:inline-block;margin:2px 12px 2px 0;white-space:nowrap}"
     "form.nm{display:flex;gap:6px;align-items:center}form.nm input{flex:1;min-width:0;padding:4px 6px}"
     // Telefon: wiersz tabeli kanałów jako karta (numer | nazwa nad stanem | przyciski).
@@ -194,13 +201,46 @@ static const char kHead[] =
     "table.ch td{border:0;padding:1px 0}table.ch td:nth-child(1){grid-row:1/3}table.ch td:nth-child(3){grid-column:2;grid-row:2}"
     "table.ch td:nth-child(4){grid-column:3;grid-row:1/3;align-self:center}table.ch td:only-child{grid-column:1/-1}"
     "table.ch tr.sub{background:#fafafa}table.ch tr.sub td{background:none}table.ch tr.sub td:nth-child(3){padding-left:22px}"
-    ".act{flex-direction:column;align-items:stretch;gap:4px}.act button{width:100%}}</style>";
+    ".act{flex-direction:column;align-items:stretch;gap:4px}.act button{width:100%}"
+    // Większe cele dotyku i pola 16 px (iOS nie powiększa wtedy strony po wejściu w pole).
+    "button.s,a.s{padding:8px 10px;font-size:13px}input,select{font-size:16px}h1{font-size:22px}}</style>";
 
 static Supla::EspIdfWebServer* g_server = nullptr;
 
 // Pusty fragment kończy odpowiedź chunked (przeglądarka uznaje stronę za kompletną), więc puste napisy pomijamy.
 static void send(httpd_req_t* req, const char* s) {
   if (s && s[0]) httpd_resp_sendstr_chunk(req, s);
+}
+
+static bool actions_visible();
+
+// Początek strony: nagłówek z tytułem karty, opcjonalne dodatki do <head>, nagłówek h1 i wspólna nawigacja z wyróżnioną bieżącą
+// stroną (cur = adres strony albo nullptr; nav = false dla strony bez nawigacji, np. ustawiania pierwszego hasła).
+static void send_page_start(httpd_req_t* req, const char* title, const char* cur, const char* extra_head = nullptr, bool nav = true) {
+  static const struct { const char* uri; const char* label; } kNav[] = {
+      {"/matter", "Urządzenia"}, {"/akcje", "Akcje"},  {"/mapa", "Mapa"},   {"/logi", "Logi"},        {"/zaawansowane", "Zaawansowane"},
+      {"/kopia", "Kopia"},       {"/ota", "Aktualizacja"}, {"/haslo", "Hasło"}, {"/", "SUPLA i Wi-Fi"},
+  };
+  send(req, kHeadTitle);
+  send(req, title);
+  send(req, kHead);
+  send(req, extra_head);
+  send(req, "</head><body><main><h1>Matter2Supla: ");
+  send(req, title);
+  send(req, "</h1>");
+  if (!nav) return;
+  send(req, "<nav class=row>");
+  for (const auto& n : kNav) {
+    // Akcje lokalne: dopiero gdy jest sparowany pilot albo czujnik.
+    if (strcmp(n.uri, "/akcje") == 0 && !actions_visible()) continue;
+    const bool is_cur = cur && strcmp(cur, n.uri) == 0;
+    send(req, is_cur ? "<a class=\"b cur\" aria-current=page href=\"" : "<a class=b href=\"");
+    send(req, n.uri);
+    send(req, "\">");
+    send(req, n.label);
+    send(req, "</a>");
+  }
+  send(req, "</nav>");
 }
 
 // Formularze POST na stronach własnych muszą zawierać token CSRF serwera supla-device (pole "csrf").
@@ -344,15 +384,24 @@ static void send_state(httpd_req_t* req, const char* desc, int32_t color, int le
 
 // ---------------------------------------------------------------------------------------------------------------- /matter
 
-// Wspólne skrypty strony: „Lokalizuj” w tle i odświeżanie stanów co 30 s (gdy nikt nie wypełnia formularza).
+// Wspólne skrypty strony: „Lokalizuj” w tle (obsługa na dokumencie, bo tabela jest podmieniana) i odświeżanie listy kanałów
+// co 10 s bez przeładowania strony (zostaje przewinięcie i wpisywany formularz). Lista nie jest podmieniana, gdy karta jest
+// niewidoczna, trwa „Lokalizuj” albo użytkownik ma fokus na przycisku w tabeli. Po błędzie (np. restart bramki) pod listą pojawia
+// się informacja o braku połączenia, a po powrocie bramki strona wczytuje się od nowa (nowy token formularzy).
 static const char kMatterScript[] =
-    "<script>window.mb=0;(function(){var dirty=0;document.addEventListener('input',function(){dirty=1});document.addEventListener('change',function(){dirty=1});"
-    "document.querySelectorAll('form.loc').forEach(function(f){f.onsubmit=function(e){e.preventDefault();"
+    "<script>window.mb=0;(function(){var lost=0;document.addEventListener('submit',function(e){var f=e.target;"
+    "if(!f.classList||!f.classList.contains('loc'))return;e.preventDefault();"
     "var b=f.querySelector('button'),d=new URLSearchParams(new FormData(f));d.append('js','1');b.disabled=true;b.textContent='...';mb++;"
     "fetch('/matter',{method:'POST',body:d}).then(function(r){b.textContent=r.status==204?'Miga (10 s)':'Bez odpowiedzi';})"
-    ".catch(function(){b.textContent='Błąd połączenia';}).then(function(){setTimeout(function(){b.disabled=false;b.textContent='Lokalizuj';mb--;},10000);});};});"
-    "setInterval(function(){var c=document.getElementById('code'),a=document.activeElement;"
-    "if(document.visibilityState=='visible'&&!mb&&!dirty&&!(c&&c.value)&&!(a&&a.form)&&!document.querySelector('details[open]'))location.reload();},30000);"
+    ".catch(function(){b.textContent='Błąd połączenia';}).then(function(){setTimeout(function(){b.disabled=false;b.textContent='Lokalizuj';b.blur();mb--;},10000);});});"
+    "function note(t){var n=document.getElementById('cn');if(!n){n=document.createElement('p');n.id='cn';n.className='err';"
+    "var c=document.getElementById('chs');c.parentNode.insertBefore(n,c.nextSibling);}n.textContent=t;n.style.display=t?'':'none';}"
+    "setInterval(function(){var c=document.getElementById('chs'),a=document.activeElement;"
+    "if(document.visibilityState!='visible'||mb||!c||(a&&c.contains(a)))return;"
+    "fetch('/matter?t=1').then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){if(lost){location.reload();return}"
+    "if(mb)return;var t=document.createElement('div');t.innerHTML=h;"
+    "var n=t.querySelector('#chs'),f=t.querySelector('#ft'),o=document.getElementById('ft');if(n)c.replaceWith(n);if(f&&o)o.replaceWith(f);})"
+    ".catch(function(){lost=1;note('Brak połączenia z bramką (restart albo zanik sieci). Stany poniżej mogą być nieaktualne; ponawiam co 10 s.');});},10000);"
     "})();</script>";
 
 // Formularz parowania: grupy tylko dla żarówek (i tylko pasującego rodzaju), sprawdzenie i ujednolicenie kodu przed wysłaniem.
@@ -394,11 +443,7 @@ static const char kPairScript[] =
     "img.onerror=function(){done('err','Nie można otworzyć zdjęcia.');};img.src=URL.createObjectURL(f);}"
     "$('pcam').onchange=go;$('pgal').onchange=go;})();</script>";
 
-// Odnośnik do akcji lokalnych w nawigacji: widoczny dopiero, gdy jest sparowany jakiś pilot.
-static void send_actions_link(httpd_req_t* req) {
-  if (remote_count() > 0 || rules_available()) send(req, "<a class=b href=\"/akcje\">Akcje</a>");
-  send(req, "<a class=b href=\"/mapa\">Mapa</a><a class=b href=\"/logi\">Logi</a>");
-}
+static bool actions_visible() { return remote_count() > 0 || rules_available(); }
 
 // Komunikat jednej akcji panelu (np. zamiana kanału w grupę), pokazywany na górze strony do restartu bramki.
 static char g_web_msg[160] = {};
@@ -455,17 +500,89 @@ static uint64_t query_node(httpd_req_t* req, const char* key) {
   return strtoull(v, nullptr, 10);
 }
 
+// Lista kanałów (podsumowanie + tabela) w elemencie #chs. Skrypt strony pobiera ją co 10 s osobno (/matter?t=1) i podmienia
+// w miejscu, bez przeładowania strony.
+static void send_channel_list(httpd_req_t* req) {
+  // Podsumowanie nad tabelą: liczba kanałów i ile z nich nie odpowiada.
+  int offline = 0;
+  for (int i = 0; i < registry_count(); i++) {
+    static char desc[128];
+    entry_describe(i, desc, sizeof(desc));
+    if (state_level(desc) == 2) offline++;
+  }
+  static char sum[160];  // bufor statyczny: mały stos serwera WWW
+  if (offline > 0)
+    snprintf(sum, sizeof(sum), "<div id=chs><p class=sum>Kanały: %d · <b class=off>offline: %d</b></p>", registry_count(), offline);
+  else
+    snprintf(sum, sizeof(sum), "<div id=chs><p class=sum>Kanały: %d · wszystkie online</p>", registry_count());
+  send(req, registry_count() > 0 ? sum : "<div id=chs>");
+  send(req, "<table class=ch><tr class=h><th>Nr</th><th>Urządzenie</th><th>Stan</th><th></th></tr>");
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    static char row[320], desc[128], title[48], details[160];  // statyczne: mały stos serwera WWW
+    entry_describe(i, desc, sizeof(desc));
+    const int level = state_level(desc);
+    const bool is_group = e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup;
+    // licznik gniazdka pod jego przekaźnikiem, jak w wersji na Linuksa
+    const bool sub = !is_group && e->kind == kKindMeter && i > 0 && registry_get(i - 1)->node == e->node;
+    if (is_group) {
+      const unsigned n = (unsigned)entry_member_count(i);
+      snprintf(title, sizeof(title), "grupa świateł %u", (unsigned)e->endpoint + 1);
+      snprintf(details, sizeof(details), "%s, %u %s", e->kind == kKindRgbLightGroup ? "RGB" : "biel", n, bulbs_word(n));
+    } else {
+      snprintf(title, sizeof(title), "%s", kind_name(e->kind));
+      snprintf(details, sizeof(details), "węzeł %llu, ep %u%s", (unsigned long long)e->node, (unsigned)e->endpoint, fallback_note(e->node));
+    }
+    snprintf(row, sizeof(row), "<tr%s><td>%d</td>", sub ? " class=sub" : "", i);
+    send(req, row);
+    send_channel_cell(req, i, sub ? "&#8627; " : "", title, details);
+    send_state(req, desc, entry_color(i), level);
+    send(req, "<td><div class=act>");
+    if (controllable(e) && !(e->flags & kEntryDetached)) send_locate(req, i, -1, level != 2);
+    if ((e->kind == kKindLight || e->kind == kKindRgbLight) && !(e->flags & kEntryDetached) && group_count() < kMaxGroups) send_to_group(req, i);
+    send(req, "</div></td></tr>");
+    if (!is_group) continue;
+    for (int m = 0; m < entry_member_count(i); m++) {
+      uint64_t mn = 0;
+      uint16_t me = 0;
+      int32_t color = -1;
+      static char md[128];
+      if (!entry_member_info(i, m, &mn, &me, md, sizeof(md), &color)) break;
+      const int ml = state_level(md);
+      snprintf(row, sizeof(row), "<tr class=sub><td></td><td>&#8627; żarówka<br><small>węzeł %llu, ep %u%s</small></td>", (unsigned long long)mn, (unsigned)me,
+               fallback_note(mn));
+      send(req, row);
+      send_state(req, md, color, ml);
+      send(req, "<td><div class=act>");
+      send_locate(req, i, m, ml != 2);
+      send(req, "</div></td></tr>");
+    }
+  }
+  if (registry_count() == 0) send(req, "<tr><td colspan=4>Brak kanałów. Sparuj pierwsze urządzenie poniżej.</td></tr>");
+  send(req, "</table></div>");
+}
+
+static void send_matter_foot(httpd_req_t* req, bool thread) {
+  static char foot[220];
+  snprintf(foot, sizeof(foot), "<p class=foot id=ft>Firmware %s · sieć Thread: %s · wolna pamięć: %u KB wewnętrznej, %u KB PSRAM</p>", current_version(),
+           thread ? "aktywna" : "brak", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+  send(req, foot);
+}
+
 static esp_err_t matter_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   const PairStatus st = pair_status();
   const bool thread = thread_active();
-  send(req, kHead);
-  if (st.state == PairState::Running) send(req, "<meta http-equiv=refresh content=3>");
-  send(req, "</head><body><main><h1>Matter2Supla: urządzenia</h1>"
-            "<nav class=row><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a><a class=b href=\"/haslo\">Hasło</a>"
-            "<a class=b href=\"/zaawansowane\">Zaawansowane</a>");
-  send_actions_link(req);
-  send(req, "</nav>");
+  // Sam fragment z listą kanałów i stopką (odświeżanie w tle); nie zużywa jednorazowego komunikatu strony.
+  char q[32] = {}, t[4] = {};
+  if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK && httpd_query_key_value(q, "t", t, sizeof(t)) == ESP_OK) {
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    send_channel_list(req);
+    send_matter_foot(req, thread);
+    return httpd_resp_sendstr_chunk(req, nullptr);
+  }
+  send_page_start(req, "urządzenia", "/matter", st.state == PairState::Running ? "<meta http-equiv=refresh content=3>" : nullptr);
 
   if (update_available()) {
     char banner[200];
@@ -498,50 +615,9 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     send(req, "<input type=hidden name=action value=thread><button>Utwórz sieć Thread</button></form></div>");
   }
 
-  send(req, "<div class=box><h3>Kanały SUPLA</h3><table class=ch><tr class=h><th>Nr</th><th>Urządzenie</th><th>Stan</th><th></th></tr>");
-  for (int i = 0; i < registry_count(); i++) {
-    const Entry* e = registry_get(i);
-    char row[320], desc[128], title[48], details[160];
-    entry_describe(i, desc, sizeof(desc));
-    const int level = state_level(desc);
-    const bool is_group = e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup;
-    // licznik gniazdka pod jego przekaźnikiem, jak w wersji na Linuksa
-    const bool sub = !is_group && e->kind == kKindMeter && i > 0 && registry_get(i - 1)->node == e->node;
-    if (is_group) {
-      const unsigned n = (unsigned)entry_member_count(i);
-      snprintf(title, sizeof(title), "grupa świateł %u", (unsigned)e->endpoint + 1);
-      snprintf(details, sizeof(details), "%s, %u %s", e->kind == kKindRgbLightGroup ? "RGB" : "biel", n, bulbs_word(n));
-    } else {
-      snprintf(title, sizeof(title), "%s", kind_name(e->kind));
-      snprintf(details, sizeof(details), "węzeł %llu, ep %u%s", (unsigned long long)e->node, (unsigned)e->endpoint, fallback_note(e->node));
-    }
-    snprintf(row, sizeof(row), "<tr%s><td>%d</td>", sub ? " class=sub" : "", i);
-    send(req, row);
-    send_channel_cell(req, i, sub ? "&#8627; " : "", title, details);
-    send_state(req, desc, entry_color(i), level);
-    send(req, "<td><div class=act>");
-    if (controllable(e) && !(e->flags & kEntryDetached)) send_locate(req, i, -1, level != 2);
-    if ((e->kind == kKindLight || e->kind == kKindRgbLight) && !(e->flags & kEntryDetached) && group_count() < kMaxGroups) send_to_group(req, i);
-    send(req, "</div></td></tr>");
-    if (!is_group) continue;
-    for (int m = 0; m < entry_member_count(i); m++) {
-      uint64_t mn = 0;
-      uint16_t me = 0;
-      int32_t color = -1;
-      char md[128];
-      if (!entry_member_info(i, m, &mn, &me, md, sizeof(md), &color)) break;
-      const int ml = state_level(md);
-      snprintf(row, sizeof(row), "<tr class=sub><td></td><td>&#8627; żarówka<br><small>węzeł %llu, ep %u%s</small></td>", (unsigned long long)mn, (unsigned)me,
-               fallback_note(mn));
-      send(req, row);
-      send_state(req, md, color, ml);
-      send(req, "<td><div class=act>");
-      send_locate(req, i, m, ml != 2);
-      send(req, "</div></td></tr>");
-    }
-  }
-  if (registry_count() == 0) send(req, "<tr><td colspan=4>Brak kanałów. Sparuj pierwsze urządzenie poniżej.</td></tr>");
-  send(req, "</table><p class=muted>Kolejność kanałów jest trwała (SUPLA): kanały można tylko dopisywać. Stany odświeżają się co 30 s. "
+  send(req, "<div class=box><h3>Kanały SUPLA</h3>");
+  send_channel_list(req);
+  send(req, "<p class=muted>Kolejność kanałów jest trwała (SUPLA): kanały można tylko dopisywać. Stany odświeżają się same co 10 s. "
             "Nazwy kanałów i przypisanie żarówek do grup: <a href=\"/zaawansowane\">Zaawansowane</a>.</p></div>");
 
   send(req, "<div class=box><h3>Parowanie urządzenia Matter</h3>");
@@ -553,11 +629,11 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     send(req, "<p class=muted>Parowanie wymaga sieci Thread (przycisk wyżej).</p></div>");
   } else {
     // Zamiana urządzenia (z zakładki Zaawansowane): nowe urządzenie przejmuje kanały starego węzła.
-    char places[400];
+    static char places[400];
     const uint64_t replace = query_node(req, "replace");
     const bool replacing = replace != 0 && node_summary(replace, places, sizeof(places));
     if (replacing) {
-      char b[600];
+      static char b[600];
       snprintf(b, sizeof(b), "<p class=warn id=rp><b>Zamiana urządzenia:</b> nowe urządzenie przejmie miejsca węzła %llu (%s). Typ zostanie rozpoznany "
                "automatycznie; rodzaje kanałów muszą się zgadzać. <a href=\"/matter\">Anuluj</a></p>", (unsigned long long)replace, places);
       send(req, b);
@@ -617,11 +693,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     send(req, kPairScript);
   }
 
-  char foot[200];
-  snprintf(foot, sizeof(foot), "<p class=foot>Firmware %s · sieć Thread: %s · wolna pamięć: %u KB wewnętrznej, %u KB PSRAM</p>", current_version(),
-           thread ? "aktywna" : "brak", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-           (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
-  send(req, foot);
+  send_matter_foot(req, thread);
   send(req, kMatterScript);
   send(req, "</main></body></html>");
   return httpd_resp_sendstr_chunk(req, nullptr);
@@ -894,15 +966,33 @@ static void send_spare_add_section(httpd_req_t* req) {
             "<option value=cover2>roleta na dwóch przekaźnikach (góra/dół)</option></select></p><button>Dodaj kanały</button></form></div>");
 }
 
+// Wybór anteny radia Thread: tylko gdy radio to ESP32-C6 (przełącznik antenowy ma płytka Seeed Studio XIAO ESP32-C6).
+static void send_antenna_section(httpd_req_t* req) {
+  static char version[96];  // bufory statyczne: mały stos serwera WWW, strony obsługuje jedno zadanie
+  m2s_radio_version(version, sizeof(version));
+  if (!strstr(version, "esp32c6")) return;
+  const uint8_t mode = m2s_radio_antenna();
+  send(req, "<div class=box id=antena><h3>Antena radia Thread</h3><p class=muted>Dla radia na płytce Seeed Studio XIAO ESP32-C6, która ma antenę "
+            "ceramiczną na płytce i gniazdo u.FL. Zmiana działa od razu, bez restartu, i jest zapamiętana. Wymaga obrazu radia "
+            "z obsługą wyboru anteny (wgranego ze strony instalatora po 11.12.2026); starszy obraz i inne płytki z ESP32-C6 pomijają "
+            "to ustawienie. Wybraną antenę potwierdza baner na porcie USB radia. Bez anteny w gnieździe u.FL nie wybieraj zewnętrznej: "
+            "urządzenia Thread stracą zasięg.</p><form method=post>");
+  send_csrf(req);
+  send(req, "<input type=hidden name=action value=antenna><p>Antena<select name=a>");
+  static const char* const kLabels[] = {"Bez zmian (decyduje wgrany obraz radia)", "Wewnętrzna (ceramiczna na płytce)", "Zewnętrzna (gniazdo u.FL)"};
+  for (int i = 0; i < 3; i++) {
+    static char opt[120];
+    snprintf(opt, sizeof(opt), "<option value=%d%s>%s</option>", i, i == mode ? " selected" : "", kLabels[i]);
+    send(req, opt);
+  }
+  send(req, "</select></p><button>Zapisz antenę</button></form><p class=muted>Radio: ");
+  send_escaped(req, version);
+  send(req, "</p></div>");
+}
+
 static esp_err_t advanced_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
-  send(req, kHead);
-  if (pair_status().state == PairState::Running) send(req, "<meta http-equiv=refresh content=3>");
-  send(req, "</head><body><main><h1>Matter2Supla: zaawansowane</h1>"
-            "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a>"
-            "<a class=b href=\"/haslo\">Hasło</a><a class=b href=\"/kopia\">Kopia</a>");
-  send_actions_link(req);
-  send(req, "</nav>");
+  send_page_start(req, "zaawansowane", "/zaawansowane", pair_status().state == PairState::Running ? "<meta http-equiv=refresh content=3>" : nullptr);
   if (g_web_msg[0]) {
     send(req, strncmp(g_web_msg, "Nie ", 4) == 0 ? "<div class=box><p class=err>" : "<div class=box><p class=ok>");
     send_escaped(req, g_web_msg);
@@ -990,6 +1080,7 @@ static esp_err_t advanced_get(httpd_req_t* req, void*) {
   send_spare_add_section(req);
   send_groups_section(req);
   send_names_section(req);
+  send_antenna_section(req);
   send(req, kMatterScript);
   send(req, "</main></body></html>");
   return httpd_resp_sendstr_chunk(req, nullptr);
@@ -1036,6 +1127,15 @@ static esp_err_t advanced_post(httpd_req_t* req, const Supla::EspIdfWebServer::C
     httpd_resp_set_status(req, "303 See Other");
     httpd_resp_set_hdr(req, "Location", got ? "/zaawansowane#nazwy" : "/zaawansowane");
     return httpd_resp_send(req, nullptr, 0);
+  } else if (strcmp(action, "antenna") == 0) {
+    post.getValue("a", a, sizeof(a));
+    const int mode = atoi(a);
+    if (a[0] < '0' || a[0] > '2' || a[1] || !m2s_radio_antenna_set(static_cast<uint8_t>(mode)))
+      snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano wyboru anteny radia.");
+    else if (mode == 0)
+      snprintf(g_web_msg, sizeof(g_web_msg), "Zapisano: antenę wybiera obraz radia (zacznie obowiązywać po ponownym włączeniu zasilania radia).");
+    else
+      snprintf(g_web_msg, sizeof(g_web_msg), "Zapisano i wysłano do radia: antena %s.", mode == 2 ? "zewnętrzna (gniazdo u.FL)" : "wewnętrzna (na płytce)");
   } else if (strcmp(action, "groups") == 0) {
     static BulbAssign list[kMaxBulbRows];
     int n = 0;
@@ -1120,9 +1220,8 @@ static void ota_task(void*) {
 
 static esp_err_t ota_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
-  send(req, kHead);
-  if (g_ota_state == 1 || g_check_state == 1) send(req, "<meta http-equiv=refresh content=2>");
-  send(req, "</head><body><main><h1>Aktualizacja firmware</h1><div class=box>");
+  send_page_start(req, "aktualizacja", "/ota", g_ota_state == 1 || g_check_state == 1 ? "<meta http-equiv=refresh content=2>" : nullptr);
+  send(req, "<div class=box>");
   const esp_app_desc_t* app = esp_app_get_description();
   const esp_partition_t* running = esp_ota_get_running_partition();
   const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
@@ -1186,8 +1285,7 @@ static esp_err_t ota_get(httpd_req_t* req, void*) {
        "return post({action:'upbegin',size:u.length}).then(step)}).catch(function(e){s.className='err';"
        "s.textContent='Błąd: '+e.message;b.disabled=false})}})();</script>"
        "<p class=muted>Pobierany jest plik aplikacji (bez bootloadera i ustawień). Po zapisaniu bramka restartuje się; "
-       "przy błędzie zostaje dotychczasowe firmware. Pobieranie trwa ok. minutę.</p></div>"
-       "<a class=b href=\"/matter\">Urządzenia Matter</a><a class=b href=\"/\">Ustawienia SUPLA i Wi-Fi</a></main></body></html>");
+       "przy błędzie zostaje dotychczasowe firmware. Pobieranie trwa ok. minutę.</p></div></main></body></html>");
   return httpd_resp_sendstr_chunk(req, nullptr);
 }
 
@@ -1307,10 +1405,7 @@ static esp_err_t backup_file_get(httpd_req_t* req, void*) {
 
 static esp_err_t backup_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
-  send(req, kHead);
-  send(req, "</head><body><main><h1>Matter2Supla: kopia zapasowa</h1>"
-            "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a>"
-            "<a class=b href=\"/zaawansowane\">Zaawansowane</a></nav>");
+  send_page_start(req, "kopia zapasowa", "/kopia");
   if (backup_restored() != 0) {
     char msg[120];
     if (backup_restored() > 0)
@@ -1437,8 +1532,8 @@ static char g_pw_message[100] = {};
 
 static esp_err_t haslo_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
-  send(req, kHead);
-  send(req, "</head><body><main><h1>Hasło panelu</h1><div class=box>");
+  send_page_start(req, "hasło panelu", "/haslo", nullptr, auth_has_password());
+  send(req, "<div class=box>");
   if (!auth_has_password()) {
     send(req, "<p>Panel nie ma jeszcze hasła. Ustaw je, żeby z niego korzystać. Logowanie: użytkownik <b>admin</b> i to hasło.</p>");
   } else {
@@ -1458,7 +1553,6 @@ static esp_err_t haslo_get(httpd_req_t* req, void*) {
        "<button>Zapisz hasło</button></form>"
        "<p class=muted>Panel działa po HTTP (bez szyfrowania), więc hasło chroni przed przypadkowym użyciem w sieci domowej, "
        "ale nie przed podsłuchem. Zapomniane hasło kasuje konsola USB: <code>matter esp m2s passwd -</code>.</p></div>");
-  if (auth_has_password()) send(req, "<a class=b href=\"/matter\">Urządzenia Matter</a><a class=b href=\"/\">Ustawienia SUPLA i Wi-Fi</a>");
   send(req, "</main></body></html>");
   return httpd_resp_sendstr_chunk(req, nullptr);
 }
@@ -1578,10 +1672,7 @@ static void send_sensor_rules(httpd_req_t* req) {
 
 static esp_err_t actions_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
-  send(req, kHead);
-  send(req, "</head><body><main><h1>Matter2Supla: akcje lokalne</h1>"
-            "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a>"
-            "<a class=b href=\"/haslo\">Hasło</a><a class=b href=\"/zaawansowane\">Zaawansowane</a><a class=b href=\"/mapa\">Mapa</a><a class=b href=\"/logi\">Logi</a></nav>");
+  send_page_start(req, "akcje lokalne", "/akcje");
   if (g_web_msg[0]) {
     send(req, strncmp(g_web_msg, "Nie ", 4) == 0 ? "<div class=box><p class=err>" : "<div class=box><p class=ok>");
     send_escaped(req, g_web_msg);
@@ -1938,13 +2029,8 @@ static const char kMapScript[] =
 
 static esp_err_t map_get_page(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
-  send(req, kHead);
-  send(req, "<style>main{max-width:1200px}.q3{color:#0a7a2f}.q2{color:#b36b00}.q1,.q0{color:#a30000}</style></head><body><main><h1>Matter2Supla: mapa sieci</h1>"
-            "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a>"
-            "<a class=b href=\"/haslo\">Hasło</a><a class=b href=\"/zaawansowane\">Zaawansowane</a>");
-  if (remote_count() > 0 || rules_available()) send(req, "<a class=b href=\"/akcje\">Akcje</a>");
-  send(req, "<a class=b href=\"/logi\">Logi</a></nav>"
-            "<div class=box><h3>Sieć Thread</h3><p class=muted>Urządzenia zasilane z sieci (żarówki, gniazdka) są routerami i przekazują dane dalej; "
+  send_page_start(req, "mapa sieci", "/mapa", "<style>main{max-width:1200px}.q3{color:#0a7a2f}.q2{color:#b36b00}.q1,.q0{color:#a30000}</style>");
+  send(req, "<div class=box><h3>Sieć Thread</h3><p class=muted>Urządzenia zasilane z sieci (żarówki, gniazdka) są routerami i przekazują dane dalej; "
             "urządzenia na baterii (czujniki, piloty) łączą się z jednym routerem, wypisanym pod nim. Jakość łącza w skali 0-3 (3 = najlepsza), "
             "w nawiasie dla obu kierunków: odbiór w tym urządzeniu / odbiór po drugiej stronie. Sygnał w dBm jest znany tylko dla urządzeń w zasięgu "
             "bramki (poniżej ok. -80 dBm słaby). Mapa pokazuje stan z chwili zbierania; trasy w sieci Thread zmieniają się same.</p>"
@@ -2308,10 +2394,8 @@ static void send_dump_nodes(httpd_req_t* req) {
 
 static esp_err_t dev_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
-  send(req, kHead);
-  send(req, "</head><body><main><h1>Matter2Supla: diagnostyka</h1>"
-            "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/logi\">Logi</a><a class=b href=\"/mapa\">Mapa</a></nav>"
-            "<div class=box><h3>Zrzut urządzenia</h3><p class=muted>Wszystkie atrybuty wybranego urządzenia Matter (endpointy, typy, klastry, "
+  send_page_start(req, "diagnostyka", nullptr);
+  send(req, "<div class=box><h3>Zrzut urządzenia</h3><p class=muted>Wszystkie atrybuty wybranego urządzenia Matter (endpointy, typy, klastry, "
             "obsługiwane funkcje i komendy, wartości): materiał do dopisania obsługi nowego typu urządzenia. Urządzenie na baterii wybudź "
             "przyciskiem tuż przed odczytem. Zrzut trafia do danych diagnostycznych niżej. Numer seryjny, unikalny identyfikator, nazwa i miejsce "
             "nadane w innych aplikacjach oraz klastry z danymi sieci i poświadczeniami są pomijane już w bramce.</p>"
@@ -2359,13 +2443,8 @@ static esp_err_t logs_txt_get(httpd_req_t* req, void*) {
 
 static esp_err_t logs_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
-  send(req, kHead);
-  send(req, "<style>main{max-width:none}</style></head><body><main><h1>Matter2Supla: logi</h1>"
-            "<nav class=row><a class=b href=\"/matter\">Urządzenia</a><a class=b href=\"/\">SUPLA i Wi-Fi</a><a class=b href=\"/ota\">Aktualizacja</a>"
-            "<a class=b href=\"/haslo\">Hasło</a><a class=b href=\"/zaawansowane\">Zaawansowane</a>");
-  if (remote_count() > 0 || rules_available()) send(req, "<a class=b href=\"/akcje\">Akcje</a>");
-  send(req, "<a class=b href=\"/mapa\">Mapa</a>");
-  send(req, "</nav><div class=box><h3>Dziennik bramki</h3><p class=muted>Ostatnie wpisy z pamięci bramki (giną po restarcie), odświeżane co 2 s. "
+  send_page_start(req, "logi", "/logi", "<style>main{max-width:none}</style>");
+  send(req, "<div class=box><h3>Dziennik bramki</h3><p class=muted>Ostatnie wpisy z pamięci bramki (giną po restarcie), odświeżane co 2 s. "
             "Pominięte są wpisy o każdym pakiecie Matter i skanowaniu Bluetooth; ostrzeżenia i błędy są zawsze. Czas w nawiasie to milisekundy "
             "od startu bramki. Dziennik może zawierać adresy urządzeń w sieci: nie publikuj go w całości.</p>"
             "<div class=row><button type=button class=\"s s2\" id=lp>Wstrzymaj</button><a class=\"s s2\" href=\"/logi.txt\" download=\"matter2supla-log.txt\">Pobierz</a></div>"
