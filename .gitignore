@@ -4,5 +4,5 @@ sdkconfig
 sdkconfig.old
 managed_components/
 dependencies.lock
-site/
+/site/
 docs/wspolne/

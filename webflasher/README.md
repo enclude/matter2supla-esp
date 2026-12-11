@@ -31,6 +31,14 @@ Strona nasłuchuje na porcie **3002** (zmiana: `WEBFLASHER_PORT=8080 docker comp
 
 Po nowym wydaniu uruchom `./fetch-release.sh` i `docker compose up -d --build` (warstwa z `ot_rcp` pochodzi z cache, więc trwa to krótko).
 
+Na serwerze robi to sam `auto-update.sh` uruchamiany z crona: pobiera mały plik `version.json` spod adresu `releases/latest/download` (zwykłe przekierowanie, bez API GitHuba i jego limitów), porównuje wersję z tą w `gateway-firmware/` i tylko przy różnicy uruchamia `fetch-release.sh` (ze sprawdzeniem sum) i przebudowuje obraz. Przykład, co 3 godziny (`/etc/cron.d/matter2supla-esp-webflasher`):
+
+```
+17 */3 * * * root /opt/matter2supla-esp-webflasher/auto-update.sh >> /var/log/matter2supla-esp-webflasher.log 2>&1
+```
+
+Skrypt aktualizuje tylko firmware bramki. Zmiany samej strony (`site/`) i radia (`build-rcp.sh`) wdraża się osobno. Wybraliśmy crona zamiast webhooka z GitHub Actions, bo nie wymaga sekretu w repozytorium ani wystawionego na świat adresu, który uruchamia skrypt na serwerze; ceną jest opóźnienie do 3 godzin po wydaniu.
+
 Wersja ESP-IDF, z której powstało radio, jest widoczna na stronie obok przycisku i w `firmware/idf-version.txt` w obrazie.
 
 ## Strony
