@@ -12,6 +12,7 @@
 # - ESP32-C5: wbudowany port USB układu (USB Serial/JTAG),
 # - ESP32-C6: UART1 na pinach TX = GPIO16, RX = GPIO17 (gniazdo mostka USB-UART, nadruk „TX/RX”) oraz wbudowany port USB.
 # Na C6 obraz rozpoznaje płytkę Seeed Studio XIAO ESP32-C6 i włącza jej przełącznik antenowy (antena na płytce); baner to potwierdza.
+# Model płytki i obsługę wyboru anteny radio podaje też bramce w napisie wersji ("; m2s board=... ant").
 # Wynik: scalone obrazy wgrywane od adresu 0 i manifest; ESP Web Tools wybiera obraz według rozpoznanego układu.
 # Uruchamiany w obrazie espressif/idf po export.sh.
 set -euo pipefail
@@ -55,6 +56,22 @@ if "m2s_rcp_command_cb" not in src:
 
     default:
         error = OT_ERROR_NOT_FOUND;""")
+    open(path, "w", encoding="utf-8").write(src)
+PATCH
+# Druga łatka (OpenThread, strona radia): wersję radia, o którą bramka pyta przy starcie (właściwość Spinel NCP_VERSION), podaje
+# funkcja z obrazu radia. Dopisuje ona do fabrycznego napisu model płytki i jej możliwości, np. "; m2s board=xiao-esp32c6 ant"
+# (ant = płytka ma przełącznik antenowy sterowany poleceniem m2sant). Bramka pokazuje to w panelu.
+python3 - "$IDF_PATH/components/openthread/openthread/src/ncp/ncp_base.cpp" <<'PATCH'
+import sys
+path = sys.argv[1]
+src = open(path, encoding="utf-8").read()
+if "m2s_rcp_version_cb" not in src:
+    anchor = 'template <> otError NcpBase::HandlePropertyGet<SPINEL_PROP_NCP_VERSION>(void)\n{\n    return mEncoder.WriteUtf8(otGetVersionString());\n}'
+    if src.count(anchor) != 1:
+        sys.exit("ncp_base.cpp: nie ma miejsca na wersję radia z modelem płytki (zmienił się kod OpenThread)")
+    src = src.replace(anchor, 'extern "C" {\nconst char *(*m2s_rcp_version_cb)(void) = nullptr;\n}\n\n'
+                      'template <> otError NcpBase::HandlePropertyGet<SPINEL_PROP_NCP_VERSION>(void)\n{\n'
+                      '    return mEncoder.WriteUtf8(m2s_rcp_version_cb != nullptr ? m2s_rcp_version_cb() : otGetVersionString());\n}')
     open(path, "w", encoding="utf-8").write(src)
 PATCH
 builds=()
@@ -115,6 +132,22 @@ static int m2s_edges(pcnt_unit_handle_t unit)
 #endif
 
 static const char *m2s_antenna = "";
+
+// Wersja radia podawana bramce: fabryczny napis OpenThread z dopisanym modelem płytki i jej możliwościami (łatka ncp_base.cpp
+// wyżej w tym skrypcie). Rozpoznać da się tylko XIAO ESP32-C6 (po rezystorach przełącznika antenowego); pozostałe płytki
+// przedstawiają się samym układem. Bufor bramki na ten napis ma 128 bajtów, więc w razie potrzeby skracana jest część fabryczna.
+#include <stdio.h>
+#include <openthread/instance.h>
+extern const char *(*m2s_rcp_version_cb)(void);
+static char m2s_version[120];
+static const char *m2s_rcp_version(void) { return m2s_version; }
+static void m2s_version_set(const char *board, bool antenna_switch)
+{
+    char tag[48];
+    int tag_len = snprintf(tag, sizeof(tag), "; m2s board=%s%s", board, antenna_switch ? " ant" : "");
+    snprintf(m2s_version, sizeof(m2s_version), "%.*s%s", (int)sizeof(m2s_version) - 1 - tag_len, otGetVersionString(), tag);
+    m2s_rcp_version_cb = m2s_rcp_version;
+}
 
 #if CONFIG_IDF_TARGET_ESP32C6
 #include <string.h>
@@ -201,6 +234,9 @@ void m2s_banner_start(void)
 {
 #if CONFIG_IDF_TARGET_ESP32C6
     m2s_xiao_antenna();   // przed startem radia (esp_openthread_start)
+    m2s_version_set(m2s_xiao ? "xiao-esp32c6" : CONFIG_IDF_TARGET, m2s_xiao);
+#else
+    m2s_version_set(CONFIG_IDF_TARGET, false);
 #endif
     xTaskCreate(m2s_banner_task, "m2s_banner", 3072, NULL, 1, NULL);
 }

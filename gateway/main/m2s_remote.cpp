@@ -27,6 +27,8 @@ constexpr int kWheelStep = 4;         // procent na ząbek pokrętła
 constexpr uint32_t kHoldRepeatMs = 400;
 constexpr uint32_t kHoldLimitMs = 10000;
 constexpr uint32_t kSubscribeEveryMs = 30000;
+constexpr uint32_t kPressPendingMs = 1500;  // tyle najwyżej czeka wciśnięcie pokrętła na rozstrzygnięcie (koniec serii albo obrót)
+constexpr uint32_t kRotationIdleMs = 3000;  // po takiej przerwie licznik ząbków zaczyna się od nowa (zgubione zakończenie serii)
 
 static Remote g_remotes[kMaxRemotes];
 static int g_remote_count = 0;
@@ -50,7 +52,10 @@ struct State {
   int last_gesture = -1;
   uint32_t last_ms = 0;
   bool fired[kMaxRemoteEps] = {};
-  uint8_t rot_base[kMaxRemoteEps] = {};
+  bool early[kMaxRemoteEps] = {};       // „krótko” wykonane przez obrót: resztę serii naciśnięć pomijamy
+  uint32_t pend_ms[kMaxRemoteEps] = {};  // wciśnięcie czeka na koniec serii (0 = nie czeka)
+  uint8_t rot_base[kMaxRemoteEps] = {};  // ząbki już wykonane w bieżącej serii obrotu
+  uint32_t rot_ms[kMaxRemoteEps] = {};
 };
 static State g_state[kMaxRemotes];
 static struct {
@@ -176,6 +181,24 @@ bool remote_set_name(int index, const char* name) {
   return save();
 }
 
+bool remote_copy(int to, int from) {
+  Lock lock;
+  if (to < 0 || to >= g_remote_count || from < 0 || from >= g_remote_count || to == from) return false;
+  Remote& dst = g_remotes[to];
+  const Remote& src = g_remotes[from];
+  if (dst.type != src.type) return false;
+  const Remote before = dst;
+  memcpy(dst.rule, src.rule, sizeof(dst.rule));
+  if (!dst.name[0]) memcpy(dst.name, src.name, sizeof(dst.name));
+  if (g_hold.active && g_hold.remote == to) g_hold.active = false;
+  if (!save()) {
+    dst = before;
+    return false;
+  }
+  ESP_LOGI(TAG, "skopiowano akcje pilota %d do pilota %d", from, to);
+  return true;
+}
+
 bool remote_remove(int index) {
   uint64_t node = 0;
   {
@@ -243,6 +266,8 @@ static void handle_button(int ri, int epi, int base, const Msg& m, uint32_t now)
   switch (m.event) {
     case kEvInitialPress:
       s.fired[epi] = false;
+      s.early[epi] = false;
+      s.pend_ms[epi] = now ? now : 1;
       // Bez reguł na podwójne naciśnięcie i przytrzymanie nie ma na co czekać: akcja od razu przy naciśnięciu.
       if (!has_rule(r, base + 1) && !has_rule(r, base + 2)) {
         fire(ri, base, kButtonStep, true);
@@ -250,12 +275,15 @@ static void handle_button(int ri, int epi, int base, const Msg& m, uint32_t now)
       }
       break;
     case kEvShortRelease:
+      // Pilot potrafi zgłosić zwolnienie bez naciśnięcia na tym endpoincie (naciśnięcie poszło na inny kanał pokrętła).
+      if (!s.fired[epi] && s.pend_ms[epi] == 0) s.pend_ms[epi] = now ? now : 1;
       if (!s.fired[epi] && !has_rule(r, base + 1)) {
         fire(ri, base, kButtonStep, true);
         s.fired[epi] = true;
       }
       break;
     case kEvLongPress:
+      s.pend_ms[epi] = 0;
       note(ri, base + 2, now);
       if (s.fired[epi]) break;  // akcja „krótko” poszła już przy naciśnięciu
       fire(ri, base + 2, kButtonStep, true);
@@ -270,6 +298,11 @@ static void handle_button(int ri, int epi, int base, const Msg& m, uint32_t now)
       if (g_hold.active && g_hold.remote == ri && g_hold.gesture == base + 2) g_hold.active = false;
       break;
     case kEvMultiComplete:
+      s.pend_ms[epi] = 0;
+      if (s.early[epi]) {  // rozstrzygnięte wcześniej przez obrót pokrętła
+        s.early[epi] = s.fired[epi] = false;
+        break;
+      }
       if (m.count == 1) {
         note(ri, base, now);
         if (!s.fired[epi]) fire(ri, base, kButtonStep, true);
@@ -284,16 +317,29 @@ static void handle_button(int ri, int epi, int base, const Msg& m, uint32_t now)
   }
 }
 
-// Obrót pokrętła: każdy ząbek to „naciśnięcie”; pilot zgłasza narastający licznik w paczkach.
+// Obrót pokrętła: każdy ząbek to „naciśnięcie”. Pilot zgłasza je paczkami (naciśnięcie, licznik, zwolnienie), a licznik narasta
+// przez całą serię, także między paczkami, i zeruje się dopiero po jej zakończeniu. Pierwszy ząbek paczki wykonujemy od razu,
+// resztę z różnicy licznika.
 static void handle_rotation(int ri, int epi, int gesture, const Msg& m, uint32_t now) {
   State& s = g_state[ri];
+  if (now - s.rot_ms[epi] > kRotationIdleMs) s.rot_base[epi] = 0;
+  s.rot_ms[epi] = now;
   if (m.event == kEvInitialPress) {
-    s.rot_base[epi] = 1;
+    // Wciśnięcie tego samego kanału pokrętła czeka jeszcze na „podwójnie”: obrót je rozstrzyga jako „krótko”, żeby jego akcja
+    // (np. przełącz) wykonała się przed zmianą jasności, a nie pół sekundy po niej.
+    const int pe = (epi / 3) * 3 + 2, pbase = (epi / 3) * 5 + 2;
+    if (pe < g_remotes[ri].ep_count && s.pend_ms[pe] != 0 && !s.fired[pe] && now - s.pend_ms[pe] < kPressPendingMs) {
+      note(ri, pbase, now);
+      fire(ri, pbase, kButtonStep, true);
+      s.fired[pe] = s.early[pe] = true;
+    }
+    s.pend_ms[pe < kMaxRemoteEps ? pe : epi] = 0;
+    if (s.rot_base[epi] < 255) s.rot_base[epi]++;
     note(ri, gesture, now);
     fire(ri, gesture, kWheelStep, true);
-  } else if ((m.event == kEvMultiOngoing || m.event == kEvMultiComplete) && m.count > s.rot_base[epi]) {
-    fire(ri, gesture, (m.count - s.rot_base[epi]) * kWheelStep, false);
-    s.rot_base[epi] = m.count;
+  } else if (m.event == kEvMultiOngoing || m.event == kEvMultiComplete) {
+    if (m.count > s.rot_base[epi]) fire(ri, gesture, (m.count - s.rot_base[epi]) * kWheelStep, false);
+    s.rot_base[epi] = m.event == kEvMultiComplete ? 0 : m.count;
   }
 }
 

@@ -783,16 +783,20 @@ class MatterLight : public Supla::Control::LightingPwmBase {
   }
 
   // ---- akcje lokalne (pilot), wołane z zadania SUPLA ----
-  // Polecenia idą prosto do żarówek (wszyscy odpowiadający członkowie), a stan kanału wraca raportami subskrypcji. Kolejne kroki
-  // (przytrzymanie, obrót pokrętła) liczone są od ostatnio wysłanej wartości, bo raport mógł jeszcze nie dotrzeć.
+  // Akcja zmienia tylko stan docelowy kanału; polecenia do żarówek (wszyscy odpowiadający członkowie) wysyła flushLocal() po krótkim
+  // zbieraniu, więc seria zdarzeń pilota (wciśnięcie i obrót, paczka ząbków) daje jedno polecenie z wartością końcową zamiast
+  // kilku jedno po drugim. Stan kanału wraca raportami subskrypcji. Kolejne kroki (przytrzymanie, obrót pokrętła) liczone są od
+  // ostatnio wybranej wartości, bo raport mógł jeszcze nie dotrzeć.
   bool localOnOff(bool on) {
-    bool any = false;
-    forOnline([&](Member& m) { matter_set_onoff(m.node, m.endpoint, on); any = true; });
     localOnMs_ = millis();
     localOn_ = on;
     localOnValid_ = true;
-    if (!on) localBrightValid_ = false;
-    return any;
+    pendOn_ = on ? 1 : 0;
+    if (!on) {
+      localBrightValid_ = false;
+      pendLevel_ = 0;
+    }
+    return localQueued();
   }
   bool localToggle() { return localOnOff(!localIsOn()); }
   // Jasność: delta w procentach (ujemna nie gasi: minimum 1 %, a zgaszone światło zostaje zgaszone); absolute > 0 ustawia wprost.
@@ -804,20 +808,15 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     target = target < 1 ? 1 : (target > 100 ? 100 : target);
     int level = (target * 254 + 50) / 100;
     if (level < 1) level = 1;
-    const bool color = rgb_ && (seen_.load() & kSeenMode) && colorMode_.load() != 2;
-    bool any = false;
-    forOnline([&](Member& m) {
-      if (color) matter_set_color(m.node, m.endpoint, static_cast<uint8_t>(level), static_cast<uint8_t>(m.hue.load()), static_cast<uint8_t>(m.sat.load()));
-      else matter_set_light(m.node, m.endpoint, static_cast<uint8_t>(level), 0);
-      any = true;
-    });
+    pendLevel_ = level;
+    pendOn_ = 1;
     localBright_ = target;
     localBrightMs_ = now;
     localBrightValid_ = true;
     localOn_ = true;
     localOnMs_ = now;
     localOnValid_ = true;
-    return any;
+    return localQueued();
   }
   // Temperatura bieli w skali SUPLA (0 = ciepła, 100 = zimna): delta w procentach albo next = kolejna z trzech (ciepła, neutralna, zimna).
   bool localWhite(int delta, bool next) {
@@ -825,13 +824,11 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     const int base = (localTempValid_ && now - localTempMs_ < 3000) ? localTemp_ : temperature();
     int target = next ? (base < 25 ? 50 : (base < 75 ? 100 : 0)) : base + delta;
     target = target < 0 ? 0 : (target > 100 ? 100 : target);
-    const uint16_t mireds = static_cast<uint16_t>(kMiredsWarm - (target * (kMiredsWarm - kMiredsCold) + 50) / 100);
-    bool any = false;
-    forOnline([&](Member& m) { matter_set_mireds(m.node, m.endpoint, mireds); any = true; });
+    pendMireds_ = static_cast<uint16_t>(kMiredsWarm - (target * (kMiredsWarm - kMiredsCold) + 50) / 100);
     localTemp_ = target;
     localTempMs_ = now;
     localTempValid_ = true;
-    return any;
+    return localQueued();
   }
 
   void setRGBCCTValueOnDevice(uint32_t[5], int) override {}
@@ -850,8 +847,12 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     if (onlineChanged_.exchange(false) && !online_.load()) getChannel()->setStateOffline();
     if (commandPending_) {
       commandPending_ = false;
+      pendOn_ = -1;  // polecenie z SUPLA zastępuje niewysłane akcje pilota
+      pendLevel_ = 0;
+      pendMireds_ = 0;
       if (online_.load()) sendCommand(now);
     }
+    flushLocal(now);
     if (!online_.load() || (seen_.load() & (kSeenOnOff | kSeenLevel)) != (kSeenOnOff | kSeenLevel)) return;
     getChannel()->setStateOnline();
     const uint32_t rev = revision_.load();
@@ -1064,6 +1065,42 @@ class MatterLight : public Supla::Control::LightingPwmBase {
   bool localOn_ = false, localOnValid_ = false, localBrightValid_ = false, localTempValid_ = false;
   int localBright_ = 0, localTemp_ = 0;
   uint32_t localOnMs_ = 0, localBrightMs_ = 0, localTempMs_ = 0;
+  // Niewysłane akcje pilota: pendOn_ -1 = bez zmiany, 0 = zgaś, 1 = zapal; pendLevel_ i pendMireds_ 0 = bez zmiany.
+  static constexpr uint32_t kLocalCollectMs = 60;  // zbieranie zdarzeń jednego gestu (pilot wysyła je co ok. 10 ms)
+  static constexpr uint32_t kLocalGapMs = 200;     // najmniejszy odstęp między poleceniami do żarówek
+  int pendOn_ = -1, pendLevel_ = 0;
+  uint16_t pendMireds_ = 0;
+  uint32_t pendSinceMs_ = 0, localSentMs_ = 0;
+  bool pendActive_ = false;
+  bool localQueued() {
+    if (!pendActive_) {
+      pendActive_ = true;
+      pendSinceMs_ = millis();
+    }
+    bool any = false;
+    forOnline([&](Member&) { any = true; });
+    return any;
+  }
+  void flushLocal(uint32_t now) {
+    if (!pendActive_ || now - pendSinceMs_ < kLocalCollectMs || now - localSentMs_ < kLocalGapMs) return;
+    const int on = pendOn_, level = pendLevel_;
+    const uint16_t mireds = pendMireds_;
+    pendActive_ = false;
+    pendOn_ = -1;
+    pendLevel_ = 0;
+    pendMireds_ = 0;
+    localSentMs_ = now;
+    const bool color = rgb_ && (seen_.load() & kSeenMode) && colorMode_.load() != 2;
+    forOnline([&](Member& m) {
+      if (mireds != 0) matter_set_mireds(m.node, m.endpoint, mireds);
+      if (on == 0) matter_set_onoff(m.node, m.endpoint, false);
+      else if (level > 0 && color) matter_set_color(m.node, m.endpoint, static_cast<uint8_t>(level), static_cast<uint8_t>(m.hue.load()), static_cast<uint8_t>(m.sat.load()));
+      else if (level > 0) matter_set_light(m.node, m.endpoint, static_cast<uint8_t>(level), 0);
+      else if (on == 1) matter_set_onoff(m.node, m.endpoint, true);
+    });
+    ESP_LOGI(TAG, "kanał %d, akcje pilota: %s%s, poziom %d, biel %u", getChannelNumber(), on == 0 ? "zgaś" : (on == 1 ? "zapal" : "bez zmiany"),
+             level > 0 ? " z jasnością" : "", level, (unsigned)mireds);
+  }
 };
 
 // ---- rolety ----------------------------------------------------------------------------------------------------------------

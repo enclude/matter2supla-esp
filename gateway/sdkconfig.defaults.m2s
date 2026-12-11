@@ -54,6 +54,12 @@ CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 # mDNS - stos zadania i dane (usługi, rekordy z SRP i wyniki zapytań); domyślnie jawnie w pamięci wewnętrznej.
 CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM=y
 CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y
+# Pula kontekstów wymiany CHIP (domyślnie 8): każde polecenie w drodze, każda próba subskrypcji i sesji CASE do węzła offline oraz
+# każdy przychodzący raport zajmuje jeden kontekst. Przy grupie 4 żarówek sterowanej pilotem i kilku węzłach offline pula się
+# kończyła: polecenie do żarówki nie wychodziło („Failed to send command request”), a zdarzenie pilota było odrzucane
+# („OnMessageReceived failed, err = b”), po czym pilot przestawał zgłaszać gesty.
+CONFIG_MAX_EXCHANGE_CONTEXTS=32
+
 # Matter (CHIP): wszystkie alokacje do PSRAM, także małe (do 64 B), które przy trybie domyślnym zostają w pamięci wewnętrznej.
 CONFIG_CHIP_MEM_ALLOC_MODE_EXTERNAL=y
 # NVS: pamięć podręczna stron i lista kluczy w PSRAM.

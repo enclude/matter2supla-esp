@@ -70,6 +70,24 @@ void m2s_radio_version(char* out, size_t size) {
 #endif
 }
 
+bool m2s_radio_board(char* board, size_t size, bool* antenna_switch) {
+  static char version[128];
+  if (size) board[0] = 0;
+  if (antenna_switch) *antenna_switch = false;
+  m2s_radio_version(version, sizeof(version));
+  static const char kTag[] = "; m2s board=";
+  const char* p = strstr(version, kTag);
+  if (!p || size == 0) return false;
+  p += sizeof(kTag) - 1;
+  size_t n = strcspn(p, " ;");
+  if (n == 0) return false;
+  if (n >= size) n = size - 1;
+  memcpy(board, p, n);
+  board[n] = 0;
+  if (antenna_switch) *antenna_switch = strstr(p, " ant") != nullptr;
+  return true;
+}
+
 void m2s_radio_antenna_apply(void) {
 #if CONFIG_OPENTHREAD_BORDER_ROUTER
   const uint8_t mode = m2s_radio_antenna();

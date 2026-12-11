@@ -62,6 +62,9 @@ bool remote_has_node(uint64_t node);
 // Ustawia wszystkie reguły pilota naraz (jeden zapis). Reguły niepasujące do rodzaju kanału są zapisywane jako „brak”.
 bool remote_set_rules(int index, const RemoteRule* rules, int count);
 bool remote_set_name(int index, const char* name);
+// Kopiuje akcje wszystkich gestów z pilota from do pilota to (ten sam rodzaj pilota), np. do nowego pilota w miejsce zepsutego.
+// Nazwę przenosi tylko wtedy, gdy pilot docelowy jej nie ma. Jeden zapis; działa od razu.
+bool remote_copy(int to, int from);
 // Usuwa pilota z bramki (bez rozparowania: węzeł trafia na listę zapasowych).
 bool remote_remove(int index);
 

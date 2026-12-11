@@ -37,6 +37,9 @@ bool m2s_radio_antenna_set(uint8_t mode);  // zapis i wysłanie do radia
 void m2s_radio_antenna_apply(void);        // wysłanie zapisanego wyboru (po starcie radia)
 // Wersja firmware radia (np. "openthread-esp32/...; esp32c6; ...") albo "", gdy radio jeszcze nie odpowiedziało.
 void m2s_radio_version(char *out, size_t size);
+// Model płytki radia z napisu wersji (obraz radia Matter2Supla dopisuje "; m2s board=<model>[ ant]"). Zwraca false, gdy radio nie
+// odpowiada albo ma obraz bez tej informacji (board = ""). antenna_switch: płytka ma przełącznik antenowy sterowany z bramki.
+bool m2s_radio_board(char *board, size_t size, bool *antenna_switch);
 
 #ifdef __cplusplus
 }

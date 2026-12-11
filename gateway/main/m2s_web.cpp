@@ -967,16 +967,36 @@ static void send_spare_add_section(httpd_req_t* req) {
 }
 
 // Wybór anteny radia Thread: tylko gdy radio to ESP32-C6 (przełącznik antenowy ma płytka Seeed Studio XIAO ESP32-C6).
+// Nazwa płytki radia do panelu z identyfikatora podawanego przez obraz radia.
+static const char* radio_board_name(const char* board) {
+  if (strcmp(board, "xiao-esp32c6") == 0) return "Seeed Studio XIAO ESP32-C6";
+  if (strcmp(board, "esp32c6") == 0) return "płytka z ESP32-C6";
+  if (strcmp(board, "esp32c5") == 0) return "płytka z ESP32-C5";
+  return board;
+}
+
 static void send_antenna_section(httpd_req_t* req) {
-  static char version[96];  // bufory statyczne: mały stos serwera WWW, strony obsługuje jedno zadanie
+  static char version[128], board[24];  // bufory statyczne: mały stos serwera WWW, strony obsługuje jedno zadanie
   m2s_radio_version(version, sizeof(version));
-  if (!strstr(version, "esp32c6")) return;
+  bool antenna_switch = false;
+  const bool known = m2s_radio_board(board, sizeof(board), &antenna_switch);
+  // Radio podaje model płytki: sekcja tylko dla płytki z przełącznikiem antenowym. Starszy obraz radia modelu nie podaje, więc
+  // dla układu ESP32-C6 sekcja zostaje (nie da się odróżnić XIAO od innych płytek).
+  if (known ? !antenna_switch : !strstr(version, "esp32c6")) return;
   const uint8_t mode = m2s_radio_antenna();
-  send(req, "<div class=box id=antena><h3>Antena radia Thread</h3><p class=muted>Dla radia na płytce Seeed Studio XIAO ESP32-C6, która ma antenę "
-            "ceramiczną na płytce i gniazdo u.FL. Zmiana działa od razu, bez restartu, i jest zapamiętana. Wymaga obrazu radia "
-            "z obsługą wyboru anteny (wgranego ze strony instalatora po 11.12.2026); starszy obraz i inne płytki z ESP32-C6 pomijają "
-            "to ustawienie. Wybraną antenę potwierdza baner na porcie USB radia. Bez anteny w gnieździe u.FL nie wybieraj zewnętrznej: "
-            "urządzenia Thread stracą zasięg.</p><form method=post>");
+  if (known) {
+    send(req, "<div class=box id=antena><h3>Antena radia Thread</h3><p class=muted>Radio pracuje na płytce ");
+    send_escaped(req, radio_board_name(board));
+    send(req, ", która ma antenę ceramiczną na płytce i gniazdo u.FL. Zmiana działa od razu, bez restartu, i jest zapamiętana. "
+              "Wybraną antenę potwierdza baner na porcie USB radia. Bez anteny w gnieździe u.FL nie wybieraj zewnętrznej: "
+              "urządzenia Thread stracą zasięg.</p><form method=post>");
+  } else {
+    send(req, "<div class=box id=antena><h3>Antena radia Thread</h3><p class=muted>Dla radia na płytce Seeed Studio XIAO ESP32-C6, która ma antenę "
+              "ceramiczną na płytce i gniazdo u.FL. Zmiana działa od razu, bez restartu, i jest zapamiętana. Wgrany obraz radia nie podaje "
+              "modelu płytki, więc bramka nie wie, czy to XIAO: inne płytki z ESP32-C6 i obrazy radia sprzed 11.12.2026 pomijają to "
+              "ustawienie. Wybraną antenę potwierdza baner na porcie USB radia. Bez anteny w gnieździe u.FL nie wybieraj zewnętrznej: "
+              "urządzenia Thread stracą zasięg.</p><form method=post>");
+  }
   send_csrf(req);
   send(req, "<input type=hidden name=action value=antenna><p>Antena<select name=a>");
   static const char* const kLabels[] = {"Bez zmian (decyduje wgrany obraz radia)", "Wewnętrzna (ceramiczna na płytce)", "Zewnętrzna (gniazdo u.FL)"};
@@ -1749,9 +1769,32 @@ static esp_err_t actions_get(httpd_req_t* req, void*) {
     }
     // Układ domyślny: jeden kanał dla wszystkich gestów (przycisk: I włącza i rozjaśnia, O wyłącza i ściemnia, podwójnie zmienia biel).
     snprintf(b, sizeof(b), "</table><div class=row><select class=cd name=def></select><button type=button class=\"s s2 df\" data-p=\"%s\">Układ domyślny</button></div>"
-             "<button>Zapisz akcje</button></form></div>",
+             "<button>Zapisz akcje</button></form>",
              rem->type == kRemoteDual ? "1,8,4,2,7,5" : "4,5,3,9,2,4,5,3,9,2,4,5,3,9,2");
     send(req, b);
+    // Kopiowanie akcji z innego pilota tego samego rodzaju (np. nowy pilot w miejsce zepsutego).
+    bool same = false;
+    for (int o = 0; o < remote_count(); o++)
+      if (o != r && remote_get(o)->type == rem->type) same = true;
+    if (same) {
+      snprintf(b, sizeof(b), "<form method=post onsubmit=\"return confirm('Zastąpić akcje pilota %d akcjami wybranego pilota?')\">", r + 1);
+      send(req, b);
+      send_csrf(req);
+      snprintf(b, sizeof(b), "<input type=hidden name=action value=copy><input type=hidden name=r value=%d>"
+               "<p class=muted>Skopiuj akcje z innego pilota tego samego rodzaju, np. do nowego pilota w miejsce zepsutego. Obecne akcje tego "
+               "pilota zostaną zastąpione; nazwa jest przenoszona, gdy ten pilot jej nie ma.</p><div class=row><select name=from>", r);
+      send(req, b);
+      for (int o = 0; o < remote_count(); o++) {
+        const Remote* other = remote_get(o);
+        if (o == r || other->type != rem->type) continue;
+        char oesc[150] = {};
+        escape_to(oesc, sizeof(oesc), other->name);
+        snprintf(b, sizeof(b), "<option value=%d>Pilot %d%s%s (węzeł %llu)</option>", o, o + 1, oesc[0] ? ": " : "", oesc, (unsigned long long)other->node);
+        send(req, b);
+      }
+      send(req, "</select><button class=\"s s2\">Skopiuj akcje</button></div></form>");
+    }
+    send(req, "</div>");
   }
   send_sensor_rules(req);
   send(req, kActionsScript);
@@ -1837,6 +1880,13 @@ static esp_err_t actions_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cu
       snprintf(g_web_msg, sizeof(g_web_msg), "Nie znaleziono reguły.");
     }
     snprintf(location, sizeof(location), "/akcje#cz");
+  } else if (strcmp(action, "copy") == 0) {
+    char fv[8] = {};
+    post.getValue("from", fv, sizeof(fv));
+    const int from = fv[0] ? atoi(fv) : -1;
+    if (remote_copy(r, from)) snprintf(g_web_msg, sizeof(g_web_msg), "Skopiowano akcje pilota %d do pilota %d. Działają od razu.", from + 1, r + 1);
+    else snprintf(g_web_msg, sizeof(g_web_msg), "Nie skopiowano akcji (pilot innego rodzaju albo błąd zapisu).");
+    snprintf(location, sizeof(location), "/akcje#p%d", r);
   } else if (strcmp(action, "remove") == 0) {
     if (remote_remove(r)) snprintf(g_web_msg, sizeof(g_web_msg), "Usunięto pilota %d z bramki. Zresetuj go przed ponownym sparowaniem.", r + 1);
     else snprintf(g_web_msg, sizeof(g_web_msg), "Nie usunięto pilota %d.", r + 1);
@@ -2098,6 +2148,13 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
       sendf(req, "Thread: rola %s, kanał %u, RLOC16 0x%04x\n", role >= 0 && role <= 4 ? kRoles[role] : "?", otLinkGetChannel(inst), otThreadGetRloc16(inst));
     }
     esp_openthread_lock_release();
+  }
+  {
+    static char radio[128];
+    m2s_radio_version(radio, sizeof(radio));
+    send(req, "radio Thread: ");
+    send(req, radio[0] ? radio : "nie odpowiada");
+    send(req, "\n");
   }
   sendf(req, "SUPLA: status %d, kanałów %d\n", supla_status_code(), registry_count());
 
