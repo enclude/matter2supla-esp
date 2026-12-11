@@ -1,6 +1,39 @@
-# matter2supla-esp
+# Matter <=> SUPLA Gateway (ESP32)
 
 Bramka **Matter → SUPLA** dla urządzeń Matter over Thread i Matter over Wi-Fi, działająca na dwóch układach ESP32, bez Raspberry Pi i bez Linuksa. Wersja z Linuksem: [matter2supla-linux-device](https://github.com/enclude/matter2supla-linux-device).
+
+📖 **Dokumentacja: https://enclude.github.io/matter2supla-esp/** (sprzęt, wgranie, pierwsze uruchomienie, parowanie, panel WWW, obsługiwane urządzenia)
+
+⚡ **Wgranie z przeglądarki: https://matter2supla-esp.zjawa.tech**
+
+> Układ tego pliku i dokumentacji wzorujemy na bramce Zigbee [Z2S Gateway](https://github.com/lsroka76/Z2S_Library) ([dokumentacja](https://lsroka76.github.io/Z2S_Library/)), żeby projekty w ekosystemie SUPLA czytało się podobnie.
+
+## Spis treści
+
+1. [SUPLA - w skrócie](#supla)
+2. [Matter i Thread - w skrócie](#matter-i-thread)
+3. [Bramka Matter <=> SUPLA - w skrócie](#bramka-matter--supla)
+4. [Co działa](#co-działa)
+5. [Wymagania](#wymagania)
+6. [Instalacja](#instalacja)
+7. [Obsługiwane urządzenia](docs/informacje/urzadzenia.md)
+8. [Konsola szeregowa](docs/informacje/konsola.md)
+9. [Dokumentacja](#dokumentacja)
+10. [Licencja](#licencja)
+
+## SUPLA
+
+[SUPLA](https://github.com/SUPLA) to otwarta platforma automatyki domowej: urządzenia łączą się z SUPLA Cloud albo z własnym serwerem, a steruje się nimi z aplikacji i z przeglądarki. Bramka przedstawia się w SUPLA jako jedno urządzenie z wieloma kanałami.  
+[(spis treści)](#spis-treści)
+
+## Matter i Thread
+
+Matter to wspólny standard urządzeń inteligentnego domu (Connectivity Standards Alliance). Urządzenia Matter łączą się przez Wi-Fi albo przez Thread, czyli energooszczędną sieć kratową na radiu 802.15.4, z której korzystają m.in. nowe urządzenia IKEA. Sieć Thread potrzebuje border routera, który łączy ją z siecią domową.  
+[(spis treści)](#spis-treści)
+
+## Bramka Matter <=> SUPLA
+
+Bramka jest kontrolerem Matter i border routerem Thread. Urządzenia parujesz bezpośrednio z nią, a ona tworzy dla nich kanały SUPLA i przekazuje stany i polecenia w obie strony.
 
 ```mermaid
 flowchart LR
@@ -10,15 +43,19 @@ flowchart LR
   S3 -- "Wi-Fi" --> SUPLA["SUPLA Cloud"]
 ```
 
-- **ESP32-C5 albo ESP32-C6** to wyłącznie radio Thread (przykład `ot_rcp` z ESP-IDF; jedyny dopisek to baner z wersją, układem i pinami UART wypisywany na konsolę radia przy starcie i co 10 s, do tego włączone logi ESP-IDF). Oba układy dostają ten sam `ot_rcp`, różnią się pinami UART do bramki: C5 ma RX = GPIO12 i TX = GPIO11, C6 ma RX = GPIO23 i TX = GPIO22 (nie piny opisane TX/RX). Strona wgrywania sama rozpoznaje układ i dobiera obraz. Na C6 sprawdzone na jednej płytce (10.12.2026): start łącza z bramką oraz parowanie gniazdka IKEA GRILLPLATS i raporty z niego. Szczegóły: [docs/okablowanie.md](docs/okablowanie.md#esp32-c6-jako-radio) i [docs/faq.md](docs/faq.md).
+- **ESP32-S3** to kontroler Matter (ESP-Matter 1.6), border router Thread, klient SUPLA (port biblioteki `supla-device`) i panel WWW. Kontroler Matter potrzebuje dużo pamięci, więc płytka musi mieć PSRAM.
+- **ESP32-C5 albo ESP32-C6** to wyłącznie radio Thread (przykład `ot_rcp` z ESP-IDF). Radio jest na osobnym układzie, bo C5 i C6 mają jedną antenę dla Wi-Fi i Thread.
 - Urządzenia Matter na Wi-Fi łączą się z domowym routerem, a bramka rozmawia z nimi przez sieć lokalną; dane Wi-Fi przekazuje im przy parowaniu.
-- **ESP32-S3** (ESP32-S3-DevKitC-1 N16R8: 16 MB flash, 8 MB PSRAM; albo Seeed Studio XIAO ESP32-S3: 8 MB flash, 8 MB PSRAM, osobny obraz i inne piny, wymaga anteny u.FL: [docs/xiao.md](docs/xiao.md); sprawdzony start, łącze z radiem i aktualizacja z panelu; parowanie nowych urządzeń jeszcze nie) to kontroler Matter (ESP-Matter 1.6), border router Thread, klient SUPLA (port biblioteki `supla-device`) i panel WWW. Kontroler Matter potrzebuje dużo pamięci, więc wymaga PSRAM. Radio jest na osobnym układzie, bo C5 i C6 mają jedną antenę dla Wi-Fi i Thread.
 
-## Wgranie z przeglądarki (bez instalowania narzędzi)
+Poza kanałami SUPLA bramka ma panel WWW (kanały, parowanie ze zdjęcia kodu QR, aktualizacje, dziennik), akcje lokalne pilotów i czujników działające bez serwera SUPLA, grupy świateł, mapę sieci Thread, kopię zapasową konfiguracji i dane diagnostyczne do zgłoszeń.
 
-Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome lub Edge na komputerze, przez Web Serial): najpierw radio Thread `ot_rcp` na ESP32-C5 (albo C6), potem firmware bramki na ESP32-S3, a na stronie jest też opis połączenia płytek i pierwszego uruchomienia. Przy pierwszej instalacji zaznacz „Erase device”. Późniejsze aktualizacje robisz z panelu bramki (zakładka „Aktualizacja firmware”: bramka sama sprawdza wydania na GitHubie), bez kasowania ustawień ([docs/aktualizacje.md](docs/aktualizacje.md)). Szczegóły i uruchomienie własnej kopii strony: [webflasher/README.md](webflasher/README.md).
+![Panel: urządzenia Matter](docs/img/panel-matter.png)
 
-## Co działa (sprawdzone na sprzęcie)
+[(spis treści)](#spis-treści)
+
+## Co działa
+
+Sprawdzone na sprzęcie:
 
 | Urządzenie | Kanały SUPLA |
 | --- | --- |
@@ -34,71 +71,56 @@ Obie płytki wgrasz ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome 
 | Sonoff MINI-RBS (Matter przez Wi-Fi) | roleta (otwórz, zamknij, stop, odczyt pozycji) |
 | Sonoff MINI-R4M (Matter przez Wi-Fi) | przekaźnik |
 
-Częściowo sprawdzone albo niesprawdzone na sprzęcie (szczegóły w [docs/urzadzenia.md](docs/urzadzenia.md)):
-- Sonoff MINI-RBS: ustawienie pozycji pośredniej z SUPLA jeszcze niesprawdzone; kalibracja tylko przyciskiem na sterowniku ([rolety](docs/urzadzenia.md#rolety)),
+Częściowo sprawdzone albo niesprawdzone na sprzęcie:
+- Sonoff MINI-RBS: ustawienie pozycji pośredniej z SUPLA jeszcze niesprawdzone; kalibracja tylko przyciskiem na sterowniku ([rolety](docs/informacje/urzadzenia.md#rolety)),
 - roleta na dwóch przekaźnikach, grupy żarówek RGB, akcje lokalne z czujników ruchu i otwarcia: **niesprawdzone na sprzęcie**.
 
-Szczegóły, ograniczenia i to, czego jeszcze nie ma: [docs/urzadzenia.md](docs/urzadzenia.md).
+Nie ma jeszcze: podpisu obrazów OTA. Szczegóły, zasady i ograniczenia: [Obsługiwane urządzenia](docs/informacje/urzadzenia.md).  
+[(spis treści)](#spis-treści)
 
-Poza kanałami bramka ma:
-- **panel WWW** (HTTP, hasło): Wi-Fi, konto SUPLA, lista kanałów, parowanie ze zdjęcia kodu QR lub kodem ręcznym, aktualizacja firmware (z wydań GitHub jednym przyciskiem, z własnego adresu HTTPS albo z pliku), dziennik i historia startów; patrz [docs/panel.md](docs/panel.md),
+## Wymagania
 
-  ![Panel: urządzenia Matter](docs/img/panel-matter.png)
+- płytka ESP32-S3 z PSRAM: ESP32-S3-DevKitC-1 N16R8 (16 MB flash, 8 MB PSRAM) albo Seeed Studio XIAO ESP32-S3 (8 MB flash, 8 MB PSRAM, z anteną u.FL),
+- płytka ESP32-C5 albo ESP32-C6 jako radio Thread (np. ESP32-C5-DevKitC-1, Seeed Studio XIAO ESP32-C6),
+- trzy przewody między płytkami i zasilanie z USB,
+- konto SUPLA Cloud (albo własny serwer SUPLA),
+- sieć Wi-Fi 2,4 GHz,
+- urządzenia Matter,
+- komputer z Chrome albo Edge do pierwszego wgrania.
 
-  Na telefonie (widok Pixel 9a) wiersze kanałów zamieniają się w karty: [zrzut](docs/img/panel-matter-telefon.png).
+Który zestaw wybrać i co na nim sprawdzono: [Wybierz sprzęt](docs/pierwsze-kroki/sprzet.md).  
+[(spis treści)](#spis-treści)
 
-- **akcje lokalne** pilotów (IKEA BILRESA) i czujników (zalanie, ruch, otwarcie): gest pilota albo zmiana stanu czujnika steruje wybranym kanałem bramki (włącz, wyłącz, przełącz, jaśniej, ciemniej, zmiana bieli, lokalizuj) bez serwera SUPLA; patrz [docs/urzadzenia.md](docs/urzadzenia.md#piloty-i-akcje-lokalne),
-- **dane diagnostyczne** na ukrytej stronie `/dev`: plik do pobrania albo zanonimizowane zgłoszenie wysyłane na stronę projektu, zrzut wszystkich atrybutów urządzenia do pobrania albo wysłania (do dopisania obsługi nowego typu) i ślad ostatniej awarii,
-- **mapę sieci Thread** w panelu (`/mapa`): graf i tabela łączy między bramką, routerami i urządzeniami na baterii z jakością łącza, jak w Zigbee2MQTT,
-- **automatyczne rozpoznawanie typu urządzenia** przy parowaniu (klastry Matter -> rodzaje kanałów),
-- **konsolę szeregową** z komendami `matter esp m2s ...` (gdy przy starcie do portu USB S3 podłączony jest komputer),
-- **grupy świateł**: jeden kanał SUPLA dla kilku żarówek; patrz [docs/urzadzenia.md](docs/urzadzenia.md#grupy-świateł-wiele-żarówek-w-jednym-kanale).
+## Instalacja
 
-Kopia zapasowa konfiguracji (pobranie pliku i odtworzenie na świeżej bramce): [docs/kopia-zapasowa.md](docs/kopia-zapasowa.md).
+1. Wgraj obie płytki ze strony **<https://matter2supla-esp.zjawa.tech>** (Chrome albo Edge na komputerze, przez Web Serial): najpierw radio Thread `ot_rcp` na ESP32-C5 albo C6, potem firmware bramki na ESP32-S3. Przy pierwszej instalacji zaznacz „Erase device”.
 
-Nie ma jeszcze: podpisu obrazów OTA.
+2. Albo pobierz pliki z [najnowszego wydania](https://github.com/enclude/matter2supla-esp/releases/latest) i wgraj je ulubionym programem do ESP:
 
-## Połączenie płytek
+   - `gateway-esp32s3.bin` (DevKitC N16R8) i `gateway-esp32s3-xiao.bin` (XIAO ESP32-S3) to pełne obrazy wgrywane od adresu `0x0`; nadpisują wszystko, w tym sparowane urządzenia i ustawienia,
 
-Schemat okablowania i zasilania: [docs/okablowanie.md](docs/okablowanie.md).
+   - `gateway-esp32s3-app.bin` to sama aplikacja, wspólna dla obu płytek: wgrywasz ją z panelu bramki (`adres-bramki/ota`) albo od adresu `0x30000`, bez kasowania ustawień.
 
-## Budowa i wgranie
+3. Albo zbuduj firmware samodzielnie: `scripts/build-gateway.sh` (Docker), opis w [Budowanie](docs/dla-programistow/budowanie.md).
 
-```bash
-scripts/build-gateway.sh        # Docker, obraz espressif/esp-matter:release-v1.6_idf_v5.5.5 (ok. 6 GB)
-```
+Potem połącz płytki, wpisz Wi-Fi i konto SUPLA w sieci `Matter2Supla-XXXX` (`192.168.4.1`), ustaw hasło panelu, utwórz sieć Thread i sparuj urządzenia. Krok po kroku: [Wgraj firmware](docs/pierwsze-kroki/instalacja.md), [Okablowanie i zasilanie](docs/pierwsze-kroki/okablowanie.md), [Pierwsze uruchomienie](docs/pierwsze-kroki/pierwsze-uruchomienie.md), [Parowanie](docs/pierwsze-kroki/parowanie.md).
 
-Wynik: `out/gateway/gateway-esp32s3.bin` (scalony obraz dla DevKitC N16R8, wgrywany od adresu 0), `gateway-esp32s3-xiao.bin` (to samo dla XIAO ESP32-S3), `controller.elf`, `sdkconfig.used`. Pierwsza budowa trwa długo, kolejne ok. 1,5 min (trwały wolumen Dockera `m2s-esp-cache` z cache kompilatora).
-
-Wgranie:
-- **z przeglądarki:** <https://matter2supla-esp.zjawa.tech> (źródła strony: `webflasher/`),
-- **aktualizacja bez kasowania ustawień:** sama aplikacja od adresu `0x30000` (`esptool write-flash 0x30000 <app.bin>`) albo przez panel (`/ota`: najnowsze wydanie z GitHuba, własny adres HTTPS albo plik `gateway-esp32s3-app.bin` wskazany w przeglądarce). Parowania Matter, dataset Thread i konfiguracja SUPLA zostają.
-
-Układ pamięci flash: aplikacja `ota_0` od `0x30000` (4 MB) i `ota_1` od `0x430000`, dane OTA od `0x29000`. Na XIAO ESP32-S3 (flash 8 MB, `gateway/partitions_m2s_xiao.csv`) sloty mają po 3,875 MB, a `ota_1` zaczyna się od `0x410000`. Plik aplikacji (`gateway-esp32s3-app.bin`, także OTA) jest jeden dla obu płytek: firmware rozpoznaje płytkę po rozmiarze slotu aplikacji i dobiera piny do radia (`gateway/main/m2s_board.cpp`), a budowa kończy się błędem, gdy aplikacja nie mieści się w mniejszym slocie.
-
-## Pierwsze uruchomienie
-
-1. Wgraj firmware na S3 i wgraj `ot_rcp` na C5 albo C6 (webflasher).
-2. Połącz płytki ([okablowanie](docs/okablowanie.md)). Gdy radio nie odpowiada przy starcie (brak radia, zamienione TX/RX, radio bez firmware), bramka po jednym restarcie przechodzi w tryb ratunkowy: wystawia sieć `Matter2Supla-XXXX` ze stroną pod `192.168.4.1`, która mówi, co sprawdzić ([opis](docs/okablowanie.md#gdy-radio-nie-odpowiada-tryb-ratunkowy)).
-3. Bez zapisanej sieci Wi-Fi bramka otwiera (po 90 s od startu) punkt dostępowy `Matter2Supla-XXXX` z panelem pod adresem `192.168.4.1`. Wpisz Wi-Fi, serwer i e-mail konta SUPLA. Ten sam punkt dostępowy pojawia się, gdy bramka przez 3 minuty od startu nie połączy się z zapisaną siecią (np. po zmianie hasła Wi-Fi), i znika po połączeniu. W routerze (lista klientów DHCP) bramka jest widoczna pod tą samą nazwą `Matter2Supla-XXXX`.
-4. Ustaw hasło panelu (`/haslo`) - bez hasła panel przekierowuje na tę stronę.
-5. Utwórz sieć Thread (raz) i sparuj urządzenia: [docs/parowanie.md](docs/parowanie.md).
+Późniejsze aktualizacje robisz z panelu bramki (bramka sama sprawdza wydania na GitHubie): [Aktualizacje](docs/instrukcja/aktualizacje.md).  
+[(spis treści)](#spis-treści)
 
 ## Dokumentacja
 
-| Plik | Treść |
+Strona: **https://enclude.github.io/matter2supla-esp/**. Te same pliki są w katalogu `docs/`:
+
+| Dział | Strony |
 | --- | --- |
-| [docs/urzadzenia.md](docs/urzadzenia.md) | obsługiwane urządzenia, mapowanie na kanały SUPLA, ograniczenia |
-| [docs/panel.md](docs/panel.md) | panel WWW, hasło, OTA, komendy konsoli |
-| [docs/aktualizacje.md](docs/aktualizacje.md) | wydania GitHub, aktualizacje OTA, rollback, jak wydać wersję |
-| [docs/kopia-zapasowa.md](docs/kopia-zapasowa.md) | kopia zapasowa konfiguracji i odtworzenie po wymianie S3 |
-| [docs/parowanie.md](docs/parowanie.md) | parowanie z panelu i z konsoli, reset urządzeń |
-| [docs/okablowanie.md](docs/okablowanie.md) | połączenie S3 i C5 (albo C6), zasilanie, schemat, tryb ratunkowy, gdy radio nie odpowiada |
-| [docs/xiao.md](docs/xiao.md) | Seeed Studio XIAO ESP32-S3 jako bramka i XIAO ESP32-C6 jako radio: anteny, obrazy, wgrywanie, kanapka, stan sprawdzenia |
-| [docs/faq.md](docs/faq.md) | co wgrywa strona wgrywania, rozpoznawanie płytek, ESP32-C6 z mostkiem USB-UART, awaryjny punkt dostępowy, konsola radia |
-| [hardware/README.md](hardware/README.md) | płytka-nośnik z USB-C (KiCad, pliki do JLCPCB); [wariant minimalny](hardware/minimal/README.md) bez elementów; oba niesprawdzone na sprzęcie |
-| [docs/ble-lacki.md](docs/ble-lacki.md) | łatki ESP-Matter (BLE) i mechanizm budowania |
-| [docs/ram.md](docs/ram.md) | pomiary pamięci |
+| Pierwsze kroki | [Wybierz sprzęt](docs/pierwsze-kroki/sprzet.md) · [Okablowanie i zasilanie](docs/pierwsze-kroki/okablowanie.md) · [Płytki XIAO](docs/pierwsze-kroki/xiao.md) · [Wgraj firmware](docs/pierwsze-kroki/instalacja.md) · [Pierwsze uruchomienie](docs/pierwsze-kroki/pierwsze-uruchomienie.md) · [Parowanie](docs/pierwsze-kroki/parowanie.md) |
+| Instrukcja | [Panel WWW](docs/instrukcja/panel.md) · [Kanały i grupy świateł](docs/instrukcja/kanaly.md) · [Akcje lokalne](docs/instrukcja/akcje-lokalne.md) · [Aktualizacje](docs/instrukcja/aktualizacje.md) · [Kopia zapasowa](docs/instrukcja/kopia-zapasowa.md) · [Rozwiązywanie problemów](docs/instrukcja/rozwiazywanie-problemow.md) |
+| Informacje | [Obsługiwane urządzenia](docs/informacje/urzadzenia.md) · [Konsola szeregowa](docs/informacje/konsola.md) |
+| Dla programistów | [Architektura](docs/dla-programistow/architektura.md) · [Budowanie](docs/dla-programistow/budowanie.md) · [Łatki ESP-Matter](docs/dla-programistow/latki-ble.md) · [Pamięć RAM](docs/dla-programistow/pamiec.md) · [Pisanie dokumentacji](docs/dla-programistow/dokumentacja.md) |
+
+Poza `docs/`: [webflasher/README.md](webflasher/README.md) (strona wgrywania i jej własna kopia) oraz [hardware/README.md](hardware/README.md) (płytka-nośnik z USB-C w KiCad i [wariant minimalny](hardware/minimal/README.md); oba niesprawdzone na sprzęcie).  
+[(spis treści)](#spis-treści)
 
 ## Licencja
 

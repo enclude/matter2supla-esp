@@ -32,9 +32,9 @@ UART 460800 bodów, 8N1, bez sterowania przepływem. Piny S3 pochodzą z `gatewa
 
 Radiem może być ESP32-C5 albo ESP32-C6; różnią się tylko pinami po stronie radia ([ESP32-C6 jako radio](#esp32-c6-jako-radio)). Na S3 używaj numerów GPIO, a **nie** pinów opisanych na płytce jako TX/RX (to konsola). Do linii UART0 C5 nie podłączaj komputera.
 
-Od wersji 0.1.20 obraz radia wypisuje na konsolę (115200 bodów) baner z wersją ESP-IDF, układem i pinami UART do bramki, przy starcie i co 10 s, oraz logi ESP-IDF. Konsola jest poza liniami do bramki: na C6 na pinach mostka USB-UART (GPIO16/GPIO17, nadruk TX/RX) i na wbudowanym USB, na C5 na wbudowanym USB ([faq.md](faq.md#skąd-wiem-że-radio-w-ogóle-działa)). Na C6 baner podaje też liczniki impulsów na obu liniach do bramki (RX i TX), po których widać, w którą stronę sygnał nie dochodzi. Baner sprawdzony na C6; obraz dla C5 zbudowany, niesprawdzony na sprzęcie.
+Od wersji 0.1.20 obraz radia wypisuje na konsolę (115200 bodów) baner z wersją ESP-IDF, układem i pinami UART do bramki, przy starcie i co 10 s, oraz logi ESP-IDF. Konsola jest poza liniami do bramki: na C6 na pinach mostka USB-UART (GPIO16/GPIO17, nadruk TX/RX) i na wbudowanym USB, na C5 na wbudowanym USB ([faq.md](../instrukcja/rozwiazywanie-problemow.md#skąd-wiem-że-radio-w-ogóle-działa)). Na C6 baner podaje też liczniki impulsów na obu liniach do bramki (RX i TX), po których widać, w którą stronę sygnał nie dochodzi. Baner sprawdzony na C6; obraz dla C5 zbudowany, niesprawdzony na sprzęcie.
 
-Opcjonalnie: GPIO4 S3 do pinu RST radia. Bramka przy starcie i po awarii radia podaje na tej linii krótki impuls zerujący (wyjście typu open-drain, `M2S_C5_RST_GPIO` w `gateway/main/app_main.cpp`), żeby oba układy startowały razem; niepodłączony pin nie przeszkadza. Tak łączą je [płytki z hardware/](../hardware/README.md).
+Opcjonalnie: GPIO4 S3 do pinu RST radia. Bramka przy starcie i po awarii radia podaje na tej linii krótki impuls zerujący (wyjście typu open-drain, `M2S_C5_RST_GPIO` w `gateway/main/app_main.cpp`), żeby oba układy startowały razem; niepodłączony pin nie przeszkadza. Tak łączą je [płytki z hardware/](https://github.com/enclude/matter2supla-esp/blob/main/hardware/README.md).
 
 ## XIAO ESP32-S3 jako bramka
 
@@ -59,7 +59,7 @@ ESP32-C6 (np. ESP32-C6-DevKitC-1) działa jako radio Thread tak samo jak C5: to 
 - **Kontrola.** Po wgraniu radio wypisuje na konsolę baner z pinami (akapit o banerze wyżej); na C6 widać go na obu gniazdach USB.
 - **Zamiana C5 na C6 albo wymiana uszkodzonego radia.** Sieć Thread, klucze Matter i lista urządzeń są w pamięci S3, a radio nie przechowuje żadnych ustawień, więc po wymianie radia urządzeń nie powinno być trzeba parować ponownie. Wynika to z budowy (radio jako RCP); samej wymiany na inny egzemplarz nie sprawdzano.
 - **Stan sprawdzenia (10.12.2026, jedna płytka C6 z modułem ESP32-C6-WROOM-1):** start łącza z bramką, sparowanie przez to radio gniazdka IKEA GRILLPLATS (Thread) i odbiór raportów z niego; po przeprogramowaniu i resecie radia pod pracującą bramką łączność wróciła sama.
-- **Płytki z [hardware/](../hardware/README.md)** są zaprojektowane pod C5 i nie pasują do C6 (inne piny UART).
+- **Płytki z [hardware/](https://github.com/enclude/matter2supla-esp/blob/main/hardware/README.md)** są zaprojektowane pod C5 i nie pasują do C6 (inne piny UART).
 
 ## Gdy radio nie odpowiada (tryb ratunkowy)
 
@@ -107,7 +107,7 @@ Do zasilania obu płytek jednym kablem można połączyć ich piny 5V (VIN). Zas
 
 Rozwiązania:
 - zasilaj tylko jedną płytkę z USB (S3), a z jej pinu 5V zasil radio (przewód 5V + GND); drugiego USB nie podłączaj, albo
-- w szynie 5V dodaj po jednej diodzie Schottky'ego (np. SS14/SS34) od wspólnej szyny do pinu 5V każdej płytki (tak robi [płytka-nośnik](../hardware/README.md)).
+- w szynie 5V dodaj po jednej diodzie Schottky'ego (np. SS14/SS34) od wspólnej szyny do pinu 5V każdej płytki (tak robi [płytka-nośnik](https://github.com/enclude/matter2supla-esp/blob/main/hardware/README.md)).
 
 Pobór: radio (zmierzone na C5) to ok. 100 mA, S3 z Wi-Fi do ok. 350 mA; zasilacz 5 V / 1 A wystarcza.
 
@@ -117,4 +117,4 @@ Bramka może pracować z ładowarki USB, bez komputera. Konsola szeregowa jest w
 
 ## Płytka drukowana
 
-Płytka-nośnik na oba devkity (USB-C do zasilania, reset i boot C5 sterowane z S3, diody blokujące prąd wsteczny) jest w [hardware/](../hardware/README.md), razem z plikami do zamówienia w JLCPCB. **Projekt jest niesprawdzony na sprzęcie.**
+Płytka-nośnik na oba devkity (USB-C do zasilania, reset i boot C5 sterowane z S3, diody blokujące prąd wsteczny) jest w [hardware/](https://github.com/enclude/matter2supla-esp/blob/main/hardware/README.md), razem z plikami do zamówienia w JLCPCB. **Projekt jest niesprawdzony na sprzęcie.**

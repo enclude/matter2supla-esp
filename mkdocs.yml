@@ -1,0 +1,105 @@
+# SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Strona dokumentacji (Material for MkDocs), publikowana na GitHub Pages przez .github/workflows/docs.yml.
+# Układ działów wzorowany na dokumentacji Z2S Gateway (https://lsroka76.github.io/Z2S_Library/), wygląd jak na stronie wgrywania
+# (docs/css/m2s.css; kroje pisma i ikona kopiowane z webflasher/site/ przez scripts/build-docs.sh).
+site_name: Matter2Supla ESP
+site_description: Bramka Matter do SUPLA na ESP32-S3 z radiem Thread na ESP32-C5 albo ESP32-C6
+site_url: https://enclude.github.io/matter2supla-esp/
+repo_url: https://github.com/enclude/matter2supla-esp
+repo_name: enclude/matter2supla-esp
+edit_uri: edit/main/docs/
+copyright: © 2026 Zjawa.IT - Jarosław Zjawiński · dokumentacja na licencji GPL-2.0-or-later
+
+theme:
+  name: material
+  language: pl
+  font: false          # kroje własne (docs/css/m2s.css), strona nie ładuje ich z zewnętrznych serwerów
+  logo: wspolne/favicon.svg
+  favicon: wspolne/favicon.svg
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Tryb ciemny
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Tryb jasny
+
+extra_css:
+  - css/m2s.css
+
+# Kod, adresy stron panelu i polecenia zostają bez zmian w tłumaczu przeglądarki.
+extra_javascript:
+  - js/bez-tlumaczenia.js
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      # Kotwice z polskimi znakami, takie same jak w podglądzie na GitHubie (odnośniki działają w obu miejscach).
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.keys
+
+validation:
+  links:
+    anchors: warn
+    unrecognized_links: warn
+
+exclude_docs: |
+  wspolne/*.txt
+
+nav:
+  - Start: index.md
+  - Pierwsze kroki:
+      - Wybierz sprzęt: pierwsze-kroki/sprzet.md
+      - Okablowanie i zasilanie: pierwsze-kroki/okablowanie.md
+      - Płytki XIAO: pierwsze-kroki/xiao.md
+      - Wgraj firmware: pierwsze-kroki/instalacja.md
+      - Pierwsze uruchomienie: pierwsze-kroki/pierwsze-uruchomienie.md
+      - Parowanie: pierwsze-kroki/parowanie.md
+  - Instrukcja:
+      - Panel WWW: instrukcja/panel.md
+      - Kanały i grupy świateł: instrukcja/kanaly.md
+      - Akcje lokalne: instrukcja/akcje-lokalne.md
+      - Aktualizacje: instrukcja/aktualizacje.md
+      - Kopia zapasowa: instrukcja/kopia-zapasowa.md
+      - Rozwiązywanie problemów: instrukcja/rozwiazywanie-problemow.md
+  - Informacje:
+      - Obsługiwane urządzenia: informacje/urzadzenia.md
+      - Konsola szeregowa: informacje/konsola.md
+  - Dla programistów:
+      - Architektura: dla-programistow/architektura.md
+      - Budowanie: dla-programistow/budowanie.md
+      - Łatki ESP-Matter: dla-programistow/latki-ble.md
+      - Pamięć RAM: dla-programistow/pamiec.md
+      - Pisanie dokumentacji: dla-programistow/dokumentacja.md
+  - Wgrywanie z przeglądarki: https://matter2supla-esp.zjawa.tech

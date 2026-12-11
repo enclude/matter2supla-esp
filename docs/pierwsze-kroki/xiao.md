@@ -115,7 +115,7 @@ UART 460800 bodów, jak przy pozostałych płytkach. Po stronie C6 to piny zwyk�
 
 ### Kanapka
 
-![Kanapka XIAO ESP32-S3 i XIAO ESP32-C6: piny listew widziane z góry](../webflasher/site/xiao-kanapka.svg)
+![Kanapka XIAO ESP32-S3 i XIAO ESP32-C6: piny listew widziane z góry](https://github.com/enclude/matter2supla-esp/blob/main/webflasher/site/xiao-kanapka.svg)
 
 Rysunek pokazuje obie płytki naraz (leżą jedna na drugiej): przy każdym pinie jest GPIO bramki i GPIO radia. Ten sam rysunek jest na stronie wgrywania (krok 3).
 
@@ -144,7 +144,7 @@ I (3344) wifi:security: WPA2-PSK, phy: bgn, rssi: -50, ...
 
 - Bez radia zamiast dwóch linii OpenThread jest `Failed to reset co-processor!` i tryb ratunkowy ([okablowanie.md](okablowanie.md#gdy-radio-nie-odpowiada-tryb-ratunkowy)); strona ratunkowa podaje piny D5/D4.
 - `rssi` gorsze niż ok. -80 dBm przy routerze w pobliżu oznacza brak albo niedociśniętą antenę bramki.
-- Baner radia (port USB XIAO C6, przy starcie i co 10 s) podaje piny i wybraną antenę; liczniki zboczy rosną, gdy bramka rozmawia z radiem ([faq.md](faq.md#skąd-wiem-że-radio-w-ogóle-działa)).
+- Baner radia (port USB XIAO C6, przy starcie i co 10 s) podaje piny i wybraną antenę; liczniki zboczy rosną, gdy bramka rozmawia z radiem ([faq.md](../instrukcja/rozwiazywanie-problemow.md#skąd-wiem-że-radio-w-ogóle-działa)).
 
 ## Stan sprawdzenia
 
@@ -153,7 +153,7 @@ Sprawdzone 11.12.2026 (jedna XIAO ESP32-S3, jedna XIAO ESP32-C6, firmware 0.1.22
 - XIAO S3: wgranie obrazu, start (8 MB flash, tabela partycji XIAO, 8 MB PSRAM), rozpoznanie płytki, tryb ratunkowy bez radia, połączenie z Wi-Fi, odpowiedź panelu.
 - XIAO C6: zwykły obraz rozpoznał płytkę i zgłosił antenę na płytce; obraz z anteną zewnętrzną zgłosił gniazdo u.FL (oba według banera).
 - Razem (D5, D4, GND i 5V połączone, jeden kabel USB w S3, obie płytki z antenami zewnętrznymi): radio odpowiada, OpenThread startuje.
-- Przeniesienie bramki z DevKitC na XIAO S3 przez [kopię zapasową](kopia-zapasowa.md): po odtworzeniu XIAO S3 została liderem sieci Thread (ok. 19 s od startu), a gniazdko IKEA GRILLPLATS sparowane wcześniej z DevKitC zgłosiło się po ok. 2 min 40 s i podało stan oraz pomiary. Para XIAO S3 + XIAO C6 pracuje więc z urządzeniem Thread.
+- Przeniesienie bramki z DevKitC na XIAO S3 przez [kopię zapasową](../instrukcja/kopia-zapasowa.md): po odtworzeniu XIAO S3 została liderem sieci Thread (ok. 19 s od startu), a gniazdko IKEA GRILLPLATS sparowane wcześniej z DevKitC zgłosiło się po ok. 2 min 40 s i podało stan oraz pomiary. Para XIAO S3 + XIAO C6 pracuje więc z urządzeniem Thread.
 - Aktualizacja XIAO S3 z panelu (11.12.2026): „Aktualizacja z pliku” wykonana kilka razy (plik aplikacji ok. 3,1 MB wysłany w ok. 2 min, bramka wstała na nowej wersji z ustawieniami i siecią Thread) oraz „Zaktualizuj do najnowszej wersji z GitHuba” (z budowy lokalnej na wydanie 0.1.24; pobranie ok. 3,1 MB trwało kilka minut przy słabym sygnale Wi-Fi).
 - Wybór anteny radia z panelu (11.12.2026, obraz radia z obsługą wyboru): opis w sekcji [Płytki i anteny](#płytki-i-anteny).
 - Model płytki radia w wersji radia (11.12.2026): XIAO C6 z nowym obrazem zgłasza `m2s board=xiao-esp32c6 ant`, panel pokazuje sekcję anteny z nazwą płytki. Samo przełączanie anteny na tym obrazie i ukrywanie sekcji na płytce bez przełącznika nie były sprawdzane.

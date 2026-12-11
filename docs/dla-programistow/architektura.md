@@ -1,0 +1,59 @@
+# Architektura
+
+Jak zbudowana jest bramka, dla osób czytających albo zmieniających kod.
+
+## Dwa układy
+
+```mermaid
+flowchart LR
+  D["Urządzenia Matter<br/>(Thread)"] -- "802.15.4" --> C5["ESP32-C5 (albo C6)<br/>ot_rcp (radio)"]
+  W["Urządzenia Matter<br/>(Wi-Fi)"] -- "Wi-Fi (router domowy)" --> S3
+  C5 -- "UART 460800" --> S3["ESP32-S3<br/>kontroler Matter + OTBR<br/>klient SUPLA + panel WWW"]
+  S3 -- "Wi-Fi" --> SUPLA["SUPLA Cloud"]
+```
+
+- **ESP32-S3** (`gateway/`): kontroler Matter (ESP-Matter 1.6 na ESP-IDF 5.5), border router Thread (OpenThread, radio przez Spinel na UART), klient SUPLA (port biblioteki `supla-device`) i panel WWW. Katalog wywodzi się z przykładu kontrolera ESP-Matter.
+- **ESP32-C5 albo ESP32-C6** (`webflasher/build-rcp.sh`): przykład `ot_rcp` z ESP-IDF. Dopiski: baner na konsoli, a w ciągu wersji radia model płytki i znacznik przełącznika antenowego (`m2s board=...`), po którym bramka decyduje, czy pokazać wybór anteny.
+
+Urządzenia Matter na Wi-Fi bramka znajduje przez mDNS w sieci lokalnej; urządzenia Thread przez rejestracje SRP w swoim border routerze.
+
+## Moduły bramki (`gateway/main/`)
+
+| Plik | Rola |
+| --- | --- |
+| `app_main.cpp` | start: płytka, radio, Matter, SUPLA, zadania w tle |
+| `m2s_matter` | cienka warstwa nad kontrolerem ESP-Matter: subskrypcje i komendy |
+| `m2s_supla` | klient SUPLA: kanały sterowane przez Matter i rejestr urządzeń w NVS |
+| `m2s_pair` | parowanie (BLE + Thread albo Wi-Fi) i tworzenie sieci Thread; wspólne dla konsoli i panelu |
+| `m2s_remote`, `m2s_rules` | akcje lokalne: piloty (Generic Switch) i reguły z czujników |
+| `m2s_web`, `web/` | strony własne panelu (`/matter`, `/akcje`, `/zaawansowane`, `/ota`, `/mapa`, `/logi`, `/dev`, `/kopia`) |
+| `m2s_auth` | hasło panelu (HTTP Basic) |
+| `m2s_network` | Wi-Fi dla `supla-device` na sterowniku uruchomionym przez ESP-Matter, punkt dostępowy konfiguracji |
+| `m2s_config` | konfiguracja `supla-device` w NVS |
+| `m2s_board` | wariant płytki bramki (DevKitC albo XIAO) i piny do radia; model płytki radia |
+| `m2s_rescue` | tryb ratunkowy, gdy radio nie odpowiada przy starcie |
+| `m2s_addr` | zapamiętane adresy urządzeń Thread (zapas dla rejestracji SRP po restarcie) |
+| `m2s_map` | mapa sieci Thread z diagnostyki OpenThread |
+| `m2s_backup` | kopia zapasowa konfiguracji (eksport i odtworzenie wpisów NVS) |
+| `m2s_boot`, `m2s_log`, `m2s_mem`, `m2s_devinfo`, `m2s_dump` | diagnostyka: historia startów, dziennik w RAM, raport pamięci, marka i model urządzeń, zrzut atrybutów węzła |
+| `m2s_console` | komendy `matter esp m2s ...` ([Konsola szeregowa](../informacje/konsola.md)) |
+
+## Przepływ danych
+
+- **Urządzenie → SUPLA:** raport z subskrypcji Matter trafia do obiektu kanału w `m2s_supla`, a biblioteka `supla-device` wysyła wartość na serwer.
+- **SUPLA → urządzenie:** polecenie z serwera trafia do kanału, a ten wysyła komendę Matter (On/Off, poziom, kolor, roleta).
+- **Akcje lokalne:** zdarzenie pilota albo zmiana stanu czujnika przychodzi w wątku Matter, trafia do kolejki i jest wykonywane w zadaniu SUPLA na kanale bramki, bez udziału serwera. Polecenia z kilku gestów w krótkim czasie są łączone w jedno.
+
+## Pamięć trwała
+
+Wszystko jest w NVS: parowania Matter (fabric, sesje), dataset Thread, konfiguracja i rejestr kanałów SUPLA, piloty i reguły, hasło panelu, historia startów, ostatnie wartości czujników. Kolejność kanałów SUPLA jest trwała (zasady w [Obsługiwane urządzenia](../informacje/urzadzenia.md#zasady)).
+
+Flash ma dwa sloty aplikacji (OTA) z automatycznym powrotem do poprzedniej wersji, gdy nowa nie przepracuje stabilnie 90 s: [Aktualizacje](../instrukcja/aktualizacje.md#rollback).
+
+## Pamięć RAM
+
+Kontroler Matter, TLS do SUPLA i panel konkurują o pamięć wewnętrzną; duże bufory i część stosów zadań są w PSRAM. Pomiary i decyzje: [Pamięć RAM](pamiec.md).
+
+## Łatki na zależnościach
+
+Budowa nakłada łatki na ESP-Matter (BLE, timer godzin pracy) i `supla-device` (serwer WWW, polskie teksty): [Łatki ESP-Matter](latki-ble.md).

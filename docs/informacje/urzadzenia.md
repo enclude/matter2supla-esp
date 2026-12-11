@@ -16,7 +16,7 @@ Typ urządzenia bramka rozpoznaje sama po parowaniu: czyta listę klastrów każ
 | BooleanState (0x0045), typ urządzenia „kontaktron” (0x0015) | czujnik otwarcia drzwi (funkcję można zmienić w Cloud na okno itp.) | wartość „zamknięte” = true; sprawdzone na IKEA MYGGBETT |
 | OccupancySensing (0x0406), bit 0 | czujnik ruchu | sprawdzone na IKEA MYGGSPRAY |
 | PowerSource (0x002F), BatPercentRemaining | poziom baterii kanału | tylko urządzenia bateryjne |
-| Switch (0x003B), typ Generic Switch | bez kanału: pilot, akcje lokalne | przycisk podwójny i pokrętło BILRESA, patrz [Piloty](#piloty-i-akcje-lokalne) |
+| Switch (0x003B), typ Generic Switch | bez kanału: pilot, akcje lokalne | przycisk podwójny i pokrętło BILRESA, patrz [Piloty](../instrukcja/akcje-lokalne.md#piloty-i-akcje-lokalne) |
 | WindowCovering (0x0102) | roleta („sterowanie roletą”) | pozycję prowadzi urządzenie, patrz [Rolety](#rolety); sprawdzone na Sonoff MINI-RBS (Wi-Fi) |
 | dwa endpointy OnOff, wybór „Roleta na dwóch przekaźnikach” | roleta, pozycja liczona z czasu przejazdu | patrz [Rolety](#rolety); **niesprawdzone na sprzęcie** |
 
@@ -66,86 +66,6 @@ Urządzenie z dwoma endpointami OnOff domyślnie dostaje **dwa osobne kanały** 
 - pozycja i czasy są zapisywane w NVS po zatrzymaniu, więc po restarcie bramki roleta nie wymaga kalibracji (jeśli Cloud przyśle inne czasy niż zapisane, kalibracja jest potrzebna jak w każdym sterowniku),
 - **ograniczenia**: dokładność pozycji zależy od opóźnień Matter/Wi-Fi (zwykle dziesiątki-setki ms) i od tego, czy bramka ma łączność w chwili zatrzymania; przy utracie łączności w trakcie ruchu przekaźnik zostaje włączony do czasu, aż sam silnik zatrzyma się na wyłączniku krańcowym, a pozycja jest potem nieznana (kalibracja przy następnym ruchu). Silnik musi mieć wyłączniki krańcowe (standard w silnikach rurowych). Jeśli urządzenie ma własną blokadę przekaźników albo automatyczne wyłączenie, warto je włączyć.
 
-## Grupy świateł (wiele żarówek w jednym kanale)
-
-Grupa to **jeden kanał SUPLA** sterujący kilkoma żarówkami (do 8 w grupie, do 16 grup). Grupa jest **jednorodna**: same żarówki z regulacją bieli albo same RGB.
-- **Sterowanie:** komenda z SUPLA (jasność, biel, kolor, wyłączenie) trafia do każdej żarówki z grupy, która odpowiada. Rozsyłanie idzie po kolei, więc przy kilku żarówkach zapalają się z niewielkim opóźnieniem jedna po drugiej.
-- **Stan:** kanał jest online, gdy odpowiada choć jedna żarówka. „Włączona” oznacza, że świeci choć jedna; jasność i biel to średnie z odpowiadających żarówek (jasność ze świecących). Tryb koloru wybiera większość. Po komendzie przez 3 s ignorujemy stany pośrednie, żeby suwak nie skakał.
-- **Tworzenie:** panel `/matter` (pod formularzem parowania „Nowa grupa świateł”, przycisk „Utwórz grupę”) albo konsola `m2s group new cct|rgb`. Kanał grupy jest dopisywany na końcu rejestru od razu, ale rejestruje się w SUPLA po restarcie bramki.
-- **Zamiana kanału światła w grupę:** przycisk „Zamień w grupę” przy kanale pojedynczego światła (konsola: `m2s group convert <kanał>`, potem `m2s supla restart`). Pojedyncze światło i grupa mają w SUPLA kanał tego samego typu, więc wpis rejestru jest przepisywany w miejscu: numer kanału, nazwa i historia w SUPLA zostają, a za kanałem stoi nowa grupa z tą żarówką. Zmiana jest jednokierunkowa; bramka restartuje się sama.
-- **Zmiana przypisania do grup:** Zaawansowane, sekcja „Grupy świateł”: przy każdej żarówce pola wyboru grup jej rodzaju; zaznaczenie dodaje do grupy, odznaczenie usuwa (przeniesienie = odznacz jedną, zaznacz drugą). Zapis jednym przyciskiem, potem restart bramki. Żarówka bez grupy i bez własnego kanału zostaje na liście jako „bez grupy i bez kanału” (do 16 pozycji), więc można ją przypisać z powrotem bez ponownego parowania. Żarówka z własnym kanałem zachowuje go także po dodaniu do grupy. Sprawdzone na bramce (2026-12-01): usunięcie żarówki z grupy i ponowne dodanie.
-- **Dodawanie żarówek:** przy parowaniu wybierz w panelu „Kanał SUPLA dla żarówki” -> „dołącz do grupy N” (konsola: `m2s pair <kod> auto group <N>`). Rodzaj żarówki (biel albo RGB) musi pasować do grupy, inaczej parowanie kończy się komunikatem o niezgodności. Żarówka, która już ma własny kanał, zostaje przy nim; do grupy można dodać ją ręcznie: `m2s group add <N> <węzeł> <endpoint> cct|rgb` (będzie wtedy w obu kanałach). Skład grupy zmienia się po restarcie.
-- **Numeracja:** w panelu grupy są numerowane od 1, w konsoli od 0 (`group 0` to „Grupa 1”).
-- **Sprawdzone na sprzęcie:** dwie grupy żarówek KAJPLATS WS (4 i 2 żarówki), sterowane z panelu i pilotami BILRESA; grup RGB nie sprawdzano. `m2s group list` pokazuje skład grup.
-
-## Zamiana i odłączanie urządzeń
-
-Kanałów SUPLA nie wolno usuwać ani zmieniać ich typu (patrz Zasady), ale **urządzenie za kanałem można zmienić**: wpis rejestru jest przepisywany w miejscu, a numer kanału, nazwa i historia w SUPLA zostają. Wszystko jest w zakładce **Zaawansowane** (`/zaawansowane`); każda zmiana kończy się restartem bramki.
-
-- **Zamień** (np. gniazdko po awarii): przycisk przy węźle otwiera formularz parowania w trybie zamiany. Nowe urządzenie jest parowane, bramka rozpoznaje jego typ i podpina je pod wszystkie kanały i miejsca w grupach starego węzła (gniazdko: przekaźnik i licznik). Rodzaje muszą się zgadzać (przekaźnik za przekaźnik, światło z bielą za takie samo, RGB za RGB, czujnik za taki sam czujnik, roleta za roletę; roleta na dwóch przekaźnikach wymaga urządzenia z dwoma przekaźnikami), inaczej nic się nie zmienia, a nowe urządzenie zostaje sparowane bez kanału. Dodatkowe funkcje nowego urządzenia są pomijane. Konsola: `m2s pair <kod> auto replace <stary węzeł>`.
-- **Odłącz**: kanały węzła zostają w SUPLA jako wolne (stale offline, bez subskrypcji i bez poleceń), a żarówka znika z grup („Usuń z grupy” dla żarówek tylko w grupie). Wolne kanały przejmuje potem nowe urządzenie przez „Podłącz nowe”, a to samo urządzenie wraca przez „Podłącz ponownie”. Konsola: `m2s detach <węzeł>`, `m2s group remove <grupa> <żarówka>`.
-- **Parowanie bez kanału** (na zapas): w formularzu parowania typ „Bez kanału (na zapas, do późniejszej zamiany)”, konsola `m2s pair <kod> none`. Urządzenie jest sparowane, ale nie dostaje kanału SUPLA i bramka się nie restartuje; jego numer węzła trafia na listę „sparowane bez kanału” w Zaawansowanych (do 8 pozycji, najstarsza wypada). Gdy stare urządzenie się zepsuje, wystarczy „Przypisz” bez ponownego parowania.
-- **Dodaj kanały sparowanemu urządzeniu**: urządzenie sparowane bez kanału (np. roleta sparowana „na zapas”) dostaje kanały jak przy parowaniu (rozpoznanie typu albo roleta na dwóch przekaźnikach); kanały dopisują się na końcu listy. Konsola: `m2s detect <węzeł> [cover2]`.
-- **Przypisz sparowane urządzenie**: urządzenie sparowane bez kanału albo takie, które przy zamianie nie przejęło kanałów (np. nie udało się odczytać typu): wybierz zastępowany węzeł i numer nowego (pole podpowiada węzły sparowane bez kanału). Konsola: `m2s replace <stary> <nowy>`.
-- **Bramka nie rozparowuje urządzeń** (nie wysyła RemoveFabric). Odłączone urządzenie, jeśli działa, zachowuje wpis fabric bramki; przed parowaniem gdzie indziej zresetuj je do ustawień fabrycznych.
-- **Marka i model:** po połączeniu z urządzeniem (raz na start bramki) bramka odczytuje z klastra BasicInformation (endpoint 0) nazwę producenta, nazwę produktu, VID/PID i wersję firmware i zapamiętuje je w pamięci trwałej. W Zaawansowanych są pod numerem węzła (np. „IKEA of Sweden KAJPLATS GU10 WS 575lm, fw 1.1.0”), także gdy urządzenie jest offline. Pierwszy odczyt następuje ok. 45 s po starcie bramki; urządzenie na baterii może podać dane dopiero po wybudzeniu. Nazwę produktu podaje samo urządzenie, np. Sonoff MINI-RBS przedstawia się jako „SONOFF WiFi Smart Switch”. Urządzenie sparowane bez kanału (na zapas) nie ma subskrypcji, więc nie ma też tych danych. Konsola: `m2s info`.
-- Numery węzłów nie są używane ponownie: bramka zapisuje ostatni nadany numer, więc urządzenie sparowane bez kanału nie zderzy się z kolejnym.
-- **Sprawdzone na bramce (2026-11-30):** odłączenie światła (kanał wolny, offline), odrzucenie zamiany światła na czujnik (niezgodny rodzaj, bez zmian), ponowne podłączenie (kanał wraca online), usunięcie żarówki z grupy i dodanie jej z powrotem. **Niesprawdzone:** zamiana na fizycznie nowe urządzenie (parowanie w trybie zamiany).
-
-## Piloty i akcje lokalne
-
-Pilot Matter (typ Generic Switch, np. IKEA BILRESA) **nie dostaje kanału SUPLA**. Po sparowaniu trafia do rejestru pilotów, a w panelu pojawia się zakładka „Akcje” (`/akcje`). Tam każdemu gestowi pilota przypisuje się kanał bramki i akcję. Akcje wykonuje sama bramka: działają bez serwera SUPLA i bez internetu, a zapisane ustawienia obowiązują od razu, bez restartu.
-
-| Pilot | Gesty | Stan |
-| --- | --- | --- |
-| BILRESA przycisk podwójny (E2489 / E2622) | przyciski I i O: krótko, podwójnie, przytrzymanie (6 gestów) | sprawdzone na sprzęcie |
-| BILRESA pokrętło (E2490 / E2704) | 3 kanały pilota: obrót w prawo, obrót w lewo, wciśnięcie, wciśnięcie podwójne, przytrzymanie (15 gestów) | sprawdzone na sprzęcie |
-
-Parowanie jak każdego urządzenia, z typem „rozpoznaj automatycznie”; bramka po nim się nie restartuje. Pilot innego układu (inna liczba przycisków) zostaje sparowany, ale bez obsługi.
-
-| Akcja | Światło i grupa świateł | Przekaźnik |
-| --- | --- | --- |
-| włącz, wyłącz, przełącz | tak | tak |
-| jaśniej, ciemniej (krok 10 %; ciemniej nie gasi światła, jaśniej włącza zgaszone) | tak | - |
-| jasność 100 % | tak | - |
-| biel cieplej, biel zimniej (krok 10 % zakresu) | tak | - |
-| biel: następna (ciepła -> neutralna -> zimna) | tak | - |
-| lokalizuj (urządzenie miga przez 10 s) | tak | tak |
-
-- **Kopiowanie akcji:** gdy bramka ma dwa piloty tego samego rodzaju, pod tabelą gestów jest „Skopiuj akcje” z wyborem pilota źródłowego. Przydaje się po wymianie zepsutego pilota: sparuj nowy, skopiuj do niego akcje starego, potem usuń stary. Akcje pilota docelowego są zastępowane; nazwa przechodzi tylko wtedy, gdy pilot docelowy jej nie ma.
-- Każdy gest może sterować innym kanałem. Przycisk „Układ domyślny” wypełnia wszystkie gesty jednym kanałem. Przycisk podwójny: I krótko włącza, O krótko wyłącza, przytrzymanie I rozjaśnia, przytrzymanie O ściemnia, podwójne I daje biel zimniejszą, podwójne O cieplejszą. Pokrętło (każdy z 3 kanałów pilota): obrót w prawo rozjaśnia, w lewo ściemnia, wciśnięcie przełącza, podwójne wciśnięcie daje jasność 100 %, przytrzymanie zmienia biel na następną. Każdy kanał pokrętła może sterować innym światłem.
-- Przytrzymanie z akcją krokową (jaśniej, ciemniej, biel cieplej, biel zimniej) powtarza krok co 0,4 s, dopóki przycisk jest trzymany (najdłużej 10 s). Obrót pokrętła z akcją krokową zmienia wartość o 4 % na ząbek.
-- Akcje pilota dla światła i grupy świateł są łączone: bramka zbiera zdarzenia jednego gestu przez 60 ms i wysyła do żarówek jedno polecenie z wartością końcową, nie częściej niż co 0,2 s. Paczka ząbków pokrętła daje więc jedno polecenie (najwyżej dwa), a „przełącz” i zmiana jasności z tego samego gestu idą razem.
-- Wciśnięcie pokrętła i od razu obrót: obrót rozstrzyga oczekujące wciśnięcie jako „krótko”, więc jego akcja (np. przełącz) wykonuje się przed zmianą jasności, a nie pół sekundy po niej. Podwójne wciśnięcie przeplecione obrotem liczy się jako pojedyncze.
-- Gdy przycisk ma akcję także na podwójne naciśnięcie, pojedyncze działa z krótkim opóźnieniem, bo pilot czeka na drugie naciśnięcie. Bez akcji „podwójnie” i „przytrzymanie” krótkie naciśnięcie działa od razu.
-- Zmiana wykonana pilotem jest widoczna w SUPLA tak jak zmiana wykonana na samym urządzeniu.
-- Naciśnięcia sprzed startu bramki nie są odtwarzane: po restarcie bramka pomija zdarzenia, które pilot zgłosił wcześniej.
-- „Lokalizuj” przy pilocie wysyła polecenie Identify (10 s): pilot sygnalizuje się diodą. Pilot śpi, więc reaguje z opóźnieniem (na przycisku podwójnym 0,1-1,5 s).
-- „Usuń pilota” usuwa pilota i jego akcje z bramki, ale go nie rozparowuje: węzeł zostaje na liście urządzeń zapasowych.
-- Pilotów może być do 8. Każdy zajmuje jedną sesję Matter.
-- **Pokrętło BILRESA potrafi się zawiesić** (firmware 1.8.7, znany problem opisywany przez użytkowników innych systemów): przestaje odpowiadać bramce, przełącznik grup nie działa, kropki nie świecą. Pomaga wyjęcie baterii na ok. minutę, a gdy to nie wystarczy, reset fabryczny i ponowne parowanie; akcje przenosi wtedy „Skopiuj akcje”. Zdarzyło się to na dwóch pokrętłach 11.12.2026 (jedno wróciło po wyjęciu baterii); przyczyna po stronie pilota nie jest znana.
-
-### Akcje z czujników
-
-Na tej samej stronie `/akcje`, w sekcji „Czujniki”, zmianie stanu czujnika zalania, ruchu albo otwarcia można przypisać kanał i akcję (te same akcje co dla pilotów), np. „wykryto wodę -> wyłącz gniazdko”. Sprawdzone częściowo na czujniku zalania KLIPPBOK: bramka wykrywa zmianę stanu i uruchamia regułę, a akcja wykonana przyciskiem „Wykonaj” działa; czujniki ruchu i otwarcia **niesprawdzone na sprzęcie**.
-
-| Czujnik | Zdarzenia |
-| --- | --- |
-| zalania | wykryto wodę, woda ustąpiła |
-| ruchu | wykryto ruch, ruch ustał |
-| otwarcia | otwarto, zamknięto |
-
-- Reguła działa w chwili, gdy czujnik zgłosi zmianę stanu. Pierwszy stan po starcie bramki (także odtworzony z pamięci) jest tylko punktem odniesienia: restart bramki niczego nie przełącza. Jeśli stan zmienił się, gdy bramka była wyłączona, akcja wykona się po pierwszym zgłoszeniu czujnika.
-- Jeden czujnik może mieć wiele reguł (np. zalanie: wyłącz gniazdko i włącz światło). Reguł może być do 32.
-- Regułę można wyłączyć bez usuwania i wykonać na próbę przyciskiem „Wykonaj”. Reguła, której czujnik albo kanał docelowy został odłączony, jest nieaktywna.
-- Akcje krokowe (jaśniej, ciemniej, zmiana bieli) wykonują jeden krok 10 %.
-- Jeśli urządzenie docelowe jest w tej chwili niedostępne (np. przez pierwsze 70-100 s po restarcie bramki), bramka ponawia akcję co 5 s przez 2 minuty. Kolejna zmiana stanu tego samego czujnika anuluje czekające akcje. Piloty nie mają ponawiania: spóźnione wykonanie naciśnięcia byłoby zaskoczeniem.
-- Reguły działają bez internetu, ale nie zastępują powiadomień z aplikacji SUPLA. Nie ma progów na pomiarach (temperatura, wilgotność, CO2), opóźnień ani zdarzenia „czujnik offline”.
-
-## Nazwy kanałów
-
-W Zaawansowanych (sekcja „Nazwy kanałów”) każdy kanał może dostać nazwę do 32 znaków, np. „Salon - sufit”. Nazwa jest **widoczna tylko w panelu bramki** (lista kanałów, Zaawansowane, wybór grupy przy parowaniu): nie trafia do SUPLA, a nazwy nadane w aplikacji SUPLA nie wracają do bramki. Zapis działa od razu, bez restartu; pusta nazwa usuwa nazwę. Nazwa należy do kanału, więc zostaje po zamianie urządzenia. Konsola: `m2s name <kanał> [nazwa]`.
-
 ## Zasady
 
 - **Kolejność kanałów SUPLA jest trwała.** Kanał można tylko dopisać na końcu; usunięcie lub zmiana typu powoduje konflikt i wymaga usunięcia urządzenia w SUPLA Cloud razem z historią.
@@ -160,7 +80,7 @@ W Zaawansowanych (sekcja „Nazwy kanałów”) każdy kanał może dostać nazw
 
 ## Urządzenie nieobsługiwane
 
-Urządzenie, którego typu bramka nie zna, zostaje sparowane bez kanału. Żeby można było dopisać jego obsługę, otwórz w panelu `http://<adres-bramki>/dev`, wybierz węzeł w sekcji „Zrzut urządzenia” i kliknij „Odczytaj” (urządzenie na baterii najpierw wybudź przyciskiem). Zrzut zawiera wszystkie endpointy, klastry, funkcje i wartości urządzenia, bez numeru seryjnego i danych sieci; wyślij go przyciskiem „Wyślij sam zrzut” (najlepiej z opisem urządzenia w polu „Opis problemu”) i podaj numer zgłoszenia, albo pobierz plik JSON i dołącz go do zgłoszenia na GitHubie. Szczegóły: [panel.md](panel.md#dane-diagnostyczne-dev).
+Urządzenie, którego typu bramka nie zna, zostaje sparowane bez kanału. Żeby można było dopisać jego obsługę, otwórz w panelu `http://<adres-bramki>/dev`, wybierz węzeł w sekcji „Zrzut urządzenia” i kliknij „Odczytaj” (urządzenie na baterii najpierw wybudź przyciskiem). Zrzut zawiera wszystkie endpointy, klastry, funkcje i wartości urządzenia, bez numeru seryjnego i danych sieci; wyślij go przyciskiem „Wyślij sam zrzut” (najlepiej z opisem urządzenia w polu „Opis problemu”) i podaj numer zgłoszenia, albo pobierz plik JSON i dołącz go do zgłoszenia na GitHubie. Szczegóły: [panel.md](../instrukcja/panel.md#dane-diagnostyczne-dev).
 
 ## Znane ograniczenia
 

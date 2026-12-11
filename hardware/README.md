@@ -1,6 +1,6 @@
 # Płytka-nośnik ESP32-S3 + ESP32-C5
 
-Płytka 2-warstwowa (69,5 x 80 mm), na której stoją dwie gotowe płytki deweloperskie: **ESP32-S3-DevKitC-1** i **ESP32-C5-DevKitC-1** (na żeńskich listwach 2,54 mm). Łączy je zgodnie z [okablowaniem bramki](../docs/okablowanie.md), ma wspólną masę, **gniazdo USB-C do zasilania obu płytek** oraz wyprowadzenia **reset i boot układu C5 sterowane z S3**. Płytka jest zaprojektowana pod C5; radio na ESP32-C6 ma UART na innych pinach (GPIO23/GPIO22) i ten projekt go nie obejmuje.
+Płytka 2-warstwowa (69,5 x 80 mm), na której stoją dwie gotowe płytki deweloperskie: **ESP32-S3-DevKitC-1** i **ESP32-C5-DevKitC-1** (na żeńskich listwach 2,54 mm). Łączy je zgodnie z [okablowaniem bramki](../docs/pierwsze-kroki/okablowanie.md), ma wspólną masę, **gniazdo USB-C do zasilania obu płytek** oraz wyprowadzenia **reset i boot układu C5 sterowane z S3**. Płytka jest zaprojektowana pod C5; radio na ESP32-C6 ma UART na innych pinach (GPIO23/GPIO22) i ten projekt go nie obejmuje.
 
 > **Stan: projekt niesprawdzony na sprzęcie.** Schemat przechodzi ERC bez uwag, a PCB DRC bez błędów, ale nikt jeszcze nie zamówił ani nie zmontował tej płytki. Przed zamówieniem przejdź [listę kontrolną](#przed-zamówieniem-sprawdź) poniżej.
 
@@ -53,7 +53,7 @@ Montowane są elementy SMD (łącznie 14 sztuk): gniazdo USB-C (C165948), diody 
 
 1. **Wydrukuj płytkę 1:1** (`carrier/carrier-pcb.pdf`, drukuj w skali 100%) i przyłóż do devkitów: odległość i orientacja listew muszą pasować, a USB devkitów ma być po tej samej stronie, co oznaczenia „USB v” na płytce. Wymiary listew przyjęto z rysunków wymiarowych Espressifa (rozstaw rzędów 22,86 mm).
 2. **Orientacja.** Nazwy pinów obu devkitów są nadrukowane na płytce przy każdym otworze. Porównaj je z opisem na devkicie, zanim włożysz płytki i podasz zasilanie. Pomyłka o 180 stopni doprowadzi 5 V do złych pinów.
-3. **Wersja C5-DevKitC-1.** Rozkład GPIO na listwach różni się między v1.1 i v1.2, ale piny użyte w projekcie (RST, 5V, GND, UART0, GPIO28) leżą w obu wersjach w tych samych miejscach. Sprawdź jednak na swojej płytce, że nadruk zgadza się z tabelą w [okablowaniu](../docs/okablowanie.md).
+3. **Wersja C5-DevKitC-1.** Rozkład GPIO na listwach różni się między v1.1 i v1.2, ale piny użyte w projekcie (RST, 5V, GND, UART0, GPIO28) leżą w obu wersjach w tych samych miejscach. Sprawdź jednak na swojej płytce, że nadruk zgadza się z tabelą w [okablowaniu](../docs/pierwsze-kroki/okablowanie.md).
 4. **Podgląd montażu w JLCPCB.** Obroty (rotation) i biegunowość gniazda USB-C, diod SS34 i LED w pliku CPL są w układzie KiCada, a JLCPCB bywa tu inne. W kroku „Component Placement” sprawdź, czy kreska katody diod i położenie gniazda USB zgadzają się z podglądem, i popraw obrót w edytorze.
 5. **Brak bezpiecznika.** Zasilanie USB-C jest chronione tylko przez źródło (zasilacz/komputer). Jeśli wolisz bezpiecznik PTC 1,1 A, dodaj go w szyni +5V przed C1.
 6. **Spadek napięcia.** Diody SS34 obniżają 5 V o ok. 0,4-0,5 V na pinach 5V devkitów. Regulatory devkitów zwykle to znoszą, ale sprawdź po pierwszym uruchomieniu (3V3 na obu płytkach).
@@ -67,7 +67,7 @@ Wszystkie pliki powstają ze skryptów (źródło prawdy: `design.py`):
 hardware/carrier/export.sh
 ```
 
-Wymaga Dockera (obraz `kicad/kicad:9.0`). Skrypt generuje schemat, uruchamia ERC, tworzy netlistę i PCB (`gen_pcb.py`, trasowanie w `route.py`), wypełnia strefy masy, uruchamia DRC oraz eksportuje Gerbery, wiercenia, BOM, CPL i PDF-y. Schemat jest generowany automatycznie (symbole ułożone siatką, połączenia przez etykiety sieci); dla czytelnego diagramu zob. [okablowanie](../docs/okablowanie.md).
+Wymaga Dockera (obraz `kicad/kicad:9.0`). Skrypt generuje schemat, uruchamia ERC, tworzy netlistę i PCB (`gen_pcb.py`, trasowanie w `route.py`), wypełnia strefy masy, uruchamia DRC oraz eksportuje Gerbery, wiercenia, BOM, CPL i PDF-y. Schemat jest generowany automatycznie (symbole ułożone siatką, połączenia przez etykiety sieci); dla czytelnego diagramu zob. [okablowanie](../docs/pierwsze-kroki/okablowanie.md).
 
 ## Wariant minimalny (bez elementów)
 

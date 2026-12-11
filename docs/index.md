@@ -1,0 +1,36 @@
+# Matter2Supla ESP
+
+Matter2Supla ESP to bramka między urządzeniami **Matter** (przez Thread i przez Wi-Fi) a systemem [SUPLA](https://www.supla.org). Działa na dwóch płytkach ESP32: **ESP32-S3** prowadzi bramkę, a **ESP32-C5** albo **ESP32-C6** jest radiem Thread. Nie potrzebujesz Raspberry Pi, Linuksa ani osobnego huba producenta.
+
+## Co robi bramka
+
+- Jest kontrolerem Matter i border routerem Thread: urządzenia parujesz z bramką, nie z hubem producenta.
+- Tworzy kanał SUPLA dla każdej funkcji urządzenia, więc gniazdko, żarówka albo czujnik wyglądają w aplikacji SUPLA jak każde inne urządzenie SUPLA.
+- Działa w obie strony: pomiary i stany idą do SUPLA, a włączanie, ściemnianie i sterowanie roletą wracają do urządzenia.
+- Ma własny panel WWW: kanały, parowanie z kodu QR, akcje lokalne pilotów i czujników, mapa sieci Thread, dziennik, kopia zapasowa.
+- Aktualizuje się sama z wydań GitHub (przycisk w panelu), bez kasowania ustawień.
+
+![Panel: urządzenia Matter](img/panel-matter.png)
+
+## Od czego zacząć
+
+<div class="grid cards" markdown>
+
+- **Pierwszy raz?** Zacznij od [Wybierz sprzęt](pierwsze-kroki/sprzet.md), potem idź po kolei przez dział „Pierwsze kroki”.
+- **Czy moje urządzenie jest obsługiwane?** Sprawdź [Obsługiwane urządzenia](informacje/urzadzenia.md): lista sprawdzonych urządzeń i rodzaje kanałów.
+- **Coś nie działa?** Zajrzyj do [Rozwiązywanie problemów](instrukcja/rozwiazywanie-problemow.md) albo otwórz zakładkę [Debug](https://matter2supla-esp.zjawa.tech/debug.html) na stronie wgrywania.
+
+</div>
+
+## Pomoc i zgłoszenia
+
+- Wgrywanie z przeglądarki: [matter2supla-esp.zjawa.tech](https://matter2supla-esp.zjawa.tech).
+- Błędy i brakujące urządzenia: [zgłoszenia GitHub](https://github.com/enclude/matter2supla-esp/issues). Do zgłoszenia dołącz dane diagnostyczne z panelu (strona `/dev`, opis w [Panel WWW](instrukcja/panel.md#dane-diagnostyczne-dev)).
+- Pliki firmware: [wydania GitHub](https://github.com/enclude/matter2supla-esp/releases).
+- Wersja bramki na Raspberry Pi i Linuksa: [matter2supla-linux-device](https://github.com/enclude/matter2supla-linux-device).
+
+!!! note "Skąd ten układ dokumentacji"
+    Układ działów (Pierwsze kroki, Instrukcja, Informacje, Dla programistów) wzorujemy na dokumentacji bramki Zigbee [Z2S Gateway](https://lsroka76.github.io/Z2S_Library/), żeby projekty w ekosystemie SUPLA czytało się podobnie. Treść i wygląd są nasze.
+
+!!! tip "Reading in another language"
+    Dokumentacja jest po polsku. Przeglądarka może ją przetłumaczyć (Chrome, Edge: prawy przycisk → **Przetłumacz**). Nazwy z panelu bramki i polecenia zostają bez tłumaczenia, bo panel też jest po polsku.

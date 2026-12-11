@@ -27,7 +27,7 @@ Po aktualizacji nowy obraz jest „do weryfikacji”. Jeśli bramka zrestartuje 
 2. Utwórz tag zgodny z wersjonowaniem semantycznym i wypchnij go: `git tag v1.2.3 && git push origin v1.2.3`.
 3. Workflow `firmware` buduje firmware (wersja z tagu trafia do obrazu, panelu i SUPLA), tworzy pliki (`scripts/make-release-assets.sh`) i **wydanie GitHub** z plikami `gateway-esp32s3.bin` (pełny obraz dla DevKitC N16R8), `gateway-esp32s3-xiao.bin` (pełny obraz dla XIAO ESP32-S3), `gateway-esp32s3-app.bin` (OTA, wspólny dla obu płytek), `version.json` i `SHA256SUMS`.
 4. Bramki zobaczą nową wersję przy następnym sprawdzeniu.
-5. Strona instalatora: w katalogu `webflasher/` na serwerze strony `./fetch-release.sh && docker compose up -d --build` (patrz [webflasher/README.md](../webflasher/README.md)).
+5. Strona instalatora: w katalogu `webflasher/` na serwerze strony `./fetch-release.sh && docker compose up -d --build` (patrz [webflasher/README.md](https://github.com/enclude/matter2supla-esp/blob/main/webflasher/README.md)).
 
 Budowa lokalna: `scripts/build-gateway.sh` (wersja z `git describe`, np. `1.2.3-4-gabcdef`; `M2S_VERSION=... scripts/build-gateway.sh` wymusza wersję), potem `scripts/make-release-assets.sh <wersja>` tworzy `dist/`.
 

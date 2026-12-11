@@ -8,7 +8,7 @@ Parowanie przez BLE z urządzeniami IKEA ujawniło trzy błędy w ESP-Matter 1.6
 | `patches/ble-mtu-already-exchanged.py` | KAJPLATS sam inicjuje wymianę MTU; `ble_gattc_exchange_mtu` zwraca `BLE_HS_EALREADY`, a ESP-Matter traktuje to jako błąd (0xAC) i wyłącza CHIPoBLE |
 | `patches/ble-cancel-connect-guard.py` | po tym błędzie `CancelConnect` kończy się awarią (LoadProhibited) |
 
-Poza BLE, też na źródłach ESP-Matter (connectedhomeip): `patches/chip-no-operational-hours-timer.py` wyłącza timer `tOpHrs`, który co godzinę zapisywał do NVS licznik godzin pracy i zjadał stos zadania timerów FreeRTOS (od 0.1.17-dev5, opis w [ram.md](ram.md)).
+Poza BLE, też na źródłach ESP-Matter (connectedhomeip): `patches/chip-no-operational-hours-timer.py` wyłącza timer `tOpHrs`, który co godzinę zapisywał do NVS licznik godzin pracy i zjadał stos zadania timerów FreeRTOS (od 0.1.17-dev5, opis w [Pamięć RAM](pamiec.md)).
 
 Dodatkowo, na źródłach biblioteki `supla-device`: `patches/supla-web-server-mbedtls3.py` (zgodność serwera `supla-device` z mbedTLS 3) i `patches/supla-web-server-auth.py` (hasło panelu: sprawdzanie przy każdym żądaniu) oraz `patches/supla-web-polish.py` (polskie teksty strony głównej panelu i statusów `supla-device`).
 

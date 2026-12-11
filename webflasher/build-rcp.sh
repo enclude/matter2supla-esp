@@ -4,7 +4,7 @@
 # Buduje `ot_rcp` (ESP-IDF) w wariancie UART (460800 bodów, ta sama prędkość, której używa bramka):
 # - ESP32-C5: domyślna konfiguracja przykładu, UART0 na domyślnych pinach układu (RX = GPIO12, TX = GPIO11),
 # - ESP32-C6: piny ustawione opcjami przykładu na RX = GPIO23, TX = GPIO22. Domyślne GPIO17/GPIO16 są na części płytek C6
-#   połączone z mostkiem USB-UART (CH343), który blokuje linię RX radia (docs/okablowanie.md).
+#   połączone z mostkiem USB-UART (CH343), który blokuje linię RX radia (docs/pierwsze-kroki/okablowanie.md).
 # Jedyna zmiana w kodzie przykładu to baner (wersja, układ, piny UART do bramki; na C6 także liczniki impulsów na obu liniach)
 # wypisywany na konsolę przy starcie i co 10 s;
 # razem z nim włączone są logi ESP-IDF (poziom INFO) i komunikat o awarii. Fabryczny przykład nie wypisuje nic, więc nie dało się
