@@ -10,7 +10,7 @@ Parowanie przez BLE z urządzeniami IKEA ujawniło trzy błędy w ESP-Matter 1.6
 
 Poza BLE, też na źródłach ESP-Matter (connectedhomeip): `patches/chip-no-operational-hours-timer.py` wyłącza timer `tOpHrs`, który co godzinę zapisywał do NVS licznik godzin pracy i zjadał stos zadania timerów FreeRTOS (od 0.1.17-dev5, opis w [Pamięć RAM](pamiec.md)).
 
-Dodatkowo, na źródłach biblioteki `supla-device`: `patches/supla-web-server-mbedtls3.py` (zgodność serwera `supla-device` z mbedTLS 3) i `patches/supla-web-server-auth.py` (hasło panelu: sprawdzanie przy każdym żądaniu) oraz `patches/supla-web-polish.py` (polskie teksty strony głównej panelu i statusów `supla-device`).
+Dodatkowo, na źródłach biblioteki `supla-device`: `patches/supla-web-server-mbedtls3.py` (zgodność serwera `supla-device` z mbedTLS 3) i `patches/supla-web-server-auth.py` (hasło panelu: sprawdzanie przy każdym żądaniu) oraz `patches/supla-web-polish.py` (polskie teksty strony głównej panelu i statusów `supla-device`) i `patches/supla-web-favicon.py` (ikona karty przeglądarki `/favicon.ico`: ikona Matter2Supla ze strony wgrywania zamiast ikony biblioteki; plik `gateway/main/web/favicon.ico`).
 
 ## Pułapka budowania
 

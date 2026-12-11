@@ -16,6 +16,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <stdio.h>
+#include <supla/network/web_server.h>
 
 namespace m2s {
 
@@ -71,6 +72,13 @@ static esp_err_t page_get(httpd_req_t* req) {
   return httpd_resp_sendstr_chunk(req, nullptr);
 }
 
+// Ikona karty przeglądarki: ta sama tablica, którą wysyła panel (podmieniona łatką patches/supla-web-favicon.py).
+static esp_err_t favicon_get(httpd_req_t* req) {
+  httpd_resp_set_type(req, "image/x-icon");
+  httpd_resp_set_hdr(req, "Cache-Control", "max-age=86400");
+  return httpd_resp_send(req, reinterpret_cast<const char*>(Supla::favico), sizeof(Supla::favico));
+}
+
 static esp_err_t retry_post(httpd_req_t* req) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   httpd_resp_sendstr(req, "<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=\"15;url=/\">"
@@ -90,7 +98,9 @@ void rescue_run(void (*before_restart)()) {
   if (httpd_start(&server, &cfg) == ESP_OK) {
     static const httpd_uri_t retry = {.uri = "/ponow", .method = HTTP_POST, .handler = retry_post, .user_ctx = nullptr};
     static const httpd_uri_t page = {.uri = "/*", .method = HTTP_GET, .handler = page_get, .user_ctx = nullptr};
+    static const httpd_uri_t icon = {.uri = "/favicon.ico", .method = HTTP_GET, .handler = favicon_get, .user_ctx = nullptr};
     httpd_register_uri_handler(server, &retry);
+    httpd_register_uri_handler(server, &icon);
     httpd_register_uri_handler(server, &page);
   } else {
     ESP_LOGE(TAG, "nie udało się uruchomić strony ratunkowej");
