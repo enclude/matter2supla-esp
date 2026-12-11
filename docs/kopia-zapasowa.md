@@ -44,9 +44,12 @@ Sprawdzone 10.12.2026 na jednej bramce (ESP32-S3-DevKitC-1 N16R8, radio na ESP32
 
 Sprawdzone 11.12.2026: odtworzenie tej kopii (z firmware 0.1.21) na **innym egzemplarzu i innej płytce**, XIAO ESP32-S3 z radiem na XIAO ESP32-C6 (firmware 0.1.22), przy wyłączonej pierwotnej bramce. Plik wysłano przez sieć lokalną na bramkę bez sieci Thread i urządzeń. Po odtworzeniu (116 wpisów) bramka dostała z DHCP ten sam adres IP co przed odtworzeniem, została liderem sieci Thread po ok. 19 s, a gniazdko zgłosiło się po ok. 2 min 40 s i podało stan oraz pomiary bez ponownego parowania. Sterowania z SUPLA w tej próbie nie sprawdzano.
 
+Sprawdzone przez użytkownika (stan na 11.12.2026, bez zapisanych czasów i pomiarów):
+
+- import przez punkt dostępowy bramki (`192.168.4.1`),
+- odtworzenie starszej kopii po dłuższej pracy bramki,
+- bramka z wieloma urządzeniami, grupami i pilotami.
+
 Niesprawdzone:
 
-- import przez punkt dostępowy bramki (`192.168.4.1`): w próbie hasło panelu i Wi-Fi ustawiono z konsoli szeregowej, a plik wysłano przez sieć lokalną,
-- odtworzenie starszej kopii po dłuższej pracy bramki (urządzenia Thread pamiętają nowsze liczniki ramek; spodziewane jest ponowne dołączenie, ale tego nie próbowano),
-- zanik zasilania w trakcie odtwarzania,
-- bramka z wieloma urządzeniami, grupami i pilotami.
+- zanik zasilania w trakcie odtwarzania.
