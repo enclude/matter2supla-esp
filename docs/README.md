@@ -10,7 +10,8 @@ Opis projektu i szybki start są w [głównym README](../README.md). Tu jest spi
 | [aktualizacje.md](aktualizacje.md) | wydania GitHub, aktualizacje OTA (z GitHuba, z adresu, z pliku), rollback, jak wydać wersję |
 | [kopia-zapasowa.md](kopia-zapasowa.md) | kopia zapasowa konfiguracji, odtworzenie po wymianie S3, stan sprawdzenia |
 | [okablowanie.md](okablowanie.md) | połączenie S3 i C5 (albo C6), zasilanie, schemat, tryb ratunkowy, gdy radio nie odpowiada |
-| [faq.md](faq.md) | co wgrywa strona wgrywania, rozpoznawanie płytek, ESP32-C6 z mostkiem USB-UART, awaryjny punkt dostępowy, konsola radia |
+| [xiao.md](xiao.md) | Seeed Studio XIAO ESP32-S3 jako bramka i XIAO ESP32-C6 jako radio: anteny, obrazy, wgrywanie, kanapka, stan sprawdzenia |
+| [faq.md](faq.md) | co wgrywa strona wgrywania, rozpoznawanie płytek, wolny panel i wgrywanie na XIAO, ESP32-C6 z mostkiem USB-UART, awaryjny punkt dostępowy, konsola radia |
 | [ble-lacki.md](ble-lacki.md) | łatki ESP-Matter (BLE) i mechanizm budowania |
 | [ram.md](ram.md) | pomiary pamięci |
 

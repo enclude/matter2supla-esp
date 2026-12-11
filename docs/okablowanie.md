@@ -38,31 +38,16 @@ Opcjonalnie: GPIO4 S3 do pinu RST radia. Bramka przy starcie i po awarii radia p
 
 ## XIAO ESP32-S3 jako bramka
 
-Bramką może być też Seeed Studio XIAO ESP32-S3 (8 MB flash, 8 MB PSRAM oktalny). Wgrywa się ją osobnym obrazem (`gateway-esp32s3-xiao.bin`, osobny przycisk na stronie wgrywania), który różni się od obrazu DevKitC bootloaderem i tabelą partycji (sloty aplikacji po 3,875 MB). Aplikacja i aktualizacje OTA są wspólne dla obu płytek: firmware rozpoznaje XIAO po rozmiarze slotu aplikacji i wybiera inne piny do radia (`gateway/main/m2s_board.cpp`).
+Bramką może być też Seeed Studio XIAO ESP32-S3, a radiem XIAO ESP32-C6. Osobny obraz bramki, anteny, wgrywanie, składanie obu płytek w kanapkę i stan sprawdzenia: [xiao.md](xiao.md).
 
-| XIAO ESP32-S3 | ESP32-C5 (nadruk) | albo ESP32-C6 (nadruk) | XIAO ESP32-C6 |
+| XIAO ESP32-S3 | ESP32-C5 (nadruk) | albo ESP32-C6 (nadruk) | albo XIAO ESP32-C6 |
 | --- | --- | --- | --- |
 | D5 (GPIO6, TX) | RX (GPIO12) | 23 (GPIO23) | D5 (GPIO23, RX) |
 | D4 (GPIO5, RX) | TX (GPIO11) | 22 (GPIO22) | D4 (GPIO22, TX) |
 | GND | GND | GND | GND |
 | D3 (GPIO4), opcjonalnie | RST | RST | pole EN na spodzie płytki |
 
-- **Antena.** XIAO ESP32-S3 nie ma anteny na płytce, tylko gniazdo u.FL: bez podłączonej anteny Wi-Fi i Bluetooth (parowanie) praktycznie nie działają.
-- **Obrazu DevKitC nie wgrywaj na XIAO** (nagłówek mówi o 16 MB flash, płytka ma 8 MB, firmware nie wystartuje). Obraz XIAO wgrany na DevKitC wystartuje, ale będzie szukał radia na GPIO6/GPIO5.
-- **Stan sprawdzenia (11.12.2026):** obraz zbudowany i sprawdzony automatycznie przy budowie (nagłówek 8 MB, tabela partycji w 8 MB, ta sama aplikacja co w obrazie DevKitC, 21% wolnego slotu). Na jednej płytce XIAO ESP32-S3 sprawdzony start: 8 MB flash i tabela partycji XIAO, PSRAM 8 MB, rozpoznanie płytki (`plytka: XIAO ESP32-S3, UART do radia TX=GPIO6 RX=GPIO5`) i tryb ratunkowy bez radia. Praca z radiem, parowanie i aktualizacja OTA na XIAO niesprawdzone.
-
-### Kanapka: XIAO ESP32-S3 na XIAO ESP32-C6
-
-Obie płytki mają te same listwy (te same pozycje D0-D10, 5V, GND, 3V3; mapowanie pinów ze schematów i wiki Seeed), więc można je złożyć jedna na drugiej. Piny bramki na XIAO są dobrane właśnie pod to: D5 bramki (TX) trafia w D5 radia (GPIO23, RX), D4 bramki (RX) w D4 radia (GPIO22, TX), czyli w piny zwykłego obrazu radia dla C6. Żadnych przewodów danych nie trzeba.
-
-- **Orientacja.** Obie płytki tak samo: gniazda USB po tej samej stronie, obie elementami do góry. Po obróceniu jednej o 180° albo złożeniu „twarzą do twarzy” 5V trafia w piny danych.
-- **Pin 3V3 zostaw niepołączony** (nie lutuj go albo wytnij z listwy). Na obu płytkach to wyjście przetwornicy 3,3 V; połączenie zwiera wyjścia dwóch przetwornic.
-- **Jeden kabel USB.** Piny 5V obu płytek są połączone wprost z gniazdami USB (bez diody), więc druga płytka zasila się przez pin 5V, a dwa kable naraz zwierają zasilanie dwóch portów komputera. Do wgrywania i konsoli podłączaj tylko jedną płytkę naraz.
-- **Pozostałe piny mogą być połączone.** D6 łączy wyjście UART0 bramki (GPIO43) z wyjściem konsoli radia (GPIO16); obie płytki mają na tej linii rezystor 499 Ω, a bramka po starcie przełącza D6/D7 na wejścia. Konsola radia jest też na jego porcie USB. D3 bramki (impuls zerujący, open-drain) trafia w nieużywany GPIO21 radia.
-- **Reset radia.** W kanapce bramka nie resetuje radia sprzętowo (EN radia jest tylko jako pole na spodzie płytki). Kto chce, łączy przewodem D3 bramki z polem EN radia; bez tego bramka resetuje radio programowo, jak przy niepodłączonym GPIO4 na DevKitC.
-- **Anteny.** Obraz radia rozpoznaje XIAO ESP32-C6 i włącza jej przełącznik antenowy (GPIO3 = 0) z anteną na płytce (GPIO14 = 0); bez tego przełącznik jest wyłączony i zasięg Thread jest dużo słabszy. Baner radia potwierdza to dopiskiem „XIAO ESP32-C6: antena na plytce wlaczona”. Dla anteny w gnieździe u.FL radia jest osobny obraz (`ot_rcp-esp32c6-uart-xiao-ext.bin`, drugi przycisk na stronie wgrywania), który wybiera gniazdo (GPIO14 = 1); baner pisze wtedy „antena zewnetrzna u.FL”. Antena ceramiczna radia nie powinna być zasłonięta drugą płytką (radio na wierzchu albo antena wystająca poza obrys), a anteny u.FL obu płytek odsuń od siebie na kilka cm.
-- **Pierwsze wgranie na XIAO ESP32-C6.** Fabryczny program Seeed usypia układ i port USB przestaje odpowiadać: przytrzymaj BOOT przy podłączaniu kabla, a po wgraniu naciśnij RESET (reset przez USB nie wyprowadza układu z trybu wgrywania). Kolejne wgrania nie wymagają przycisków.
-- **Stan sprawdzenia (11.12.2026):** obie płytki sprawdzone osobno (bramka: akapit wyżej; radio na XIAO ESP32-C6: zwykły obraz rozpoznał płytkę i włączył antenę na płytce, obraz z anteną zewnętrzną zgłosił wybór gniazda u.FL, oba według banera). Połączenie obu płytek, zasięg i sama kanapka niesprawdzone.
+XIAO ESP32-C6 jako radio dla bramki na DevKitC: D5 radia (GPIO23, RX) do GPIO18 bramki, D4 radia (GPIO22, TX) do GPIO17 bramki, czyli te same GPIO co na innych płytkach C6.
 
 ## ESP32-C6 jako radio
 

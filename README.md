@@ -12,7 +12,7 @@ flowchart LR
 
 - **ESP32-C5 albo ESP32-C6** to wyłącznie radio Thread (przykład `ot_rcp` z ESP-IDF; jedyny dopisek to baner z wersją, układem i pinami UART wypisywany na konsolę radia przy starcie i co 10 s, do tego włączone logi ESP-IDF). Oba układy dostają ten sam `ot_rcp`, różnią się pinami UART do bramki: C5 ma RX = GPIO12 i TX = GPIO11, C6 ma RX = GPIO23 i TX = GPIO22 (nie piny opisane TX/RX). Strona wgrywania sama rozpoznaje układ i dobiera obraz. Na C6 sprawdzone na jednej płytce (10.12.2026): start łącza z bramką oraz parowanie gniazdka IKEA GRILLPLATS i raporty z niego. Szczegóły: [docs/okablowanie.md](docs/okablowanie.md#esp32-c6-jako-radio) i [docs/faq.md](docs/faq.md).
 - Urządzenia Matter na Wi-Fi łączą się z domowym routerem, a bramka rozmawia z nimi przez sieć lokalną; dane Wi-Fi przekazuje im przy parowaniu.
-- **ESP32-S3** (ESP32-S3-DevKitC-1 N16R8: 16 MB flash, 8 MB PSRAM; albo Seeed Studio XIAO ESP32-S3: 8 MB flash, 8 MB PSRAM, [inne piny](docs/okablowanie.md#xiao-esp32-s3-jako-bramka), sprawdzony start bez radia, reszta niesprawdzona) to kontroler Matter (ESP-Matter 1.6), border router Thread, klient SUPLA (port biblioteki `supla-device`) i panel WWW. Kontroler Matter potrzebuje dużo pamięci, więc wymaga PSRAM. Radio jest na osobnym układzie, bo C5 i C6 mają jedną antenę dla Wi-Fi i Thread.
+- **ESP32-S3** (ESP32-S3-DevKitC-1 N16R8: 16 MB flash, 8 MB PSRAM; albo Seeed Studio XIAO ESP32-S3: 8 MB flash, 8 MB PSRAM, osobny obraz i inne piny, wymaga anteny u.FL: [docs/xiao.md](docs/xiao.md); sprawdzony start i łącze z radiem, parowanie i OTA jeszcze nie) to kontroler Matter (ESP-Matter 1.6), border router Thread, klient SUPLA (port biblioteki `supla-device`) i panel WWW. Kontroler Matter potrzebuje dużo pamięci, więc wymaga PSRAM. Radio jest na osobnym układzie, bo C5 i C6 mają jedną antenę dla Wi-Fi i Thread.
 
 ## Wgranie z przeglądarki (bez instalowania narzędzi)
 
@@ -94,6 +94,7 @@ Układ pamięci flash: aplikacja `ota_0` od `0x30000` (4 MB) i `ota_1` od `0x430
 | [docs/kopia-zapasowa.md](docs/kopia-zapasowa.md) | kopia zapasowa konfiguracji i odtworzenie po wymianie S3 |
 | [docs/parowanie.md](docs/parowanie.md) | parowanie z panelu i z konsoli, reset urządzeń |
 | [docs/okablowanie.md](docs/okablowanie.md) | połączenie S3 i C5 (albo C6), zasilanie, schemat, tryb ratunkowy, gdy radio nie odpowiada |
+| [docs/xiao.md](docs/xiao.md) | Seeed Studio XIAO ESP32-S3 jako bramka i XIAO ESP32-C6 jako radio: anteny, obrazy, wgrywanie, kanapka, stan sprawdzenia |
 | [docs/faq.md](docs/faq.md) | co wgrywa strona wgrywania, rozpoznawanie płytek, ESP32-C6 z mostkiem USB-UART, awaryjny punkt dostępowy, konsola radia |
 | [hardware/README.md](hardware/README.md) | płytka-nośnik z USB-C (KiCad, pliki do JLCPCB); [wariant minimalny](hardware/minimal/README.md) bez elementów; oba niesprawdzone na sprzęcie |
 | [docs/ble-lacki.md](docs/ble-lacki.md) | łatki ESP-Matter (BLE) i mechanizm budowania |
