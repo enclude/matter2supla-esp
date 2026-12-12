@@ -277,6 +277,63 @@ int groups_assign(const BulbAssign* list, int n, char* msg, size_t msg_size) {
   return changes;
 }
 
+// ---- przełączniki wirtualne (rejestr) -----------------------------------------------------------------------------------------
+
+int virtual_count() {
+  int n = 0;
+  for (int i = 0; i < g_count; i++) n += g_entries[i].kind == kKindVirtual && !(g_entries[i].flags & kEntryDetached);
+  return n;
+}
+
+int virtual_create(const char* name, bool* restart) {
+  *restart = false;
+  if (virtual_count() >= kMaxVirtual) return -1;
+  int index = -1, total = 0;
+  for (int i = 0; i < g_count; i++) {
+    if (g_entries[i].kind != kKindVirtual) continue;
+    total++;
+    if (index < 0 && (g_entries[i].flags & kEntryDetached)) index = i;
+  }
+  if (index >= 0) {
+    g_entries[index].flags &= ~kEntryDetached;
+    if (!registry_save()) {
+      g_entries[index].flags |= kEntryDetached;
+      return -1;
+    }
+  } else {
+    if (!registry_add(0, static_cast<uint16_t>(total), kKindVirtual)) return -1;
+    index = g_count - 1;
+    *restart = true;
+  }
+  channel_set_name(index, name ? name : "");
+  return index;
+}
+
+bool virtual_remove(int index) {
+  if (index < 0 || index >= g_count || g_entries[index].kind != kKindVirtual || (g_entries[index].flags & kEntryDetached)) return false;
+  g_entries[index].flags |= kEntryDetached;
+  if (!registry_save()) {
+    g_entries[index].flags &= ~kEntryDetached;
+    return false;
+  }
+  // Wolny kanał dostanie kiedyś nowy przełącznik: nic, co odnosiło się do starego, nie może przejść na nowy.
+  rules_forget_channel(index);
+  for (int r = 0; r < remote_count(); r++) {
+    RemoteRule rules[kMaxRemoteRules];
+    memcpy(rules, remote_get(r)->rule, sizeof(rules));
+    bool changed = false;
+    for (auto& x : rules)
+      if (x.channel == index) { x = RemoteRule{-1, kActNone}; changed = true; }
+    if (changed) remote_set_rules(r, rules, kMaxRemoteRules);
+  }
+  for (int i = notify_rule_count() - 1; i >= 0; i--) {
+    NotifyRule nr;
+    if (notify_rule_get(i, &nr) && nr.type == kNotifySensor && nr.src == index) notify_rule_remove(i);
+  }
+  channel_set_name(index, "");
+  return true;
+}
+
 // ---- lokalne nazwy kanałów ---------------------------------------------------------------------------------------------------
 // Tylko dla panelu: do SUPLA nie trafiają (tam kanał ma własną nazwę z aplikacji/Cloud). Każda nazwa w osobnym kluczu NVS "cn<nr>".
 constexpr size_t kNameMax = 72;  // bajty UTF-8 z zakończeniem (32 znaki z polskimi literami)
@@ -351,6 +408,7 @@ const char* kind_name(uint8_t kind) {
     case kKindCover: return "roleta";
     case kKindCoverRelays: return "roleta (2 przekaźniki)";
     case kKindRelay: return "przekaźnik";
+    case kKindVirtual: return "przełącznik wirtualny";
     default: return "nieznany rodzaj";
   }
 }
@@ -619,6 +677,90 @@ class MatterRelay : public Supla::Control::VirtualRelay {
   std::atomic<int8_t> pendingOnline_{-1};
   std::atomic<int8_t> lastReported_{-1};
   std::atomic<bool> online_{false};
+};
+
+// ---- przełącznik wirtualny ---------------------------------------------------------------------------------------------
+
+// Stany wszystkich przełączników w jednym kluczu NVS (bit = numer kanału). Czyta i zapisuje tylko zadanie SUPLA.
+static const char kVirtualKey[] = "vstate";
+static uint64_t g_virtual_saved = 0;
+
+static void virtual_state_load() {
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READONLY, &h) != ESP_OK) return;
+  nvs_get_u64(h, kVirtualKey, &g_virtual_saved);
+  nvs_close(h);
+}
+
+static void virtual_state_save(int index, bool on) {
+  const uint64_t bit = 1ULL << index, v = on ? (g_virtual_saved | bit) : (g_virtual_saved & ~bit);
+  if (v == g_virtual_saved) return;
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return;
+  if (nvs_set_u64(h, kVirtualKey, v) == ESP_OK && nvs_commit(h) == ESP_OK) g_virtual_saved = v;
+  nvs_close(h);
+}
+
+// Kanał-przekaźnik bez urządzenia. Stan zmienia serwer SUPLA (także licznik czasu „włącz na...”), akcja lokalna albo panel.
+// Start supla-device ustawia przekaźnik w stan początkowy; właściwy stan (zapisany w NVS) wraca przy pierwszym obiegu pętli,
+// i dopiero od niego zmiany są zapamiętywane. Zapis do NVS jest odroczony o 2 s, żeby seria przełączeń dała jeden zapis.
+class VirtualSwitch : public Supla::Control::VirtualRelay {
+ public:
+  explicit VirtualSwitch(int index) : index_(index) {}
+
+  int value() const { return value_.load(); }  // 1 / 0, -1 przed pierwszym obiegiem pętli albo gdy przełącznik jest usunięty
+  void request(int8_t action) { request_.store(action); }
+
+  void turnOn(_supla_int_t duration = 0) override {
+    Supla::Control::VirtualRelay::turnOn(duration);
+    changed();
+  }
+  void turnOff(_supla_int_t duration = 0) override {
+    Supla::Control::VirtualRelay::turnOff(duration);
+    changed();
+  }
+  // Akcja lokalna; wołać tylko z zadania SUPLA.
+  bool localAction(uint8_t action) {
+    if (!ready_ || removed_) return false;
+    if (action == kActToggle) action = state ? kActOff : kActOn;
+    if (action == kActOn) turnOn(); else turnOff();
+    return true;
+  }
+
+  void iterateAlways() override {
+    Supla::Control::VirtualRelay::iterateAlways();
+    const bool removed = (registry_get(index_)->flags & kEntryDetached) != 0;
+    if (!ready_ || removed != removed_) {
+      // Start: stan z NVS. Kanał przejęty przez nowy przełącznik (po usuniętym): zaczyna jako wyłączony.
+      state = !ready_ && !removed && ((g_virtual_saved >> index_) & 1);
+      channel.setNewValue(state);
+      if (ready_) virtual_state_save(index_, false);
+      ready_ = true;
+      removed_ = removed;
+      if (removed) channel.setStateOffline(); else channel.setStateOnline();
+      value_.store(removed ? -1 : (state ? 1 : 0));
+    }
+    const int8_t req = request_.exchange(-1);
+    if (req >= 0) localAction(static_cast<uint8_t>(req));
+    if (dirty_ && millis() - dirtyMs_ > 2000) {
+      dirty_ = false;
+      virtual_state_save(index_, state);
+    }
+  }
+
+ private:
+  void changed() {
+    if (!ready_ || removed_) return;
+    value_.store(state ? 1 : 0);
+    dirty_ = true;
+    dirtyMs_ = millis();
+  }
+
+  int index_;
+  bool ready_ = false, removed_ = false, dirty_ = false;
+  uint32_t dirtyMs_ = 0;
+  std::atomic<int8_t> value_{-1};
+  std::atomic<int8_t> request_{-1};
 };
 
 // Licznik jednofazowy: napięcie, prąd, moc czynna i energia pobrana z gniazdka. Wartości wpadają z wątku Matter do zmiennych
@@ -1607,6 +1749,7 @@ class MatterBinary : public Supla::Sensor::BinaryBase, public SensorBase {
 static SensorBase* g_sensors[kMaxEntries] = {};
 
 static MatterRelay* g_relays[kMaxEntries] = {};
+static VirtualSwitch* g_virtuals[kMaxEntries] = {};
 static MatterLight* g_lights[kMaxEntries] = {};
 static MatterMeter* g_meters[kMaxEntries] = {};
 static MatterCover* g_covers[kMaxEntries] = {};
@@ -1920,6 +2063,11 @@ static void supla_task(void*) {
       g_relay_covers[i]->restoreState();
       snprintf(caption, sizeof(caption), "Matter %llu roleta", (unsigned long long)e.node);
       g_relay_covers[i]->setInitialCaption(caption);
+    } else if (e.kind == kKindVirtual) {
+      g_virtuals[i] = new VirtualSwitch(i);
+      if (channel_name(i)[0]) snprintf(caption, sizeof(caption), "%.60s", channel_name(i));
+      else snprintf(caption, sizeof(caption), "Przełącznik wirtualny %u", (unsigned)e.endpoint + 1);
+      g_virtuals[i]->setInitialCaption(caption);
     } else {
       // kKindRelay. Rodzaj nieznany tej wersji (wpis z nowszego firmware): kanał musi powstać, żeby nie przesunąć numeracji kolejnych,
       // ale bez węzła, czyli bez subskrypcji i bez poleceń do urządzenia, które nie musi być przekaźnikiem.
@@ -2014,6 +2162,7 @@ void supla_start() {
   registry_load();
   groups_load();
   names_load();
+  virtual_state_load();
   remotes_load();
   rules_load();
   notify_start();
@@ -2033,12 +2182,15 @@ void entry_describe(int index, char* buf, size_t size) {
     return;
   }
   if (g_entries[index].flags & kEntryDetached) {
-    snprintf(buf, size, "urządzenie odłączone, kanał wolny (offline)");
+    snprintf(buf, size, g_entries[index].kind == kKindVirtual ? "przełącznik usunięty, kanał wolny (offline)" : "urządzenie odłączone, kanał wolny (offline)");
     return;
   }
   if (g_relays[index]) {
     int v = g_relays[index]->lastReported();
     snprintf(buf, size, "%s%s", v < 0 ? "brak danych" : (v ? "włączone" : "wyłączone"), g_relays[index]->online() ? "" : " (offline)");
+  } else if (g_virtuals[index]) {
+    const int v = g_virtuals[index]->value();
+    snprintf(buf, size, "%s", v < 0 ? "brak danych" : (v ? "włączony" : "wyłączony"));
   } else if (g_lights[index]) {
     g_lights[index]->describe(buf, size);
   } else if (g_sensors[index]) {
@@ -2080,12 +2232,14 @@ bool entry_identify(int index, int member) {
 
 int channel_action_class(int index) {
   if (index < 0 || index >= g_count || (g_entries[index].flags & kEntryDetached)) return 0;
+  if (g_entries[index].kind == kKindVirtual) return 3;
   return g_lights[index] ? 2 : (g_relays[index] ? 1 : 0);
 }
 
 int channel_binary_value(int index) {
   if (index < 0 || index >= g_count) return -1;
   const uint8_t kind = g_entries[index].kind;
+  if (kind == kKindVirtual) return g_virtuals[index] ? g_virtuals[index]->value() : -1;
   if (kind != kKindLeak && kind != kKindMotion && kind != kKindContact) return -1;
   const SensorBase* s = g_sensors[index];
   if (!s) return -1;
@@ -2113,12 +2267,14 @@ bool channel_action_allowed(int index, uint8_t action) {
   if (index < 0 || index >= g_count || (g_entries[index].flags & kEntryDetached)) return false;
   const uint8_t kind = g_entries[index].kind;
   if (kind == kKindLight || kind == kKindRgbLight || kind == kKindLightGroup || kind == kKindRgbLightGroup) return true;
+  if (kind == kKindVirtual) return action == kActOn || action == kActOff || action == kActToggle;
   return kind == kKindRelay && (action == kActOn || action == kActOff || action == kActToggle || action == kActIdentify);
 }
 
 bool channel_run_action(int index, uint8_t action, int amount) {
   if (!channel_action_allowed(index, action)) return false;
   if (action == kActIdentify) return entry_identify(index, -1);
+  if (g_entries[index].kind == kKindVirtual) return g_virtuals[index] && g_virtuals[index]->localAction(action);
   if (MatterRelay* relay = g_relays[index]) {
     return action == kActToggle ? relay->localToggle() : relay->localSet(action == kActOn);
   }
@@ -2136,6 +2292,13 @@ bool channel_run_action(int index, uint8_t action, int amount) {
     case kActWhiteNext: return light->localWhite(0, true);
     default: return false;
   }
+}
+
+bool virtual_request(int index, uint8_t action) {
+  if (index < 0 || index >= g_count || !g_virtuals[index] || (g_entries[index].flags & kEntryDetached)) return false;
+  if (action != kActOn && action != kActOff && action != kActToggle) return false;
+  g_virtuals[index]->request(static_cast<int8_t>(action));
+  return true;
 }
 
 void supla_request_config_mode() { SuplaDevice.requestCfgMode(); }

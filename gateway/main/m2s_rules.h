@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Akcje lokalne z czujników: zmiana stanu czujnika zalania, ruchu albo otwarcia -> kanał bramki + akcja (LocalAction z m2s_remote.h).
+// Akcje lokalne z czujników: zmiana stanu czujnika zalania, ruchu albo otwarcia, albo przełącznika wirtualnego -> kanał bramki + akcja
+// (LocalAction z m2s_remote.h), opcjonalnie pod warunkiem stanu innego czujnika albo przełącznika.
 // Reguły działają w bramce, bez serwera SUPLA, i obowiązują od razu po zapisie.
 #pragma once
 
@@ -22,23 +23,30 @@ struct SensorRule {
   int8_t dst;      // kanał docelowy
   uint8_t action;  // LocalAction
   uint8_t flags;   // kRuleEnabled
-  uint8_t reserved[3];
+  uint8_t cond;        // warunek: numer kanału + 1 (czujnik dwustanowy albo przełącznik wirtualny); 0 = bez warunku
+  uint8_t cond_state;  // wymagany stan kanału warunku: 1 albo 0
+  uint8_t reserved;
 };
 
 void rules_load();
 int rule_count();
 bool rule_get(int index, SensorRule* out);
-// Kanał może być źródłem reguły: czujnik zalania, ruchu albo otwarcia, nieodłączony.
+// Kanał może być źródłem reguły i warunkiem: czujnik zalania, ruchu albo otwarcia albo przełącznik wirtualny, nieodłączony.
 bool rule_source_allowed(int channel);
 // Czy jest co pokazać w panelu: istnieje reguła albo kanał, który może być źródłem.
 bool rules_available();
 // Nazwa zdarzenia dla rodzaju kanału źródłowego (np. „wykryto wodę”).
 const char* rule_event_name(uint8_t kind, uint8_t event);
-// Dopisuje regułę (włączoną). Zwraca indeks albo -1 (zły kanał lub akcja, duplikat, brak miejsca).
-int rule_add(int src, uint8_t event, int dst, uint8_t action);
+// Nazwa stanu kanału w warunku (np. „włączony”, „brak ruchu”); state: 1 albo 0.
+const char* rule_state_name(uint8_t kind, uint8_t state);
+// Dopisuje regułę (włączoną). cond = kanał warunku albo -1 (bez warunku); reguła zadziała tylko, gdy ten kanał ma stan cond_state.
+// Zwraca indeks albo -1 (zły kanał lub akcja, duplikat, brak miejsca, przełącznik wirtualny sterujący przełącznikiem wirtualnym).
+int rule_add(int src, uint8_t event, int dst, uint8_t action, int cond = -1, uint8_t cond_state = 1);
+// Usuwa reguły, które używają kanału jako źródła, celu albo warunku (kanał po usuniętym przełączniku wirtualnym).
+void rules_forget_channel(int channel);
 bool rule_remove(int index);
 bool rule_set_enabled(int index, bool enabled);
-// Reguła zadziała: jest włączona, a źródło i cel nadal istnieją i pasują do akcji.
+// Reguła zadziała: jest włączona, a źródło, cel i kanał warunku nadal istnieją i pasują do akcji.
 bool rule_active(int index);
 // Kiedy reguła ostatnio wykonała akcję (od startu bramki); false = jeszcze nie.
 bool rule_last_fired(int index, uint32_t* seconds_ago);

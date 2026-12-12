@@ -223,10 +223,11 @@ static esp_err_t cmd_remote(int argc, char** argv) {
   return ESP_OK;
 }
 
-// m2s rule | add <czujnik> <zdarzenie 1|2> <kanal> <akcja> | remove <n> | on <n> | off <n> | test <n>
+// m2s rule | add <czujnik> <zdarzenie 1|2> <kanal> <akcja> [<kanal warunku> <stan 0|1>] | remove <n> | on <n> | off <n> | test <n>
 static esp_err_t cmd_rule(int argc, char** argv) {
   if (argc >= 6 && strcmp(argv[1], "add") == 0) {
-    const int i = m2s::rule_add(atoi(argv[2]), static_cast<uint8_t>(atoi(argv[3])), atoi(argv[4]), static_cast<uint8_t>(atoi(argv[5])));
+    const int i = m2s::rule_add(atoi(argv[2]), static_cast<uint8_t>(atoi(argv[3])), atoi(argv[4]), static_cast<uint8_t>(atoi(argv[5])),
+                                  argc >= 8 ? atoi(argv[6]) : -1, argc >= 8 ? static_cast<uint8_t>(atoi(argv[7])) : 1);
     printf(i >= 0 ? "dodano regule %d\n" : "nie dodano reguly (zly kanal, zdarzenie lub akcja, duplikat albo brak miejsca)\n", i);
     return i >= 0 ? ESP_OK : ESP_FAIL;
   }
@@ -243,10 +244,10 @@ static esp_err_t cmd_rule(int argc, char** argv) {
   for (int i = 0; i < m2s::rule_count(); i++) {
     m2s::SensorRule r;
     if (!m2s::rule_get(i, &r)) break;
-    printf("regula %d: czujnik (kanal) %u, zdarzenie %u -> kanal %d, akcja %u%s%s\n", i, r.src, r.event, r.dst, r.action,
+    printf("regula %d: czujnik (kanal) %u, zdarzenie %u -> kanal %d, akcja %u, warunek %d=%u%s%s\n", i, r.src, r.event, r.dst, r.action, r.cond - 1, r.cond_state,
            (r.flags & m2s::kRuleEnabled) ? "" : ", wylaczona", m2s::rule_active(i) || !(r.flags & m2s::kRuleEnabled) ? "" : ", nieaktywna");
   }
-  printf("razem regul: %d\n(uzycie: m2s rule add <czujnik> <zdarzenie> <kanal> <akcja> | remove|on|off|test <n>; zdarzenie: 1 = wykryto wode / ruch / zamknieto, "
+  printf("razem regul: %d\n(uzycie: m2s rule add <czujnik> <zdarzenie> <kanal> <akcja> [<kanal warunku> <stan 0|1>] | remove|on|off|test <n>; zdarzenie: 1 = wykryto wode / ruch / zamknieto, "
          "2 = woda ustapila / ruch ustal / otwarto; akcje jak w m2s remote)\n", m2s::rule_count());
   return ESP_OK;
 }

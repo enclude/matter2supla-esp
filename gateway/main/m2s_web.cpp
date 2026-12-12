@@ -531,6 +531,9 @@ static void send_channel_list(httpd_req_t* req) {
       const unsigned n = (unsigned)entry_member_count(i);
       snprintf(title, sizeof(title), "grupa świateł %u", (unsigned)e->endpoint + 1);
       snprintf(details, sizeof(details), "%s, %u %s", e->kind == kKindRgbLightGroup ? "RGB" : "biel", n, bulbs_word(n));
+    } else if (e->kind == kKindVirtual) {
+      snprintf(title, sizeof(title), "%s", kind_name(e->kind));
+      snprintf(details, sizeof(details), "bez urządzenia; stan ustawia SUPLA, pilot albo reguła");
     } else {
       snprintf(title, sizeof(title), "%s", kind_name(e->kind));
       snprintf(details, sizeof(details), "węzeł %llu, ep %u%s", (unsigned long long)e->node, (unsigned)e->endpoint, fallback_note(e->node));
@@ -924,6 +927,47 @@ static void send_groups_section(httpd_req_t* req) {
   send(req, "</table><button>Zapisz przypisanie do grup</button></form></div>");
 }
 
+// Przełączniki wirtualne: lista ze stanem, przełączanie na próbę, usuwanie i formularz nowego.
+static void send_virtual_section(httpd_req_t* req) {
+  send(req, "<div class=box id=wirt><h3>Przełączniki wirtualne</h3><p class=muted>Kanał-przekaźnik bez urządzenia, widoczny w SUPLA jak zwykły "
+            "przekaźnik. Służy jako tryb albo flaga (np. „tryb nocny”, „urlop”): stan ustawia aplikacja, harmonogram albo scena SUPLA, pilot albo "
+            "reguła czujnika, a w zakładce <a href=\"/akcje#cz\">Akcje</a> jego zmiana może uruchamiać akcje i być warunkiem reguł. Stan przetrwa "
+            "restart bramki. Nowy przełącznik dostaje kanał na końcu listy i bramka się restartuje; kanału SUPLA nie da się usunąć, więc "
+            "usunięty przełącznik zostawia wolny kanał (offline), który przejmie następny dodany przełącznik (bez restartu). Usunięcie kasuje "
+            "też akcje pilotów, reguły i powiadomienia, które go używały.</p>");
+  static char b[700];
+  bool any = false;
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (e->kind != kKindVirtual || (e->flags & kEntryDetached)) continue;
+    if (!any) send(req, "<table class=ch><tr class=h><th>Nr</th><th>Nazwa</th><th>Stan</th><th></th></tr>");
+    any = true;
+    char desc[64], esc[150] = {};
+    entry_describe(i, desc, sizeof(desc));
+    escape_to(esc, sizeof(esc), channel_name(i));
+    snprintf(b, sizeof(b), "<tr><td>%d</td><td>%s</td><td>%s</td><td><div class=act><form method=post style=\"margin:0\">", i, esc[0] ? esc : "<span class=muted>bez nazwy</span>", desc);
+    send(req, b);
+    send_csrf(req);
+    snprintf(b, sizeof(b), "<input type=hidden name=action value=vtog><input type=hidden name=ch value=%d><button class=s>Przełącz</button></form>"
+             "<form method=post style=\"margin:0\" onsubmit=\"return confirm('Usunąć przełącznik wirtualny (kanał %d)? Kanał zostanie w SUPLA jako wolny, "
+             "a akcje pilotów, reguły i powiadomienia z tym przełącznikiem zostaną usunięte.')\">", i, i);
+    send(req, b);
+    send_csrf(req);
+    snprintf(b, sizeof(b), "<input type=hidden name=action value=vdel><input type=hidden name=ch value=%d><button class=\"s s2\">Usuń</button></form></div></td></tr>", i);
+    send(req, b);
+  }
+  send(req, any ? "</table>" : "<p>Brak przełączników wirtualnych.</p>");
+  if (virtual_count() >= kMaxVirtual) {
+    send(req, "<p class=muted>Osiągnięto limit przełączników wirtualnych.</p></div>");
+    return;
+  }
+  send(req, "<form method=post onsubmit=\"return confirm('Dodać przełącznik wirtualny? Jeśli nie ma wolnego kanału po usuniętym przełączniku, "
+            "powstanie nowy kanał SUPLA i bramka się zrestartuje.')\">");
+  send_csrf(req);
+  send(req, "<input type=hidden name=action value=vadd><div class=row><input name=name maxlength=32 placeholder=\"nazwa, np. tryb nocny\">"
+            "<button>Dodaj przełącznik</button></div></form></div>");
+}
+
 static void send_names_section(httpd_req_t* req) {
   if (registry_count() == 0) return;
   send(req, "<div class=box id=nazwy><h3>Nazwy kanałów</h3><p class=muted>Nazwa jest widoczna tylko w panelu bramki (lista kanałów, Zaawansowane); "
@@ -934,6 +978,8 @@ static void send_names_section(httpd_req_t* req) {
     char b[200];
     if (e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup)
       snprintf(b, sizeof(b), "<tr><td>%d</td><td>grupa świateł %u<br><small>%s</small></td>", i, (unsigned)e->endpoint + 1, e->kind == kKindRgbLightGroup ? "RGB" : "biel");
+    else if (e->kind == kKindVirtual)
+      snprintf(b, sizeof(b), "<tr><td>%d</td><td>%s<br><small>bez urządzenia%s</small></td>", i, kind_name(e->kind), (e->flags & kEntryDetached) ? ", usunięty" : "");
     else
       snprintf(b, sizeof(b), "<tr><td>%d</td><td>%s<br><small>węzeł %llu, ep %u%s</small></td>", i, kind_name(e->kind), (unsigned long long)e->node,
                (unsigned)e->endpoint, (e->flags & kEntryDetached) ? ", odłączony" : "");
@@ -1101,6 +1147,7 @@ static esp_err_t advanced_get(httpd_req_t* req, void*) {
   }
   send_spare_add_section(req);
   send_groups_section(req);
+  send_virtual_section(req);
   send_names_section(req);
   send_antenna_section(req);
   send(req, kMatterScript);
@@ -1148,6 +1195,30 @@ static esp_err_t advanced_post(httpd_req_t* req, const Supla::EspIdfWebServer::C
     else if (!channel_set_name(index, name)) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano nazwy kanału %d.", index);
     httpd_resp_set_status(req, "303 See Other");
     httpd_resp_set_hdr(req, "Location", got ? "/zaawansowane#nazwy" : "/zaawansowane");
+    return httpd_resp_send(req, nullptr, 0);
+  } else if (strcmp(action, "vadd") == 0 || strcmp(action, "vdel") == 0 || strcmp(action, "vtog") == 0) {
+    char ch[8] = {}, name[200] = {};
+    post.getValue("ch", ch, sizeof(ch));
+    const int index = ch[0] ? atoi(ch) : -1;
+    if (action[1] == 'a') {
+      post.getValue("name", name, sizeof(name));
+      bool restart = false;
+      const int created = virtual_create(name, &restart);
+      if (created < 0) {
+        snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano przełącznika wirtualnego (limit przełączników albo kanałów).");
+      } else if (restart) {
+        snprintf(g_web_msg, sizeof(g_web_msg), "Dodano przełącznik wirtualny: kanał %d. Bramka restartuje się.", created);
+        schedule_restart(3000);
+      } else {
+        snprintf(g_web_msg, sizeof(g_web_msg), "Dodano przełącznik wirtualny na wolnym kanale %d. Działa od razu.", created);
+      }
+    } else if (action[1] == 'd') {
+      snprintf(g_web_msg, sizeof(g_web_msg), virtual_remove(index) ? "Usunięto przełącznik wirtualny; kanał %d jest wolny." : "Nie usunięto przełącznika (kanał %d).", index);
+    } else if (!virtual_request(index, kActToggle)) {
+      snprintf(g_web_msg, sizeof(g_web_msg), "Nie przełączono kanału %d.", index);
+    }
+    httpd_resp_set_status(req, "303 See Other");
+    httpd_resp_set_hdr(req, "Location", "/zaawansowane#wirt");
     return httpd_resp_send(req, nullptr, 0);
   } else if (strcmp(action, "antenna") == 0) {
     post.getValue("a", a, sizeof(a));
@@ -1604,12 +1675,12 @@ static esp_err_t haslo_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cust
 // Akcje lokalne: gest pilota -> kanał bramki + akcja. Działają w bramce (bez serwera SUPLA) i od razu po zapisie.
 
 // Listy wyboru wypełnia skrypt: kanały z ukrytej listy wzorcowej (#chs), akcje według rodzaju wybranego kanału (przekaźnik: tylko
-// włącz/wyłącz/przełącz). Wartości zapisane w regułach są w atrybutach data-v. Bramka i tak sprawdza reguły przy zapisie.
+// włącz/wyłącz/przełącz, przełącznik wirtualny bez „lokalizuj”). Wartości zapisane w regułach są w atrybutach data-v. Bramka i tak sprawdza reguły przy zapisie.
 static const char kActionsScript[] =
     "<script>(function(){var A=[[0,'brak',0],[1,'włącz',0],[2,'wyłącz',0],[3,'przełącz',0],[4,'jaśniej',1],[5,'ciemniej',1],[6,'jasność 100%',1],"
     "[7,'biel cieplej',1],[8,'biel zimniej',1],[9,'biel: następna',1],[10,'lokalizuj',0]],src=document.getElementById('chs');"
     "function acts(c,a,v){var o=c.options[c.selectedIndex],k=o?o.getAttribute('data-k'):'';a.innerHTML='';"
-    "A.forEach(function(x){if((!k&&x[0])||(k=='r'&&x[2]))return;var e=document.createElement('option');e.value=x[0];e.textContent=x[1];a.appendChild(e)});"
+    "A.forEach(function(x){if((!k&&x[0])||(k=='r'&&x[2])||(k=='v'&&(x[2]||x[0]==10)))return;var e=document.createElement('option');e.value=x[0];e.textContent=x[1];a.appendChild(e)});"
     "a.value=v;if(a.selectedIndex<0)a.value=0;}"
     "document.querySelectorAll('select.cd').forEach(function(c){c.innerHTML=src.innerHTML});"
     "document.querySelectorAll('select.c').forEach(function(c){c.innerHTML=src.innerHTML;c.value=c.getAttribute('data-v');if(c.selectedIndex<0)c.value=-1;"
@@ -1617,7 +1688,7 @@ static const char kActionsScript[] =
     "document.querySelectorAll('button.df').forEach(function(b){b.onclick=function(){var f=b.form,d=f.elements['def'],P=b.getAttribute('data-p').split(',');"
     "if(d.value<0)return;P.forEach(function(p,g){var c=f.elements['c'+g],a=f.elements['a'+g];c.value=d.value;acts(c,a,p);"
     "if(a.value!=p){c.value=-1;acts(c,a,0);}});f.dispatchEvent(new Event('change',{bubbles:true}));};});"
-    "var E={l:['wykryto wodę','woda ustąpiła'],m:['wykryto ruch','ruch ustał'],c:['zamknięto','otwarto']},f=document.getElementById('ra');"
+    "var E={l:['wykryto wodę','woda ustąpiła'],m:['wykryto ruch','ruch ustał'],c:['zamknięto','otwarto'],v:['włączono','wyłączono']},f=document.getElementById('ra');"
     "if(f){var s=f.elements['s'],e=f.elements['e'],c=f.elements['c'],a=f.elements['a'];"
     "var ev=function(){var o=s.options[s.selectedIndex],k=o?o.getAttribute('data-k'):'';e.innerHTML='';"
     "(E[k]||[]).forEach(function(t,i){var x=document.createElement('option');x.value=i+1;x.textContent=t;e.appendChild(x)})};"
@@ -1635,16 +1706,24 @@ static void channel_label(int index, char* buf, size_t size) {
 
 // Sekcja reguł czujników: lista reguł z przyciskami i formularz nowej reguły.
 static void send_sensor_rules(httpd_req_t* req) {
-  send(req, "<div class=box id=cz><h3>Czujniki</h3><p class=muted>Zmiana stanu czujnika zalania, ruchu albo otwarcia może wykonać akcję na kanale "
-            "bramki, np. wykryto wodę: wyłącz gniazdko. Akcję wykonuje sama bramka, bez serwera SUPLA i bez internetu. Reguła działa w chwili, "
-            "gdy czujnik zgłosi zmianę stanu; restart bramki niczego nie przełącza.</p>");
-  char b[900];
+  send(req, "<div class=box id=cz><h3>Czujniki i przełączniki wirtualne</h3><p class=muted>Zmiana stanu czujnika zalania, ruchu albo otwarcia, albo "
+            "przełącznika wirtualnego, może wykonać akcję na kanale bramki, np. wykryto wodę: wyłącz gniazdko. Akcję wykonuje sama bramka, bez "
+            "serwera SUPLA i bez internetu. Reguła działa w chwili zmiany stanu; restart bramki niczego nie przełącza. Reguła może mieć warunek: "
+            "zadziała tylko, gdy wskazany czujnik albo przełącznik wirtualny jest w wybranym stanie (np. ruch: włącz światło, tylko gdy „tryb "
+            "nocny” włączony). Przełączniki wirtualne dodaje się w zakładce <a href=\"/zaawansowane#wirt\">Zaawansowane</a>.</p>");
+  static char b[1300];  // statyczny: mały stos serwera WWW
   for (int i = 0; i < rule_count(); i++) {
     SensorRule r;
     if (!rule_get(i, &r)) break;
-    char src[230], dst[230], st[80] = "";
+    char src[230], dst[230], st[80] = "", cond[290] = "";
     channel_label(r.src, src, sizeof(src));
     channel_label(r.dst, dst, sizeof(dst));
+    if (r.cond != 0) {
+      char cl[230];
+      const Entry* ce = registry_get(r.cond - 1);
+      channel_label(r.cond - 1, cl, sizeof(cl));
+      snprintf(cond, sizeof(cond), "<br>tylko gdy <b>%s</b>: %s", cl, rule_state_name(ce ? ce->kind : 0, r.cond_state));
+    }
     const Entry* se = registry_get(r.src);
     uint32_t ago = 0;
     const bool on = (r.flags & kRuleEnabled) != 0;
@@ -1655,8 +1734,8 @@ static void send_sensor_rules(httpd_req_t* req) {
     else if (ago < 120) snprintf(st, sizeof(st), "ostatnio: %u s temu", (unsigned)ago);
     else snprintf(st, sizeof(st), "ostatnio: %u min temu", (unsigned)(ago / 60));
     snprintf(b, sizeof(b), "<div class=row style=\"align-items:center;flex-wrap:wrap;border-top:1px solid #eee;padding:6px 0\"><div style=\"flex:1 1 260px\">"
-             "<b>%s</b>: %s &rarr; <b>%s</b>: %s<br><span class=muted>%s</span></div>",
-             src, rule_event_name(se ? se->kind : 0, r.event), dst, action_name(r.action), st);
+             "<b>%s</b>: %s &rarr; <b>%s</b>: %s%s<br><span class=muted>%s</span></div>",
+             src, rule_event_name(se ? se->kind : 0, r.event), dst, action_name(r.action), cond, st);
     send(req, b);
     static const char* const kAct[3] = {"rtest", "rtog", "rdel"};
     const char* const label[3] = {"Wykonaj", on ? "Wyłącz" : "Włącz", "Usuń"};
@@ -1672,7 +1751,8 @@ static void send_sensor_rules(httpd_req_t* req) {
   bool any = false;
   for (int i = 0; i < registry_count(); i++) any = any || rule_source_allowed(i);
   if (!any) {
-    send(req, "<p>Brak czujników zalania, ruchu ani otwarcia. Sparuj czujnik w zakładce <a href=\"/matter\">Urządzenia</a>.</p></div>");
+    send(req, "<p>Brak czujników zalania, ruchu ani otwarcia i brak przełączników wirtualnych. Sparuj czujnik w zakładce "
+              "<a href=\"/matter\">Urządzenia</a> albo dodaj przełącznik w zakładce <a href=\"/zaawansowane#wirt\">Zaawansowane</a>.</p></div>");
     return;
   }
   if (rule_count() >= kMaxSensorRules) {
@@ -1687,11 +1767,21 @@ static void send_sensor_rules(httpd_req_t* req) {
     const uint8_t kind = registry_get(i)->kind;
     char label[230];
     channel_label(i, label, sizeof(label));
-    snprintf(b, sizeof(b), "<option value=%d data-k=%s>%s</option>", i, kind == kKindLeak ? "l" : (kind == kKindMotion ? "m" : "c"), label);
+    snprintf(b, sizeof(b), "<option value=%d data-k=%s>%s</option>", i, kind == kKindLeak ? "l" : (kind == kKindMotion ? "m" : (kind == kKindVirtual ? "v" : "c")), label);
     send(req, b);
   }
   send(req, "</select><select name=e></select></div><div class=row><select class=cd name=c></select><select name=a></select></div>"
-            "<button>Dodaj regułę</button></form></div>");
+            "<div class=row><select name=w><option value=\"\">zawsze (bez warunku)</option>");
+  for (int i = 0; i < registry_count(); i++) {
+    if (!rule_source_allowed(i)) continue;
+    char label[230];
+    channel_label(i, label, sizeof(label));
+    for (int st = 1; st >= 0; st--) {
+      snprintf(b, sizeof(b), "<option value=\"%d:%d\">tylko gdy %s: %s</option>", i, st, label, rule_state_name(registry_get(i)->kind, static_cast<uint8_t>(st)));
+      send(req, b);
+    }
+  }
+  send(req, "</select></div><button>Dodaj regułę</button></form></div>");
 }
 
 static esp_err_t actions_get(httpd_req_t* req, void*) {
@@ -1719,7 +1809,7 @@ static esp_err_t actions_get(httpd_req_t* req, void*) {
     if (cls == 0) continue;
     char b[320], esc[150] = {};
     escape_to(esc, sizeof(esc), channel_name(i));
-    snprintf(b, sizeof(b), "<option value=%d data-k=%s>%d: %s%s%s</option>", i, cls == 2 ? "l" : "r", i, esc, esc[0] ? " - " : "", kind_name(registry_get(i)->kind));
+    snprintf(b, sizeof(b), "<option value=%d data-k=%s>%d: %s%s%s</option>", i, cls == 2 ? "l" : (cls == 3 ? "v" : "r"), i, esc, esc[0] ? " - " : "", kind_name(registry_get(i)->kind));
     send(req, b);
   }
   send(req, "</select>");
@@ -1857,14 +1947,18 @@ static esp_err_t actions_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cu
     else snprintf(g_web_msg, sizeof(g_web_msg), "Nie wysłano lokalizacji do pilota %d (brak połączenia).", r + 1);
     snprintf(location, sizeof(location), "/akcje#p%d", r);
   } else if (strcmp(action, "radd") == 0) {
-    char s[8] = {}, e[8] = {}, c[8] = {}, a[8] = {};
+    char s[8] = {}, e[8] = {}, c[8] = {}, a[8] = {}, w[12] = {};
+    post.getValue("w", w, sizeof(w));
+    const char* colon = strchr(w, ':');
+    const int cond = (w[0] && colon) ? atoi(w) : -1;
+    const uint8_t cond_state = colon ? static_cast<uint8_t>(atoi(colon + 1)) : 1;
     post.getValue("s", s, sizeof(s));
     post.getValue("e", e, sizeof(e));
     post.getValue("c", c, sizeof(c));
     post.getValue("a", a, sizeof(a));
-    if (s[0] && c[0] && rule_add(atoi(s), static_cast<uint8_t>(atoi(e)), atoi(c), static_cast<uint8_t>(atoi(a))) >= 0)
-      snprintf(g_web_msg, sizeof(g_web_msg), "Dodano regułę czujnika. Działa od razu.");
-    else snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano reguły: wybierz czujnik, zdarzenie, kanał i akcję (taka sama reguła nie może istnieć).");
+    if (s[0] && c[0] && rule_add(atoi(s), static_cast<uint8_t>(atoi(e)), atoi(c), static_cast<uint8_t>(atoi(a)), cond, cond_state) >= 0)
+      snprintf(g_web_msg, sizeof(g_web_msg), "Dodano regułę. Działa od razu.");
+    else snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano reguły: już istnieje, akcja nie pasuje do kanału albo warunek jest źródłem lub celem.");
     snprintf(location, sizeof(location), "/akcje#cz");
   } else if (strcmp(action, "rdel") == 0 || strcmp(action, "rtog") == 0 || strcmp(action, "rtest") == 0) {
     SensorRule rule;
@@ -2535,8 +2629,8 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
   for (int i = 0; i < rule_count(); i++) {
     SensorRule rule;
     if (rule_get(i, &rule))
-      sendf(req, "%d: kanał %u zdarzenie %u -> kanał %d: %s%s\n", i, rule.src, rule.event, rule.dst, action_name(rule.action),
-            (rule.flags & kRuleEnabled) ? "" : " (wyłączona)");
+      sendf(req, "%d: kanał %u zdarzenie %u -> kanał %d: %s, warunek: %d=%u%s\n", i, rule.src, rule.event, rule.dst, action_name(rule.action),
+            rule.cond - 1, rule.cond_state, (rule.flags & kRuleEnabled) ? "" : " (wyłączona)");
   }
   {
     NotifyConfig push;

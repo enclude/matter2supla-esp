@@ -553,7 +553,7 @@ static void seed_nodes(uint32_t now) {
   Lock lock;
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
-    if (e && !(e->flags & kEntryDetached) && e->kind != kKindLightGroup && e->kind != kKindRgbLightGroup) node_state(e->node, now);
+    if (e && e->node != 0 && !(e->flags & kEntryDetached) && e->kind != kKindLightGroup && e->kind != kKindRgbLightGroup) node_state(e->node, now);
   }
   for (int g = 0; g < group_count(); g++) {
     const Group* grp = group_get(g);

@@ -84,7 +84,7 @@ bool rule_get(int index, SensorRule* out) {
 bool rule_source_allowed(int channel) {
   const Entry* e = registry_get(channel);
   if (!e || (e->flags & kEntryDetached)) return false;
-  return e->kind == kKindLeak || e->kind == kKindMotion || e->kind == kKindContact;
+  return e->kind == kKindLeak || e->kind == kKindMotion || e->kind == kKindContact || e->kind == kKindVirtual;
 }
 
 bool rules_available() {
@@ -100,17 +100,37 @@ const char* rule_event_name(uint8_t kind, uint8_t event) {
   if (kind == kKindLeak) return on ? "wykryto wodę" : "woda ustąpiła";
   if (kind == kKindMotion) return on ? "wykryto ruch" : "ruch ustał";
   if (kind == kKindContact) return on ? "zamknięto" : "otwarto";
+  if (kind == kKindVirtual) return on ? "włączono" : "wyłączono";
   return "-";
 }
 
-int rule_add(int src, uint8_t event, int dst, uint8_t action) {
+const char* rule_state_name(uint8_t kind, uint8_t state) {
+  if (kind == kKindLeak) return state ? "woda wykryta" : "bez wody";
+  if (kind == kKindMotion) return state ? "ruch" : "brak ruchu";
+  if (kind == kKindContact) return state ? "zamknięte" : "otwarte";
+  if (kind == kKindVirtual) return state ? "włączony" : "wyłączony";
+  return "-";
+}
+
+static bool is_virtual(int channel) {
+  const Entry* e = registry_get(channel);
+  return e && e->kind == kKindVirtual;
+}
+
+int rule_add(int src, uint8_t event, int dst, uint8_t action, int cond, uint8_t cond_state) {
   if (!rule_source_allowed(src) || (event != kSensorEvOn && event != kSensorEvOff) || !channel_action_allowed(dst, action)) return -1;
+  // Przełącznik wirtualny nie steruje przełącznikiem wirtualnym: łańcuch reguł ma najwyżej jedno ogniwo, więc nie może się zapętlić.
+  if (is_virtual(src) && is_virtual(dst)) return -1;
+  if (cond >= 0 && (!rule_source_allowed(cond) || cond == src || cond == dst || cond_state > 1)) return -1;
+  const uint8_t c = cond >= 0 ? static_cast<uint8_t>(cond + 1) : 0, cs = cond >= 0 ? cond_state : 0;
   Lock lock;
   if (g_rule_count >= kMaxSensorRules) return -1;
   for (int i = 0; i < g_rule_count; i++)
-    if (g_rules[i].src == src && g_rules[i].event == event && g_rules[i].dst == dst && g_rules[i].action == action) return -1;
+    if (g_rules[i].src == src && g_rules[i].event == event && g_rules[i].dst == dst && g_rules[i].action == action && g_rules[i].cond == c &&
+        g_rules[i].cond_state == cs)
+      return -1;
   const int index = g_rule_count;
-  g_rules[index] = SensorRule{static_cast<uint8_t>(src), event, static_cast<int8_t>(dst), action, kRuleEnabled, {0, 0, 0}};
+  g_rules[index] = SensorRule{static_cast<uint8_t>(src), event, static_cast<int8_t>(dst), action, kRuleEnabled, c, cs, 0};
   g_fired[index] = false;
   g_rule_count++;
   if (!save()) {
@@ -142,7 +162,28 @@ bool rule_set_enabled(int index, bool enabled) {
   return save();
 }
 
-static bool usable(const SensorRule& r) { return rule_source_allowed(r.src) && channel_action_allowed(r.dst, r.action); }
+static bool usable(const SensorRule& r) {
+  return rule_source_allowed(r.src) && channel_action_allowed(r.dst, r.action) && (r.cond == 0 || rule_source_allowed(r.cond - 1));
+}
+
+void rules_forget_channel(int channel) {
+  Lock lock;
+  int n = 0;
+  for (int i = 0; i < g_rule_count; i++) {
+    const SensorRule& r = g_rules[i];
+    if (r.src == channel || r.dst == channel || (r.cond != 0 && r.cond - 1 == channel)) continue;
+    g_rules[n] = r;
+    g_fired[n] = g_fired[i];
+    g_fired_ms[n] = g_fired_ms[i];
+    n++;
+  }
+  if (n == g_rule_count) return;
+  ESP_LOGI(TAG, "kanał %d usunięty: usunięto reguł: %d", channel, g_rule_count - n);
+  g_rule_count = n;
+  memset(g_pending, 0, sizeof(g_pending));
+  g_test.store(-1);
+  save();
+}
 
 bool rule_active(int index) {
   SensorRule r;
@@ -200,8 +241,13 @@ void rules_tick(uint32_t now) {
         if (g_pending[i].active && g_pending[i].src == ch) g_pending[i].active = false;
       for (int i = 0; i < g_rule_count && n < kMaxSensorRules; i++) {
         const SensorRule& r = g_rules[i];
-        if (r.src == ch && r.event == event && (r.flags & kRuleEnabled) && usable(r))
-          todo[n++] = Todo{r.dst, r.action, static_cast<int8_t>(i), r.src, false, false};
+        if (r.src != ch || r.event != event || !(r.flags & kRuleEnabled) || !usable(r)) continue;
+        // Warunek sprawdzany w chwili zdarzenia; kanał warunku bez danych (np. czujnik tuż po starcie) = warunek niespełniony.
+        if (r.cond != 0 && channel_binary_value(r.cond - 1) != r.cond_state) {
+          ESP_LOGI(TAG, "reguła %d: warunek niespełniony (kanał %d)", i, r.cond - 1);
+          continue;
+        }
+        todo[n++] = Todo{r.dst, r.action, static_cast<int8_t>(i), r.src, false, false};
       }
     }
     // Ponowienia: tylko reguły, których nie ma już na liście do wykonania.

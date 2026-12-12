@@ -47,7 +47,7 @@ flowchart LR
 - **ESP32-C5 albo ESP32-C6** to wyłącznie radio Thread (przykład `ot_rcp` z ESP-IDF). Radio jest na osobnym układzie, bo C5 i C6 mają jedną antenę dla Wi-Fi i Thread.
 - Urządzenia Matter na Wi-Fi łączą się z domowym routerem, a bramka rozmawia z nimi przez sieć lokalną; dane Wi-Fi przekazuje im przy parowaniu.
 
-Poza kanałami SUPLA bramka ma panel WWW (kanały, parowanie ze zdjęcia kodu QR, aktualizacje, dziennik), akcje lokalne pilotów i czujników działające bez serwera SUPLA, powiadomienia na telefon przez Pushover, grupy świateł, mapę sieci Thread, kopię zapasową konfiguracji i dane diagnostyczne do zgłoszeń.
+Poza kanałami SUPLA bramka ma panel WWW (kanały, parowanie ze zdjęcia kodu QR, aktualizacje, dziennik), akcje lokalne pilotów i czujników działające bez serwera SUPLA, przełączniki wirtualne (tryby i warunki reguł), powiadomienia na telefon przez Pushover, grupy świateł, mapę sieci Thread, kopię zapasową konfiguracji i dane diagnostyczne do zgłoszeń.
 
 ![Panel: urządzenia Matter](docs/img/panel-matter.png)
 
@@ -73,7 +73,7 @@ Sprawdzone na sprzęcie:
 
 Częściowo sprawdzone albo niesprawdzone na sprzęcie:
 - Sonoff MINI-RBS: ustawienie pozycji pośredniej z SUPLA jeszcze niesprawdzone; kalibracja tylko przyciskiem na sterowniku ([rolety](docs/informacje/urzadzenia.md#rolety)),
-- roleta na dwóch przekaźnikach, grupy żarówek RGB, akcje lokalne z czujników ruchu i otwarcia: **niesprawdzone na sprzęcie**.
+- roleta na dwóch przekaźnikach, grupy żarówek RGB, akcje lokalne z czujników ruchu i otwarcia, przełączniki wirtualne sterowane z aplikacji SUPLA: **niesprawdzone na sprzęcie**.
 
 Nie ma jeszcze: podpisu obrazów OTA. Szczegóły, zasady i ograniczenia: [Obsługiwane urządzenia](docs/informacje/urzadzenia.md).  
 [(spis treści)](#spis-treści)
