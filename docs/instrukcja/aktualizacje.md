@@ -43,7 +43,7 @@ Pozostałe zasady:
 - Zbiorcze liczby (bez identyfikatorów) są publiczne pod adresem <https://matter2supla-esp.zjawa.tech/api/stats>; liczbę bramek z ostatniej doby pokazuje też [strona wgrywania](https://matter2supla-esp.zjawa.tech).
 
 !!! info "Stan"
-    Usługa licznika działa na serwerze projektu od 12.12.2026. Sprawdzone na bramce (XIAO, wersja rozwojowa): zgłoszenie ok. 10 min po starcie z odpowiedzią HTTP 200 i bramka policzona w `/api/stats`. **Niesprawdzone na sprzęcie:** wyłączenie i ponowne włączenie suwakiem, polecenia konsoli, brak identyfikatora w pliku kopii zapasowej.
+    Usługa licznika działa na serwerze projektu od 12.12.2026. Funkcja jest sprawdzona na bramce (XIAO, wersja rozwojowa): zgłoszenie ok. 10 min po starcie z odpowiedzią HTTP 200 i bramka policzona w `/api/stats` (12.12.2026); wyłączenie i ponowne włączenie suwakiem, polecenia konsoli i brak identyfikatora w pliku kopii zapasowej (potwierdzone przez autora 13.12.2026).
 
 ## Rollback
 

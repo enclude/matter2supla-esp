@@ -2817,8 +2817,10 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
     if (!e) continue;
-    sendf(req, "%d: %s, węzeł %llu, endpoint %u%s, nazwa \"%s\"\n", i, kind_name(e->kind), (unsigned long long)e->node, e->endpoint,
-          (e->flags & kEntryDetached) ? ", odłączony" : "", channel_name(i));
+    char st[200];
+    entry_describe(i, st, sizeof(st));
+    sendf(req, "%d: %s, węzeł %llu, endpoint %u%s, nazwa \"%s\", stan: %s\n", i, kind_name(e->kind), (unsigned long long)e->node,
+          e->endpoint, (e->flags & kEntryDetached) ? ", odłączony" : "", channel_name(i), st);
   }
   send(req, "\n=== Urządzenia (marka i model) ===\n");
   {

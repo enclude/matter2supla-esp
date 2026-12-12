@@ -57,7 +57,7 @@ Na tej samej stronie `/akcje`, w sekcji „Czujniki i kanały wirtualne”, zmia
 Na stronie `/akcje`, w sekcji „Progi pomiarów”, pomiarowi kanału można przypisać próg, kanał docelowy i akcję: gdy wartość przejdzie powyżej albo poniżej progu, bramka wykonuje akcję. Przykłady: „moc powyżej 2000 W -> wyłącz gniazdko”, „moc poniżej 5 W przez 3 min -> włącz przełącznik wirtualny »pranie skończone«”, „wilgotność powyżej 70 % -> włącz wentylator”.
 
 !!! warning "Stan sprawdzenia"
-    Funkcja jest nowa. **Niesprawdzone na sprzęcie:** cała funkcja (formularz i lista na stronie `/akcje`, wykrywanie przejścia przez próg, czas trwania, histereza, warunek, ponawianie, polecenia konsoli). Sprawdzono tylko, że firmware się buduje.
+    Sprawdzone na bramce (2026-12-13): formularz i lista na stronie `/akcje`, odrzucanie błędnych danych (próg spoza zakresu, tekst zamiast liczby, czas ponad 240 min, akcja niepasująca do kanału, duplikat), przycisk „Wykonaj”, zachowanie reguł po wgraniu nowej wersji, usuwanie. **Niesprawdzone na sprzęcie:** samoczynne zadziałanie przy przejściu przez próg, czas trwania, histereza, warunek, ponawianie, polecenia konsoli.
 
 | Kanał źródłowy | Wielkości |
 | --- | --- |
@@ -108,7 +108,7 @@ Przełącznik służy jako tryb albo flaga (np. „tryb nocny”, „urlop”). 
 Stan sprawdzenia:
 
 - **Przełącznik:** sprawdzony na bramce (2026-12-12) z panelu: dodanie, przełączanie, reguła z warunkiem spełnionym i niespełnionym, stan po restarcie. **Niesprawdzone:** sterowanie z aplikacji SUPLA, z pilota i z czujnika, usuwanie i ponowne użycie wolnego kanału.
-- **Ściemniacz, żarówka (biel) i żarówka RGB: niesprawdzone na sprzęcie** (tylko budowa firmware). Dotyczy to rejestracji kanałów w SUPLA, sterowania z aplikacji, akcji lokalnych, reguł i pamiętania stanu.
+- **Ściemniacz, żarówka (biel) i żarówka RGB:** sprawdzone na bramce (2026-12-13) z panelu: dodanie trzech kanałów, rejestracja bramki w SUPLA z nowymi kanałami, przełączanie przyciskiem w panelu i stan w danych diagnostycznych. **Niesprawdzone:** sterowanie z aplikacji SUPLA (jasność, biel, kolor), akcje pilota i reguł, pamiętanie stanu po restarcie, usuwanie i ponowne użycie wolnego kanału.
 
 Kanał wirtualny dodaje się w zakładce „Zaawansowane”, w sekcji „Kanały wirtualne” (rodzaj, nazwa, „Dodaj kanał wirtualny”). Lista pokazuje rodzaj i stan (np. „włączona, 60%, biel 40% (2994 K)”); są tam też przyciski „Przełącz” do prób i „Usuń”.
 

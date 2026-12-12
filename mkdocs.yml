@@ -97,6 +97,7 @@ nav:
   - Informacje:
       - Obsługiwane urządzenia: informacje/urzadzenia.md
       - Konsola szeregowa: informacje/konsola.md
+      - Co wysyła bramka i strona: informacje/dane-diagnostyczne.md
   - Dla programistów:
       - Architektura: dla-programistow/architektura.md
       - Budowanie: dla-programistow/budowanie.md

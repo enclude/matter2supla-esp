@@ -15,6 +15,9 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "m2s_board.h"
+#include "m2s_supla.h"
+
 using namespace esp_matter;
 using namespace esp_matter::controller;
 
@@ -25,7 +28,7 @@ namespace {
 const char* TAG = "m2s_dump";
 constexpr size_t kCap = 128 * 1024;    // cały zrzut (PSRAM)
 constexpr size_t kScratch = 16 * 1024; // jeden atrybut
-constexpr size_t kReserve = 6 * 1024;  // miejsce na zakończenie JSON i listę pominiętych
+constexpr size_t kReserve = 10 * 1024;  // miejsce na zakończenie JSON i listę pominiętych
 constexpr int kWaitMs = 90 * 1000;     // urządzenia na baterii odpowiadają po wybudzeniu
 
 char* g_buf = nullptr;
@@ -35,6 +38,9 @@ size_t g_tmp_len = 0;
 bool g_tmp_over = false;
 char g_redacted[4096];
 size_t g_redacted_len = 0;
+// Atrybuty, których urządzenie nie podało: ścieżka i kod statusu Matter (np. 0x86 = UnsupportedAttribute).
+char g_failed[1024];
+size_t g_failed_len = 0;
 bool g_first = true;
 bool g_active = false;  // callbacki zapisują tylko w trakcie odczytu
 SemaphoreHandle_t g_mutex = nullptr;
@@ -172,6 +178,37 @@ void note_redacted(uint16_t ep, uint32_t cl, uint32_t at) {
   }
 }
 
+void note_failed(uint16_t ep, uint32_t cl, uint32_t at, unsigned status) {
+  char p[56];
+  const int n = snprintf(p, sizeof(p), "%s\"%u/%lu/%lu:0x%02x\"", g_failed_len ? "," : "", ep, static_cast<unsigned long>(cl),
+                         static_cast<unsigned long>(at), status);
+  if (n > 0 && g_failed_len + n < sizeof(g_failed)) {
+    memcpy(g_failed + g_failed_len, p, n + 1);
+    g_failed_len += n;
+  }
+}
+
+// Kanały, które bramka utworzyła dla tego węzła, z bieżącym stanem (online, wartości, brakujące pomiary): bez tego ze zrzutu
+// nie widać, co bramka z urządzeniem zrobiła. Nazw kanałów tu nie ma.
+size_t gateway_block(uint64_t node, char* out, size_t size) {
+  size_t len = snprintf(out, size, "  \"gateway\": {\"board\": \"%s\", \"channels\": [", m2s_board()->name);
+  bool first = true;
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (!e || e->node != node) continue;
+    char st[200];
+    entry_describe(i, st, sizeof(st));
+    for (char* c = st; *c; c++)
+      if (*c == '"' || *c == '\\' || static_cast<unsigned char>(*c) < 0x20) *c = ' ';
+    if (len + 420 >= size) break;
+    len += snprintf(out + len, size - len, "%s\n    {\"channel\": %d, \"kind\": \"%s\", \"endpoint\": %u, \"detached\": %s, \"state\": \"%s\"}",
+                    first ? "" : ",", i, kind_name(e->kind), e->endpoint, (e->flags & kEntryDetached) ? "true" : "false", st);
+    first = false;
+  }
+  len += snprintf(out + len, size - len, "%s]},\n", first ? "" : "\n  ");
+  return len;
+}
+
 void note_summary(uint32_t at, chip::TLV::TLVReader* data) {
   chip::TLV::TLVReader r;
   r.Init(*data);
@@ -196,6 +233,7 @@ void on_attr(uint64_t node, const chip::app::ConcreteDataAttributePath& p, chip:
   const uint32_t cl = p.mClusterId, at = p.mAttributeId;
   if (data == nullptr || !status.IsSuccess()) {
     g_st.errors++;
+    note_failed(p.mEndpointId, cl, at, static_cast<unsigned>(status.mStatus));
   } else if (redacted_cluster(cl) || redacted_attr(cl, at)) {
     g_st.redacted++;
     note_redacted(p.mEndpointId, cl, at);
@@ -240,6 +278,9 @@ void dump_task(void*) {
   }
   for (int t = 0; t < kWaitMs / 250 && g_result == 0; t++) vTaskDelay(pdMS_TO_TICKS(250));
 
+  static char gw[3072];  // stan kanałów czytany poza muteksem zrzutu
+  gw[0] = 0;
+  gateway_block(node, gw, sizeof(gw));
   xSemaphoreTake(g_mutex, portMAX_DELAY);
   g_active = false;
   const int result = g_result;
@@ -251,9 +292,9 @@ void dump_task(void*) {
   } else {
     g_len += snprintf(g_buf + g_len, kCap - g_len,
                       "\n    },\n    \"attribute_subscriptions\": []\n   }\n  },\n  \"complete\": %s,\n  \"truncated\": %s,\n"
-                      "  \"read_errors\": %lu,\n  \"redacted_paths\": [%s]\n}\n",
+                      "  \"read_errors\": %lu,\n  \"read_error_paths\": [%s],\n%s  \"redacted_paths\": [%s]\n}\n",
                       result == 1 ? "true" : "false", g_st.truncated ? "true" : "false", static_cast<unsigned long>(g_st.errors),
-                      g_redacted);
+                      g_failed, gw, g_redacted);
     g_st.state = DumpState::Done;
     if (result != 1) snprintf(g_st.error, sizeof(g_st.error), "odczyt przerwany, zrzut niepełny");
   }
@@ -285,6 +326,8 @@ bool dump_start(uint64_t node) {
   g_st.node = node;
   g_redacted[0] = 0;
   g_redacted_len = 0;
+  g_failed[0] = 0;
+  g_failed_len = 0;
   g_first = true;
   g_result = 0;
   g_start_ms = esp_log_timestamp();

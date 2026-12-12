@@ -56,3 +56,7 @@ Fabryczny program Seeed usypia układ. Przytrzymaj BOOT przy podłączaniu kabla
 ## Padł albo wymieniam ESP32-S3. Czy muszę parować wszystko od nowa?
 
 Nie, jeśli masz plik kopii zapasowej pobrany z panelu (strona „Kopia zapasowa”). Na nowy S3 wgrywasz firmware z opcją „Erase device”, ustawiasz hasło panelu i na stronie `/kopia` odtwarzasz konfigurację z pliku: [Kopia zapasowa](kopia-zapasowa.md). Bez kopii urządzenia trzeba zresetować i sparować ponownie. Wymiana samego radia (C5 albo C6) kopii nie wymaga, bo radio nie przechowuje ustawień.
+
+## Co wysyłam, zgłaszając problem?
+
+Tylko to, co sam wyślesz przyciskiem: dane diagnostyczne z panelu (strona `/dev`, po anonimizacji w przeglądarce i z podglądem) albo zapis konsoli z zakładki [Debug](https://matter2supla-esp.zjawa.tech/debug.html) strony wgrywania. Bramka sama nie wysyła danych diagnostycznych. Co dokładnie zawiera każde zgłoszenie, co jest w nim ukrywane, co zostaje i jak długo leży na serwerze: [Dane diagnostyczne: co trafia na serwer projektu](../informacje/dane-diagnostyczne.md).

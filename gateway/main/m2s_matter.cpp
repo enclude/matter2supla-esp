@@ -124,9 +124,17 @@ static void OnMeterAttr(uint64_t n, const chip::app::ConcreteDataAttributePath& 
     }
     // Atrybut może mieć wartość null (brak pomiaru): wtedy Get() zwraca błąd i nic nie przekazujemy.
     if (data->Get(value) == CHIP_NO_ERROR) g_callbacks.on_meter(n, path.mEndpointId, what, value);
-  } else if (path.mClusterId == kClusterEnergy && path.mAttributeId == 0x0001) {
+  } else if (path.mClusterId == kClusterEnergy && (path.mAttributeId == 0x0001 || path.mAttributeId == 0x0002)) {
     // CumulativeEnergyImported: struktura EnergyMeasurementStruct, pole 0 = energia w mWh (pole 4 to EndSystime, nie energia).
+    // CumulativeEnergyExported (0x0002) bierzemy tylko od węzła, który nie podał energii pobranej: gniazdko SONOFF „Smart Plug”
+    // (VID 4897, PID 219) zgłasza zużycie wyłącznie jako energię oddaną (FeatureMap bez ImportedEnergy, zrzut z 12.12.2026).
+    static uint64_t imported[32];  // węzły z energią pobraną (tylko wątek Matter)
+    static int imported_count = 0;
+    bool has_imported = false;
+    for (int i = 0; i < imported_count; i++) has_imported |= imported[i] == n;
+    if (path.mAttributeId == 0x0002 && has_imported) return;
     if (data->GetType() != chip::TLV::kTLVType_Structure) return;
+    if (path.mAttributeId == 0x0001 && !has_imported && imported_count < 32) imported[imported_count++] = n;
     chip::TLV::TLVReader inner;
     if (data->OpenContainer(inner) != CHIP_NO_ERROR) return;
     while (inner.Next() == CHIP_NO_ERROR) {

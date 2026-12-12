@@ -29,6 +29,19 @@ Bramka paruje także urządzenia Matter łączące się przez Wi-Fi (np. Sonoff 
 - Rolety (WindowCovering, 0x0102, np. MINI-RBS) dostają kanał rolety, patrz [Rolety](#rolety). Roletę sparowaną wcześniej „na zapas” dodaje się w Zaawansowanych („Dodaj kanały sparowanemu urządzeniu”) bez ponownego parowania.
 - Sprawdzone na sprzęcie (0.1.16-dev9/dev10, 2026-12-05): Sonoff MINI-RBS (roleta) i MINI-R4M (przekaźnik) sparowane przez Wi-Fi z panelu, rozpoznanie typu i kanały SUPLA powstają automatycznie. Sterowanie MINI-R4M z SUPLA sprawdzone przez użytkownika.
 
+### Zgłoszenia użytkowników: Sonoff na Wi-Fi
+
+Ocena na podstawie zrzutów urządzeń przysłanych 2026-12-12 i kodu bramki. **Poza ostatnim (ten sam model co sprawdzony MINI-RBS) żadne z tych urządzeń nie było sprawdzane przez autora na sprzęcie.**
+
+| Urządzenie (nazwa w Matter) | Co zgłasza | Kanały w SUPLA |
+| --- | --- | --- |
+| Gniazdko Sonoff S61s („Smart Plug”, PID 219) | OnOff, pomiar napięcia, natężenia i mocy, energia tylko jako „oddana” | przekaźnik + licznik energii |
+| Stycznik DIN („Basic DIN Rail”, PID 221) | OnOff, pomiar mocy i energii | przekaźnik + licznik energii |
+| Moduł puszkowy („Smart Plug-in Unit”, PID 2) | OnOff | przekaźnik |
+| „WiFi Smart Switch” (PID 206) | WindowCovering | roleta; tak samo przedstawia się MINI-RBS sprawdzony na bramce autora |
+
+Do wersji 0.1.27 licznik gniazdka S61s był w SUPLA stale offline: kanał czekał na komplet czterech wielkości, a to gniazdko nie podaje energii pobranej. Od wersji 0.1.28 licznik bez kompletu przechodzi w stan online po 60 s od pierwszego pomiaru (brakująca wielkość ma wartość 0), a gdy urządzenie podaje wyłącznie energię oddaną, bramka pokazuje ją jako pobraną. Poprawka czeka na potwierdzenie przez użytkownika z tym gniazdkiem.
+
 ## Rolety
 
 Roleta Matter sprawdzona na Sonoff MINI-RBS z silnikiem (0.1.16-dev10, 2026-12-05): otwórz, zamknij i stop z aplikacji SUPLA, kierunek zgodny, po kalibracji przyciskiem pozycja widoczna w panelu i w SUPLA. Ustawienie pozycji pośredniej z SUPLA (`GoToLiftPercentage`) jeszcze niesprawdzone. Roleta na dwóch przekaźnikach: **niesprawdzona na sprzęcie**.
