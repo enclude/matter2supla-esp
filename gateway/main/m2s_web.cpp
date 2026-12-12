@@ -2114,7 +2114,7 @@ static esp_err_t notify_get(httpd_req_t* req, void*) {
            "<p><label class=cb><input type=checkbox name=e8%s>dostępna nowa wersja firmware</label></p>"
            "<button>Zapisz ustawienia</button></form>"
            "<p class=muted>Urządzenie niedostępne: liczy się brak połączenia z bramką przez podany czas (1-240 min); przez pierwsze 5 minut po starcie "
-           "bramki nic nie jest zgłaszane. Limit: najwyżej 30 powiadomień na godzinę.</p></div>",
+           "bramki nic nie jest zgłaszane. Limit: najwyżej 60 powiadomień na godzinę.</p></div>",
            cfg.enabled ? " checked" : "", (cfg.events & kNotifyEvOffline) ? " checked" : "", cfg.offline_min, (cfg.events & kNotifyEvBattery) ? " checked" : "",
            cfg.battery_pct, (cfg.events & kNotifyEvCrash) ? " checked" : "", (cfg.events & kNotifyEvUpdate) ? " checked" : "");
   send(req, b);

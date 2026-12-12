@@ -77,7 +77,7 @@ Przy każdej regule są przyciski „Wyślij próbę” (wysyła tekst reguły z
 ## Ograniczenia i limity
 
 - Ta sama reguła wysyła najwyżej jedno powiadomienie na minutę. Czujnik otwarcia, który zmienia stan kilka razy w ciągu minuty, zgłosi tylko pierwszą zmianę.
-- Bramka wysyła najwyżej 30 powiadomień na godzinę. Po przekroczeniu limitu kolejne są pomijane, a następna wysłana wiadomość jest poprzedzona informacją, ile pominięto.
+- Bramka wysyła najwyżej 60 powiadomień na godzinę. Po przekroczeniu limitu kolejne są pomijane, a następna wysłana wiadomość jest poprzedzona informacją, ile pominięto.
 - W kolejce czeka najwyżej 8 wiadomości.
 - Bez internetu bramka czeka na sieć do 2 minut, potem próbuje wysłać trzy razy (odstępy 5 s i 30 s). Wiadomość, której nie udało się wysłać, przepada.
 - W czasie aktualizacji firmware wysyłka czeka na jej koniec.
@@ -107,5 +107,5 @@ Stan na 12.12.2026, wersja testowa 0.1.27-dev3, bramka na XIAO ESP32-S3.
 | dostarczenie powiadomienia na telefon z prawdziwymi kluczami | **niesprawdzone** |
 | reguły wyzwolone prawdziwym zdarzeniem (czujnik, gest pilota, próg pomiaru) | **niesprawdzone na sprzęcie** |
 | zdarzenia bramki (urządzenie niedostępne i powrót, słaba bateria, restart po awarii, nowa wersja) | **niesprawdzone na sprzęcie** |
-| limit 30 na godzinę, ponowienia bez internetu, wstrzymanie na czas aktualizacji | **niesprawdzone na sprzęcie** |
+| limit 60 na godzinę, ponowienia bez internetu, wstrzymanie na czas aktualizacji | **niesprawdzone na sprzęcie** |
 | polecenia konsoli `m2s push` | **niesprawdzone na sprzęcie** |
