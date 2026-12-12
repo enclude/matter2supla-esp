@@ -50,7 +50,7 @@ Po 11 minutach pracy 0.1.27-dev3 (bez wysyłek): wolne 147 KB, minimum 116 KB, n
 | --- | --- | --- |
 | sesje Matter (CASE) | 64 (domyślnie 17) | `gateway/main/matter_project_config.h` |
 | konteksty wymiany Matter | 32 (domyślnie 8) | `gateway/sdkconfig.defaults.m2s` |
-| kolejka zdarzeń CHIP | 80 pozycji, bufor statyczny w PSRAM | `gateway/main/matter_project_config.h` |
+| kolejka zdarzeń CHIP | 160 pozycji, bufor statyczny w PSRAM; pakiety UDP ponad pojemność są porzucane (łatka `patches/chip-udp-drop-on-full-queue.py`) | `gateway/sdkconfig.defaults.m2s`, `gateway/main/matter_project_config.h` |
 | zapamiętane adresy urządzeń, marka i model | po 48 | `m2s_addr.cpp`, `m2s_devinfo.cpp` |
 | kolejka powiadomień | 8 wiadomości | `m2s_notify.cpp` |
 

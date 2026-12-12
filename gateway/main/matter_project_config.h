@@ -25,5 +25,5 @@
 #endif // CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER
 
 // Kolejka zdarzeń CHIP jako bufor statyczny (w .bss biblioteki CHIP, czyli w PSRAM) zamiast xQueueCreate, które bierze pamięć wewnętrzną.
-// Przy CONFIG_MAX_EVENT_QUEUE_SIZE=80 to ok. 5 KB (80 zdarzeń po ok. 64 B). Kolejki używają tylko zadania, nie przerwania.
+// Przy CONFIG_MAX_EVENT_QUEUE_SIZE=160 to ok. 10 KB (160 zdarzeń po ok. 64 B). Kolejki używają tylko zadania, nie przerwania.
 #define CHIP_CONFIG_FREERTOS_USE_STATIC_QUEUE 1
