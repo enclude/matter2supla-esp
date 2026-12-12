@@ -126,6 +126,7 @@ Listwy obu płytek mają te same pozycje: D0-D6 z jednej strony, 5V, GND, 3V3, D
 - **Jeden kabel USB.** Piny 5V obu płytek są połączone wprost z gniazdami USB (bez diody), więc druga płytka zasila się przez pin 5V, a dwa kable naraz zwierają zasilanie dwóch portów komputera. Do wgrywania i konsoli podłączaj tylko jedną płytkę naraz.
 - **Pozostałe piny mogą być połączone.** D6 łączy wyjście UART0 bramki (GPIO43) z wyjściem konsoli radia (GPIO16); obie płytki mają na tej linii rezystor 499 Ω, a bramka po starcie przełącza D6/D7 na wejścia. Konsola radia jest też na jego porcie USB. D3 bramki (impuls zerujący, open-drain) trafia w nieużywany GPIO21 radia.
 - **Reset radia.** EN radia nie jest wyprowadzony na listwę, tylko jako pole na spodzie płytki, więc w kanapce bramka nie resetuje radia sprzętowo. Wystarcza reset programowy (w logu bramki `Software reset co-processor successfully`). Kto chce resetu sprzętowego, łączy przewodem D3 bramki z polem EN radia.
+- **Obudowa.** Model do druku 3D (OpenSCAD, gniazdo RP-SMA na antenę radia, otwór na wtyk USB-C, opcjonalnie drugie gniazdo na antenę Wi-Fi) jest w [hardware/obudowa-xiao](https://github.com/enclude/matter2supla-esp/blob/main/hardware/obudowa-xiao/README.md). Projekt nie był jeszcze drukowany.
 - **Anteny.** Anteny ceramicznej radia nie zasłaniaj drugą płytką (radio na wierzchu albo koniec z anteną poza obrysem). Anteny u.FL odsuń od siebie na kilka cm: Wi-Fi bramki i Thread radia pracują w tym samym paśmie 2,4 GHz.
 
 ## Jak sprawdzić, że działa

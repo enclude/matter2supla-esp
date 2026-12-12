@@ -119,7 +119,7 @@ Strona: **https://enclude.github.io/matter2supla-esp/**. Te same pliki są w kat
 | Informacje | [Obsługiwane urządzenia](docs/informacje/urzadzenia.md) · [Konsola szeregowa](docs/informacje/konsola.md) |
 | Dla programistów | [Architektura](docs/dla-programistow/architektura.md) · [Budowanie](docs/dla-programistow/budowanie.md) · [Łatki ESP-Matter](docs/dla-programistow/latki-ble.md) · [Pamięć RAM](docs/dla-programistow/pamiec.md) · [Pisanie dokumentacji](docs/dla-programistow/dokumentacja.md) |
 
-Poza `docs/`: [webflasher/README.md](webflasher/README.md) (strona wgrywania, jej własna kopia i automatyczne pobieranie nowych wydań) oraz [hardware/README.md](hardware/README.md) (płytka-nośnik z USB-C w KiCad i [wariant minimalny](hardware/minimal/README.md); oba niesprawdzone na sprzęcie).  
+Poza `docs/`: [webflasher/README.md](webflasher/README.md) (strona wgrywania, jej własna kopia i automatyczne pobieranie nowych wydań) oraz [hardware/README.md](hardware/README.md) (płytka-nośnik z USB-C w KiCad i [wariant minimalny](hardware/minimal/README.md); oba niesprawdzone na sprzęcie) i [obudowa na kanapkę XIAO do druku 3D](hardware/obudowa-xiao/README.md) (OpenSCAD, niewydrukowana).  
 [(spis treści)](#spis-treści)
 
 ## Licencja
