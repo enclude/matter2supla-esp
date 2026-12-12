@@ -2,7 +2,7 @@
 
 Obudowa na [kanapkę XIAO ESP32-S3 + XIAO ESP32-C6](../../docs/pierwsze-kroki/xiao.md#kanapka): podstawa z gniazdem antenowym RP-SMA i otworem na wtyk USB-C oraz pokrywa na trzy wkręty. Model jest parametryczny (OpenSCAD), plik [`obudowa-xiao.scad`](obudowa-xiao.scad).
 
-> **Stan: projekt niewydrukowany i niesprawdzony na sprzęcie.** Model renderuje się jako zamknięte bryły w obu wariantach, ale nikt go jeszcze nie drukował ani nie przymierzał do płytek. Wysokość kanapki i wymiary anteny foliowej są przyjęte, nie zmierzone; przed drukiem zmierz swoje i wpisz je w parametry.
+> **Stan: projekt niewydrukowany i niesprawdzony na sprzęcie.** Model renderuje się jako zamknięte bryły w obu wariantach, ale nikt go jeszcze nie drukował ani nie przymierzał do płytek. Wysokość kanapki jest przyjęta, nie zmierzona; przed drukiem zmierz swoją i wpisz ją w parametry.
 
 ![Podgląd złożenia z makietami płytek](img/zlozenie.png)
 
@@ -27,7 +27,7 @@ Radio z anteną w gnieździe RP-SMA wymaga wybrania anteny zewnętrznej: obraz r
 | `zapas_pod` | 4 | miejsce pod dolną płytką na luty i końcówki pinów; płytka leży na podporze między rzędami pinów |
 | `usb_plytka` | `dolna` | do której płytki wchodzi kabel (bramka); dla `gorna` podaj też `odstep_plytek` |
 | `usb_wtyk_d` | 11 | średnica obudowy wtyku USB-C; otwór jest większy o luz, więc wtyk wchodzi w ściankę |
-| `fpc_dl`, `fpc_szer` | 40, 20 | pole pod antenę foliową (z marginesem 1 mm) |
+| `fpc_dl`, `fpc_szer` | 40, 20 | pole pod antenę foliową, z zapasem: antena z zestawu XIAO S3 ma 38 x 17 mm (zmierzone) |
 | `rpsma_d` | 6,6 | otwór na gwint gniazda RP-SMA (gwint 1/4"-36, czyli 6,35 mm) |
 | `rpsma_splaszczenie` | 0 | dla gniazda ze spłaszczonym gwintem: wymiar od spłaszczenia do przeciwnej strony (zwykle ok. 6,1); 0 = otwór okrągły |
 | `miejsce_za` | 29 | miejsce za płytkami na korpusy gniazd i przewody antenowe |

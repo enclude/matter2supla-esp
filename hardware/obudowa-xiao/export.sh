@@ -14,7 +14,7 @@ stl pokrywa-1-gniazdo   -D 'czesc="pokrywa"'  -D druga_antena=false "$@"
 stl pokrywa-2-gniazda   -D 'czesc="pokrywa"'  -D druga_antena=true  "$@"
 if command -v xvfb-run >/dev/null; then
   png() { xvfb-run -a openscad -q --imgsize=1100,800 --colorscheme=Tomorrow -o "img/$1.png" "${@:2}" "$S"; }
-  png zlozenie  -D rozsuniecie=22 --camera=27,21,14,62,0,215,190 "$@"
+  png zlozenie  -D rozsuniecie=22 --camera=27,21,24,62,0,215,250 "$@"
   png dwa-gniazda -D pokaz_makiety=false -D druga_antena=true --camera=27,21,12,65,0,125,170 "$@"
   png druk      -D 'czesc="druk"' --camera=27,45,5,40,0,300,260 "$@"
   # Rysunek złożeniowy: widok rozstrzelony + numery i legenda (pozycje numerów pasują do ustawień domyślnych)
