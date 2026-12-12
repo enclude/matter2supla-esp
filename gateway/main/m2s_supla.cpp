@@ -3,6 +3,7 @@
 
 #include "m2s_auth.h"
 #include "m2s_devinfo.h"
+#include "m2s_level.h"
 #include "m2s_notify.h"
 #include "m2s_supla.h"
 
@@ -795,6 +796,19 @@ class MatterMeter : public Supla::Sensor::ElectricityMeter {
     }
     seen_.fetch_or(1u << what);
     lastUpdateMs_.store(millis());
+  }
+
+  // Pomiar do reguł progowych w setnych częściach jednostki (W, V, A); what = kMeasurePower / kMeasureVoltage / kMeasureCurrent.
+  // false, gdy gniazdko nie przysłało jeszcze tej wielkości.
+  bool measure(int what, int32_t* centi) const {
+    const int id = what == kMeasurePower ? kMeterPower : (what == kMeasureVoltage ? kMeterVoltage : kMeterCurrent);
+    if (!(seen_.load() & (1u << id))) return false;
+    int64_t v = (id == kMeterPower ? power_mW_ : (id == kMeterVoltage ? voltage_mV_ : current_mA_)).load() / 10;  // mW, mV, mA -> setne
+    if (id == kMeterCurrent && v < 0) v = -v;  // jak w kanale SUPLA: natężenie bez znaku
+    if (v > INT32_MAX) v = INT32_MAX;
+    if (v < -INT32_MAX) v = -INT32_MAX;
+    *centi = static_cast<int32_t>(v);
+    return true;
   }
 
   void readValuesFromDevice() override {
@@ -2250,6 +2264,10 @@ int channel_binary_value(int index) {
 bool channel_measure(int index, int what, int32_t* centi) {
   if (index < 0 || index >= g_count || (g_entries[index].flags & kEntryDetached)) return false;
   const uint8_t kind = g_entries[index].kind;
+  if (what == kMeasurePower || what == kMeasureVoltage || what == kMeasureCurrent) {
+    const MatterMeter* m = g_meters[index];
+    return kind == kKindMeter && m && m->online() && m->measure(what, centi);
+  }
   const SensorBase* s = g_sensors[index];
   if (!s || !s->online()) return false;
   int32_t v = INT32_MIN;

@@ -25,7 +25,8 @@ Urządzenia Matter na Wi-Fi bramka znajduje przez mDNS w sieci lokalnej; urządz
 | `m2s_matter` | cienka warstwa nad kontrolerem ESP-Matter: subskrypcje i komendy |
 | `m2s_supla` | klient SUPLA: kanały sterowane przez Matter i rejestr urządzeń w NVS |
 | `m2s_pair` | parowanie (BLE + Thread albo Wi-Fi) i tworzenie sieci Thread; wspólne dla konsoli i panelu |
-| `m2s_remote`, `m2s_rules` | akcje lokalne: piloty (Generic Switch) i reguły z czujników |
+| `m2s_remote`, `m2s_rules` | akcje lokalne: piloty (Generic Switch), reguły z czujników i reguły progowe (pomiar powyżej albo poniżej progu) |
+| `m2s_level` | progi pomiarów wspólne dla `m2s_rules` i `m2s_notify`: kody pomiarów, zakresy, histereza, automat progu z czasem trwania |
 | `m2s_notify` | powiadomienia Pushover: reguły, zdarzenia bramki, kolejka i zadanie wysyłające przez HTTPS ([Powiadomienia](../instrukcja/powiadomienia.md)) |
 | `m2s_web`, `web/` | strony własne panelu (`/matter`, `/akcje`, `/powiadomienia`, `/zaawansowane`, `/ota`, `/mapa`, `/logi`, `/dev`, `/kopia`, `/haslo`) |
 | `m2s_auth` | hasło panelu (HTTP Basic) |

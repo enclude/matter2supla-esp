@@ -9,15 +9,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "m2s_level.h"
+
 namespace m2s {
 
 constexpr int kMaxNotifyRules = 24;
 // Rodzaje reguł i zdarzenia: numery są zapisywane w NVS, więc nie wolno ich zmieniać.
 constexpr uint8_t kNotifySensor = 1;  // czujnik dwustanowy: src = kanał, event = kSensorEvOn / kSensorEvOff (m2s_rules.h)
 constexpr uint8_t kNotifyRemote = 2;  // gest pilota: node = węzeł pilota, event = numer gestu
-constexpr uint8_t kNotifyLevel = 3;   // próg pomiaru: src = kanał, what = SensorValue (m2s_matter.h), event = kLevelAbove / kLevelBelow
-constexpr uint8_t kLevelAbove = 1;
-constexpr uint8_t kLevelBelow = 2;
+constexpr uint8_t kNotifyLevel = 3;   // próg pomiaru: src = kanał, what = kod pomiaru (m2s_level.h), event = kLevelAbove / kLevelBelow
 constexpr uint8_t kNotifyRuleEnabled = 0x01;
 // Zdarzenia bramki (maska w NotifyConfig::events).
 constexpr uint8_t kNotifyEvOffline = 0x01;  // urządzenie niedostępne dłużej niż offline_min i jego powrót
@@ -34,7 +34,8 @@ struct NotifyRule {
   uint64_t node;
   int8_t priority;  // -1 cichy, 0 zwykły, 1 ważny, 2 alarmowy (powtarzany do potwierdzenia)
   uint8_t flags;    // kNotifyRuleEnabled
-  uint8_t reserved[2];
+  uint8_t minutes;  // próg: czas trwania „przez N minut”; 0 = od razu (tak też czytają się reguły sprzed dodania tego pola)
+  uint8_t reserved;
   char text[68];    // własny tekst; "" = tekst domyślny
 };
 
@@ -71,7 +72,7 @@ void notify_status(NotifyStatus* out);
 
 int notify_rule_count();
 bool notify_rule_get(int index, NotifyRule* out);
-// Dopisuje regułę (włączoną). Zwraca indeks albo -1 (złe źródło lub zdarzenie, duplikat, brak miejsca).
+// Dopisuje regułę (włączoną). Zwraca indeks albo -1 (złe źródło lub zdarzenie, próg albo czas poza zakresem, duplikat, brak miejsca).
 int notify_rule_add(const NotifyRule& rule);
 bool notify_rule_remove(int index);
 bool notify_rule_set_enabled(int index, bool enabled);
@@ -81,11 +82,6 @@ void notify_rule_describe(const NotifyRule& rule, char* buf, size_t size);
 bool notify_rule_active(int index);
 // Wysyła wiadomość próbną (index -1) albo tekst reguły; pomija limity. false = brak danych konta albo pełna kolejka.
 bool notify_test(int index);
-
-// Kanał może być źródłem progu dla danego pomiaru (SensorValue).
-bool notify_level_allowed(int channel, int what);
-const char* notify_measure_name(int what);
-const char* notify_measure_unit(int what);
 
 // Zgłoszenia (z dowolnego zadania; tylko zapis do kolejki albo tablicy stanu).
 void notify_on_sensor(int channel, uint8_t event);

@@ -224,7 +224,17 @@ static esp_err_t cmd_remote(int argc, char** argv) {
 }
 
 // m2s rule | add <czujnik> <zdarzenie 1|2> <kanal> <akcja> [<kanal warunku> <stan 0|1>] | remove <n> | on <n> | off <n> | test <n>
+// Reguły progowe: ladd <kanal> <pomiar> <1 powyzej|2 ponizej> <prog> <minuty> <kanal docelowy> <akcja> [<kanal warunku> <stan 0|1>]
+// | lremove <n> | lon <n> | loff <n> | ltest <n>
 static esp_err_t cmd_rule(int argc, char** argv) {
+  if (argc >= 9 && strcmp(argv[1], "ladd") == 0) {
+    int32_t level = 0;
+    const int i = !m2s::measure_parse(argv[5], &level) ? -1 :
+        m2s::level_rule_add(atoi(argv[2]), static_cast<int>(strtol(argv[3], nullptr, 0)), static_cast<uint8_t>(atoi(argv[4])), level, atoi(argv[6]), atoi(argv[7]),
+                            static_cast<uint8_t>(atoi(argv[8])), argc >= 11 ? atoi(argv[9]) : -1, argc >= 11 ? static_cast<uint8_t>(atoi(argv[10])) : 1);
+    printf(i >= 0 ? "dodano regule progowa %d\n" : "nie dodano reguly progowej (kanal nie mierzy tej wielkosci, prog albo czas poza zakresem, zla akcja lub warunek, duplikat albo brak miejsca)\n", i);
+    return i >= 0 ? ESP_OK : ESP_FAIL;
+  }
   if (argc >= 6 && strcmp(argv[1], "add") == 0) {
     const int i = m2s::rule_add(atoi(argv[2]), static_cast<uint8_t>(atoi(argv[3])), atoi(argv[4]), static_cast<uint8_t>(atoi(argv[5])),
                                   argc >= 8 ? atoi(argv[6]) : -1, argc >= 8 ? static_cast<uint8_t>(atoi(argv[7])) : 1);
@@ -238,6 +248,10 @@ static esp_err_t cmd_rule(int argc, char** argv) {
     else if (strcmp(argv[1], "on") == 0) ok = m2s::rule_set_enabled(i, true);
     else if (strcmp(argv[1], "off") == 0) ok = m2s::rule_set_enabled(i, false);
     else if (strcmp(argv[1], "test") == 0) ok = m2s::rule_test(i);
+    else if (strcmp(argv[1], "lremove") == 0) ok = m2s::level_rule_remove(i);
+    else if (strcmp(argv[1], "lon") == 0) ok = m2s::level_rule_set_enabled(i, true);
+    else if (strcmp(argv[1], "loff") == 0) ok = m2s::level_rule_set_enabled(i, false);
+    else if (strcmp(argv[1], "ltest") == 0) ok = m2s::level_rule_test(i);
     printf(ok ? "ok\n" : "blad\n");
     return ok ? ESP_OK : ESP_FAIL;
   }
@@ -247,8 +261,17 @@ static esp_err_t cmd_rule(int argc, char** argv) {
     printf("regula %d: czujnik (kanal) %u, zdarzenie %u -> kanal %d, akcja %u, warunek %d=%u%s%s\n", i, r.src, r.event, r.dst, r.action, r.cond - 1, r.cond_state,
            (r.flags & m2s::kRuleEnabled) ? "" : ", wylaczona", m2s::rule_active(i) || !(r.flags & m2s::kRuleEnabled) ? "" : ", nieaktywna");
   }
-  printf("razem regul: %d\n(uzycie: m2s rule add <czujnik> <zdarzenie> <kanal> <akcja> [<kanal warunku> <stan 0|1>] | remove|on|off|test <n>; zdarzenie: 1 = wykryto wode / ruch / zamknieto, "
-         "2 = woda ustapila / ruch ustal / otwarto; akcje jak w m2s remote)\n", m2s::rule_count());
+  for (int i = 0; i < m2s::level_rule_count(); i++) {
+    m2s::LevelRule r;
+    if (!m2s::level_rule_get(i, &r)) break;
+    printf("regula progowa %d: kanal %u, pomiar %u %s %s%ld.%02ld przez %u min -> kanal %d, akcja %u, warunek %d=%u%s%s\n", i, r.src, r.what,
+           r.dir == m2s::kLevelAbove ? "powyzej" : "ponizej", r.level < 0 ? "-" : "", labs((long)r.level) / 100, labs((long)r.level) % 100, r.minutes, r.dst, r.action, r.cond - 1, r.cond_state,
+           (r.flags & m2s::kRuleEnabled) ? "" : ", wylaczona", m2s::level_rule_active(i) || !(r.flags & m2s::kRuleEnabled) ? "" : ", nieaktywna");
+  }
+  printf("razem regul: %d, regul progowych: %d\n(uzycie: m2s rule add <czujnik> <zdarzenie> <kanal> <akcja> [<kanal warunku> <stan 0|1>] | remove|on|off|test <n>; zdarzenie: 1 = wykryto wode / ruch / zamknieto, "
+         "2 = woda ustapila / ruch ustal / otwarto; akcje jak w m2s remote\n"
+         " progi: m2s rule ladd <kanal> <pomiar> <1 powyzej|2 ponizej> <prog> <minuty> <kanal docelowy> <akcja> [<kanal warunku> <stan 0|1>] | lremove|lon|loff|ltest <n>; "
+         "pomiar: 1 temperatura C, 2 wilgotnosc %%, 3 CO2 ppm, 4 PM2.5, 17 moc W, 18 napiecie V, 19 natezenie A; minuty 0 = od razu)\n", m2s::rule_count(), m2s::level_rule_count());
   return ESP_OK;
 }
 

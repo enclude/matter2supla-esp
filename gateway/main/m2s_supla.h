@@ -98,8 +98,8 @@ int virtual_count();  // nieusunięte
 // Tworzy przełącznik. Najpierw używa wolnego kanału po usuniętym przełączniku (działa od razu, *restart = false), inaczej dopisuje
 // kanał na końcu rejestru (działa po restarcie bramki, *restart = true). Zwraca numer kanału albo -1 (limit, brak miejsca).
 int virtual_create(const char* name, bool* restart);
-// Usuwa przełącznik: kanał zostaje w SUPLA jako wolny (offline), a akcje pilotów, reguły czujników i powiadomienia, które go używały,
-// są usuwane. Działa od razu.
+// Usuwa przełącznik: kanał zostaje w SUPLA jako wolny (offline), a akcje pilotów, reguły czujników, reguły progowe i powiadomienia,
+// które go używały, są usuwane. Działa od razu.
 bool virtual_remove(int index);
 // Zleca zmianę stanu z dowolnego zadania (panel): akcja kActOn / kActOff / kActToggle; wykonuje ją zadanie SUPLA.
 bool virtual_request(int index, uint8_t action);
@@ -120,7 +120,8 @@ int channel_action_class(int index);
 // Stan czujnika dwustanowego (zalanie, ruch, otwarcie) albo przełącznika wirtualnego: 1 / 0 albo -1, gdy kanał nie jest takim
 // kanałem lub nie ma jeszcze danych.
 int channel_binary_value(int index);
-// Pomiar kanału w setnych częściach jednostki; what = SensorValue (m2s_matter.h): temperatura, wilgotność, CO2 albo PM2.5.
+// Pomiar kanału w setnych częściach jednostki; what = kod pomiaru z m2s_level.h: temperatura, wilgotność, CO2, PM2.5 (SensorValue)
+// albo moc czynna, napięcie, natężenie licznika energii (kMeasurePower, kMeasureVoltage, kMeasureCurrent).
 // false, gdy kanał nie mierzy tej wielkości, urządzenie nie odpowiada albo nie ma jeszcze danych.
 bool channel_measure(int index, int what, int32_t* centi);
 // Wykonuje akcję na kanale; amount = krok w procentach dla akcji krokowych. Wołać tylko z zadania SUPLA.

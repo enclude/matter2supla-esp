@@ -69,7 +69,7 @@ static NotifyRule* g_rules = nullptr;
 static int g_rule_count = 0;
 static uint32_t g_rule_last_ms[kMaxNotifyRules] = {};
 static bool g_rule_fired[kMaxNotifyRules] = {};
-static int8_t g_level_state[kMaxNotifyRules];  // progi: -1 = brak punktu odniesienia, 0 = w normie, 1 = próg przekroczony
+static LevelState g_level[kMaxNotifyRules];  // progi: automat z m2s_level.h
 static NodeState* g_nodes = nullptr;
 static int g_node_count = 0;
 static SemaphoreHandle_t g_lock = nullptr;
@@ -108,46 +108,6 @@ static bool save_cfg() { return save_blob(kKeyCfg, &g_cfg, sizeof(g_cfg)); }
 static bool save_rules() { return save_blob(kKeyRules, g_rules, g_rule_count * sizeof(NotifyRule)); }
 
 // ---- opisy ---------------------------------------------------------------------------------------------------------------
-
-const char* notify_measure_name(int what) {
-  switch (what) {
-    case kSensorTemperature: return "temperatura";
-    case kSensorHumidity: return "wilgotność";
-    case kSensorCo2: return "CO2";
-    case kSensorPm25: return "pył PM2.5";
-    default: return "-";
-  }
-}
-
-const char* notify_measure_unit(int what) {
-  switch (what) {
-    case kSensorTemperature: return "°C";
-    case kSensorHumidity: return "%";
-    case kSensorCo2: return "ppm";
-    case kSensorPm25: return "µg/m³";
-    default: return "";
-  }
-}
-
-// Histereza progu w setnych częściach jednostki: po przekroczeniu reguła uzbraja się ponownie dopiero po powrocie o tyle za próg.
-static int32_t hysteresis(int what) {
-  switch (what) {
-    case kSensorTemperature: return 50;
-    case kSensorHumidity: return 200;
-    case kSensorCo2: return 5000;
-    default: return 200;
-  }
-}
-
-bool notify_level_allowed(int channel, int what) {
-  const Entry* e = registry_get(channel);
-  if (!e || (e->flags & kEntryDetached)) return false;
-  if (what == kSensorTemperature) return e->kind == kKindClimate || e->kind == kKindThermo;
-  if (what == kSensorHumidity) return e->kind == kKindClimate;
-  if (what == kSensorCo2) return e->kind == kKindCo2;
-  if (what == kSensorPm25) return e->kind == kKindPm25;
-  return false;
-}
 
 static void chan_label(int ch, char* buf, size_t size) {
   const Entry* e = registry_get(ch);
@@ -194,12 +154,6 @@ static void node_label(uint64_t node, char* buf, size_t size) {
   snprintf(buf, size, "węzeł %llu", (unsigned long long)node);
 }
 
-static void format_centi(int32_t v, int what, char* buf, size_t size) {
-  const bool whole = what == kSensorCo2 || what == kSensorHumidity;
-  if (whole) snprintf(buf, size, "%ld %s", (long)((v + (v >= 0 ? 50 : -50)) / 100), notify_measure_unit(what));
-  else snprintf(buf, size, "%s%ld,%ld %s", v < 0 ? "-" : "", (long)(labs(v) / 100), (long)((labs(v) % 100) / 10), notify_measure_unit(what));
-}
-
 void notify_rule_describe(const NotifyRule& r, char* buf, size_t size) {
   char label[160];
   if (r.type == kNotifySensor) {
@@ -213,10 +167,10 @@ void notify_rule_describe(const NotifyRule& r, char* buf, size_t size) {
     remote_label(r.node, label, sizeof(label));
     snprintf(buf, size, "%s: %s", label, g);
   } else if (r.type == kNotifyLevel) {
-    char lv[32];
-    format_centi(r.level, r.what, lv, sizeof(lv));
+    char lv[96];
+    level_describe(r.what, r.event, r.level, r.minutes, lv, sizeof(lv));
     chan_label(r.src, label, sizeof(label));
-    snprintf(buf, size, "%s: %s %s %s", label, notify_measure_name(r.what), r.event == kLevelAbove ? "powyżej" : "poniżej", lv);
+    snprintf(buf, size, "%s: %s", label, lv);
   } else {
     snprintf(buf, size, "-");
   }
@@ -228,7 +182,7 @@ static bool rule_source_ok(const NotifyRule& r) {
     const Remote* rem = remote_get(remote_index(r.node));
     return rem && r.event < remote_gesture_count(rem->type);
   }
-  if (r.type == kNotifyLevel) return notify_level_allowed(r.src, r.what) && (r.event == kLevelAbove || r.event == kLevelBelow);
+  if (r.type == kNotifyLevel) return measure_allowed(r.src, r.what) && (r.event == kLevelAbove || r.event == kLevelBelow);
   return false;
 }
 
@@ -314,12 +268,14 @@ bool notify_rule_get(int index, NotifyRule* out) {
 
 int notify_rule_add(const NotifyRule& in) {
   if (!g_rules || !rule_source_ok(in) || in.priority < -1 || in.priority > 2) return -1;
+  if (in.type == kNotifyLevel && !level_valid(in.what, in.event, in.level, in.minutes)) return -1;
   NotifyRule r = {};
   r.type = in.type;
   r.src = in.type == kNotifyRemote ? 0 : in.src;
   r.event = in.event;
   r.what = in.type == kNotifyLevel ? in.what : 0;
   r.level = in.type == kNotifyLevel ? in.level : 0;
+  r.minutes = in.type == kNotifyLevel ? in.minutes : 0;
   r.node = in.type == kNotifyRemote ? in.node : 0;
   r.priority = in.priority;
   r.flags = kNotifyRuleEnabled;
@@ -328,12 +284,12 @@ int notify_rule_add(const NotifyRule& in) {
   if (g_rule_count >= kMaxNotifyRules) return -1;
   for (int i = 0; i < g_rule_count; i++) {
     const NotifyRule& o = g_rules[i];
-    if (o.type == r.type && o.src == r.src && o.event == r.event && o.what == r.what && o.level == r.level && o.node == r.node) return -1;
+    if (o.type == r.type && o.src == r.src && o.event == r.event && o.what == r.what && o.level == r.level && o.minutes == r.minutes && o.node == r.node) return -1;
   }
   const int index = g_rule_count;
   g_rules[index] = r;
   g_rule_fired[index] = false;
-  g_level_state[index] = -1;
+  g_level[index].state = kLevelUnknown;
   g_rule_count++;
   if (!save_rules()) {
     g_rule_count--;
@@ -349,7 +305,7 @@ bool notify_rule_remove(int index) {
     g_rules[i] = g_rules[i + 1];
     g_rule_fired[i] = g_rule_fired[i + 1];
     g_rule_last_ms[i] = g_rule_last_ms[i + 1];
-    g_level_state[i] = g_level_state[i + 1];
+    g_level[i] = g_level[i + 1];
   }
   g_rule_count--;
   return save_rules();
@@ -359,7 +315,7 @@ bool notify_rule_set_enabled(int index, bool enabled) {
   Lock lock;
   if (index < 0 || index >= g_rule_count) return false;
   if (enabled) g_rules[index].flags |= kNotifyRuleEnabled; else g_rules[index].flags &= static_cast<uint8_t>(~kNotifyRuleEnabled);
-  g_level_state[index] = -1;  // próg: po włączeniu bieżąca wartość jest tylko punktem odniesienia
+  g_level[index].state = kLevelUnknown;  // próg: po włączeniu bieżąca wartość jest tylko punktem odniesienia
   return save_rules();
 }
 
@@ -520,29 +476,22 @@ static void tick_levels() {
       const NotifyRule& r = g_rules[i];
       if (r.type != kNotifyLevel || !(r.flags & kNotifyRuleEnabled)) continue;
       int32_t v = 0;
-      if (!channel_measure(r.src, r.what, &v)) continue;  // offline albo brak danych: stan reguły bez zmian
-      const bool above = r.event == kLevelAbove;
-      const bool beyond = above ? v > r.level : v < r.level;
-      const bool back = above ? v < r.level - hysteresis(r.what) : v > r.level + hysteresis(r.what);
-      if (g_level_state[i] < 0) {
-        g_level_state[i] = beyond ? 1 : 0;  // pierwsza wartość po starcie albo po włączeniu reguły: punkt odniesienia
-      } else if (g_level_state[i] == 0 && beyond) {
-        g_level_state[i] = 1;
-        if (!rule_gap_ok(i, now)) continue;
-        char value[32], label[120];
-        format_centi(v, r.what, value, sizeof(value));
-        if (r.text[0]) {
-          snprintf(todo[n].text, sizeof(todo[n].text), "%s (%s)", r.text, value);
-        } else {
-          chan_label(r.src, label, sizeof(label));
-          char lv[32];
-          format_centi(r.level, r.what, lv, sizeof(lv));
-          snprintf(todo[n].text, sizeof(todo[n].text), "%s: %s %s (%s %s)", label, notify_measure_name(r.what), value, above ? "powyżej" : "poniżej", lv);
-        }
-        todo[n++].priority = r.priority;
-      } else if (g_level_state[i] == 1 && back) {
-        g_level_state[i] = 0;
+      // Offline albo brak danych: nic nie wyzwala i zeruje odliczanie „przez N minut”; pierwsza wartość to punkt odniesienia (level_step).
+      const bool valid = channel_measure(r.src, r.what, &v);
+      if (!level_step(&g_level[i], valid, v, r.what, r.event, r.level, r.minutes, now) || !rule_gap_ok(i, now)) continue;
+      char value[32], label[120];
+      measure_format(v, r.what, value, sizeof(value));
+      if (r.text[0]) {
+        snprintf(todo[n].text, sizeof(todo[n].text), "%s (%s)", r.text, value);
+      } else {
+        chan_label(r.src, label, sizeof(label));
+        char lv[32], dur[24] = "";
+        measure_format(r.level, r.what, lv, sizeof(lv));
+        if (r.minutes > 0) snprintf(dur, sizeof(dur), " przez %u min", (unsigned)r.minutes);
+        snprintf(todo[n].text, sizeof(todo[n].text), "%s: %s %s (%s %s%s)", label, measure_name(r.what), value,
+                 r.event == kLevelAbove ? "powyżej" : "poniżej", lv, dur);
       }
+      todo[n++].priority = r.priority;
     }
   }
   for (int i = 0; i < n; i++) emit(todo[i].text, todo[i].priority);
@@ -842,7 +791,7 @@ static void push_task(void*) {
 
 void notify_start() {
   g_lock = xSemaphoreCreateMutex();
-  memset(g_level_state, -1, sizeof(g_level_state));
+  for (auto& s : g_level) s.state = kLevelUnknown;
   g_cfg.offline_min = 30;
   g_cfg.battery_pct = 15;
   g_cfg.events = kNotifyEvOffline | kNotifyEvBattery | kNotifyEvCrash | kNotifyEvUpdate;

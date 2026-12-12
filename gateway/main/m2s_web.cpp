@@ -1693,6 +1693,7 @@ static const char kActionsScript[] =
     "var ev=function(){var o=s.options[s.selectedIndex],k=o?o.getAttribute('data-k'):'';e.innerHTML='';"
     "(E[k]||[]).forEach(function(t,i){var x=document.createElement('option');x.value=i+1;x.textContent=t;e.appendChild(x)})};"
     "s.onchange=ev;ev();acts(c,a,0);c.onchange=function(){acts(c,a,a.value)};}"
+    "var g=document.getElementById('la');if(g){var gc=g.elements['c'],ga=g.elements['a'];acts(gc,ga,0);gc.onchange=function(){acts(gc,ga,ga.value)};}"
     "})();</script>";
 
 // Opis kanału do list i reguł: „4: Łazienka - czujnik zalania” (nazwa lokalna już zabezpieczona dla HTML).
@@ -1702,6 +1703,31 @@ static void channel_label(int index, char* buf, size_t size) {
   char esc[150] = {};
   escape_to(esc, sizeof(esc), channel_name(index));
   snprintf(buf, size, "%d: %s%s%s%s", index, esc, esc[0] ? " - " : "", kind_name(e->kind), (e->flags & kEntryDetached) ? " (odłączony)" : "");
+}
+
+// Opcje listy „tylko gdy”: każdy czujnik dwustanowy i przełącznik wirtualny w obu stanach (wspólne dla reguł czujników i progowych).
+static void send_condition_options(httpd_req_t* req, char* b, size_t size) {
+  send(req, "<option value=\"\">zawsze (bez warunku)</option>");
+  for (int i = 0; i < registry_count(); i++) {
+    if (!rule_source_allowed(i)) continue;
+    char label[230];
+    channel_label(i, label, sizeof(label));
+    for (int st = 1; st >= 0; st--) {
+      snprintf(b, size, "<option value=\"%d:%d\">tylko gdy %s: %s</option>", i, st, label, rule_state_name(registry_get(i)->kind, static_cast<uint8_t>(st)));
+      send(req, b);
+    }
+  }
+}
+
+// Pole „przez N minut”: puste = 0 (od razu). false = to nie liczba albo poza zakresem 0..kLevelMaxMinutes.
+static bool parse_minutes(const char* s, int* out) {
+  *out = 0;
+  if (!s[0]) return true;
+  char* end = nullptr;
+  const long v = strtol(s, &end, 10);
+  if (end == s || *end || v < 0 || v > kLevelMaxMinutes) return false;
+  *out = static_cast<int>(v);
+  return true;
 }
 
 // Sekcja reguł czujników: lista reguł z przyciskami i formularz nowej reguły.
@@ -1771,17 +1797,103 @@ static void send_sensor_rules(httpd_req_t* req) {
     send(req, b);
   }
   send(req, "</select><select name=e></select></div><div class=row><select class=cd name=c></select><select name=a></select></div>"
-            "<div class=row><select name=w><option value=\"\">zawsze (bez warunku)</option>");
-  for (int i = 0; i < registry_count(); i++) {
-    if (!rule_source_allowed(i)) continue;
-    char label[230];
-    channel_label(i, label, sizeof(label));
-    for (int st = 1; st >= 0; st--) {
-      snprintf(b, sizeof(b), "<option value=\"%d:%d\">tylko gdy %s: %s</option>", i, st, label, rule_state_name(registry_get(i)->kind, static_cast<uint8_t>(st)));
+            "<div class=row><select name=w>");
+  send_condition_options(req, b, sizeof(b));
+  send(req, "</select></div><button>Dodaj regułę</button></form></div>");
+}
+
+// Bufory sekcji progów w PSRAM (mały stos serwera WWW).
+struct LevelScratch {
+  char b[1500], src[230], dst[230], cl[230], cond[300], desc[120], st[200];
+};
+
+// Sekcja reguł progowych: pomiar kanału powyżej albo poniżej progu (opcjonalnie przez N minut) -> kanał i akcja.
+static void send_level_rules(httpd_req_t* req) {
+  send(req, "<div class=box id=pr><h3>Progi pomiarów</h3><p class=muted>Pomiar kanału (moc czynna, napięcie albo natężenie gniazdka z licznikiem, "
+            "temperatura, wilgotność, CO2, pył PM2.5) powyżej albo poniżej progu może wykonać akcję na kanale bramki, np. moc powyżej 2000 W: "
+            "wyłącz gniazdko. Z czasem trwania reguła działa dopiero, gdy wartość jest za progiem nieprzerwanie przez podaną liczbę minut "
+            "(np. moc poniżej 5 W przez 3 min: pralka skończyła). Reguła działa przy przejściu przez próg; wartość z chwili startu bramki albo "
+            "dodania reguły jest tylko punktem odniesienia. Brak pomiaru (urządzenie niedostępne) niczego nie wyzwala i zeruje odliczanie czasu. "
+            "Powiadomienie o progu ustawia się osobno, w zakładce <a href=\"/powiadomienia#rg\">Powiadomienia</a>.</p>");
+  LevelScratch* x = static_cast<LevelScratch*>(heap_caps_malloc(sizeof(LevelScratch), MALLOC_CAP_SPIRAM));
+  if (!x) {
+    send(req, "<p class=err>Brak pamięci na wyświetlenie reguł.</p></div>");
+    return;
+  }
+  char* const b = x->b;
+  constexpr size_t kB = sizeof(x->b);
+  for (int i = 0; i < level_rule_count(); i++) {
+    LevelRule r;
+    if (!level_rule_get(i, &r)) break;
+    channel_label(r.src, x->src, sizeof(x->src));
+    channel_label(r.dst, x->dst, sizeof(x->dst));
+    level_describe(r.what, r.dir, r.level, r.minutes, x->desc, sizeof(x->desc));
+    x->cond[0] = 0;
+    if (r.cond != 0) {
+      const Entry* ce = registry_get(r.cond - 1);
+      channel_label(r.cond - 1, x->cl, sizeof(x->cl));
+      snprintf(x->cond, sizeof(x->cond), "<br>tylko gdy <b>%s</b>: %s", x->cl, rule_state_name(ce ? ce->kind : 0, r.cond_state));
+    }
+    uint32_t ago = 0, left = 0;
+    const bool on = (r.flags & kRuleEnabled) != 0;
+    char* const st = x->st;
+    constexpr size_t kSt = sizeof(x->st);
+    if (!on) snprintf(st, kSt, "<span class=off>wyłączona</span>");
+    else if (!level_rule_active(i)) snprintf(st, kSt, "<span class=off>nieaktywna (kanał odłączony)</span>");
+    else if (level_rule_pending(i)) snprintf(st, kSt, "<span class=off>czeka na urządzenie (ponawianie)</span>");
+    else if (level_rule_timing(i, &left)) snprintf(st, kSt, left < 120 ? "wartość za progiem, zadziała za %u s" : "wartość za progiem, zadziała za %u min", (unsigned)(left < 120 ? left : left / 60));
+    else if (!level_rule_last_fired(i, &ago)) snprintf(st, kSt, "jeszcze nie zadziałała");
+    else if (ago < 120) snprintf(st, kSt, "ostatnio: %u s temu", (unsigned)ago);
+    else snprintf(st, kSt, "ostatnio: %u min temu", (unsigned)(ago / 60));
+    int32_t v = 0;
+    if (on && channel_measure(r.src, r.what, &v)) {
+      char value[32];
+      measure_format(v, r.what, value, sizeof(value));
+      const size_t len = strlen(st);
+      snprintf(st + len, kSt - len, ", teraz %s", value);
+    }
+    snprintf(b, kB, "<div class=row style=\"align-items:center;flex-wrap:wrap;border-top:1px solid #eee;padding:6px 0\"><div style=\"flex:1 1 260px\">"
+             "<b>%s</b>: %s &rarr; <b>%s</b>: %s%s<br><span class=muted>%s</span></div>",
+             x->src, x->desc, x->dst, action_name(r.action), x->cond, st);
+    send(req, b);
+    static const char* const kAct[3] = {"ltest", "ltog", "ldel"};
+    const char* const label[3] = {"Wykonaj", on ? "Wyłącz" : "Włącz", "Usuń"};
+    for (int k = 0; k < 3; k++) {
+      send(req, k == 2 ? "<form method=post style=\"margin:0\" onsubmit=\"return confirm('Usunąć tę regułę?')\">" : "<form method=post style=\"margin:0\">");
+      send_csrf(req);
+      snprintf(b, kB, "<input type=hidden name=action value=%s><input type=hidden name=r value=%d><button class=\"s%s\">%s</button></form>",
+               kAct[k], i, k == 0 ? "" : " s2", label[k]);
       send(req, b);
     }
+    send(req, "</div>");
   }
-  send(req, "</select></div><button>Dodaj regułę</button></form></div>");
+  bool any = false;
+  for (int i = 0; i < registry_count(); i++) any = any || measure_source(i);
+  if (!any) {
+    send(req, "<p>Brak kanałów z pomiarem (gniazdko z licznikiem energii, czujnik temperatury, wilgotności, CO2 albo pyłu). Sparuj urządzenie w "
+              "zakładce <a href=\"/matter\">Urządzenia</a>.</p></div>");
+  } else if (level_rule_count() >= kMaxLevelRules) {
+    send(req, "<p class=muted>Osiągnięto limit reguł.</p></div>");
+  } else {
+    send(req, "<form method=post id=la style=\"border-top:1px solid #eee;margin-top:6px;padding-top:6px\">");
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=ladd><b>Nowa reguła progu</b><div class=row><select name=s>");
+    for (int i = 0; i < registry_count(); i++) {
+      for (const uint8_t w : kMeasures) {
+        if (!measure_allowed(i, w)) continue;
+        channel_label(i, x->src, sizeof(x->src));
+        snprintf(b, kB, "<option value=\"%d:%u\">%s: %s (%s)</option>", i, (unsigned)w, x->src, measure_name(w), measure_unit(w));
+        send(req, b);
+      }
+    }
+    send(req, "</select><select name=d><option value=1>powyżej</option><option value=2>poniżej</option></select></div>"
+              "<div class=row><input name=lv inputmode=decimal required placeholder=\"próg, np. 5 albo 2000,5\">"
+              "<input name=m inputmode=numeric placeholder=\"przez ile minut (puste = od razu)\"></div>"
+              "<div class=row><select class=cd name=c></select><select name=a></select></div><div class=row><select name=w>");
+    send_condition_options(req, b, kB);
+    send(req, "</select></div><button>Dodaj regułę</button></form></div>");
+  }
+  heap_caps_free(x);
 }
 
 static esp_err_t actions_get(httpd_req_t* req, void*) {
@@ -1891,6 +2003,7 @@ static esp_err_t actions_get(httpd_req_t* req, void*) {
     send(req, "</div>");
   }
   send_sensor_rules(req);
+  send_level_rules(req);
   send(req, kActionsScript);
   // Zwijanie sekcji: kliknięcie w nagłówek albo przycisk. Domyślnie wszystko zwinięte; rozwinięte sekcje pamięta przeglądarka
   // (strona odświeża się sama), a sekcja wskazana w adresie (po zapisie) jest rozwijana.
@@ -1978,6 +2091,43 @@ static esp_err_t actions_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cu
       snprintf(g_web_msg, sizeof(g_web_msg), "Nie znaleziono reguły.");
     }
     snprintf(location, sizeof(location), "/akcje#cz");
+  } else if (strcmp(action, "ladd") == 0) {
+    char s[16] = {}, d[4] = {}, lv[24] = {}, m[8] = {}, c[8] = {}, a[8] = {}, w[12] = {};
+    post.getValue("w", w, sizeof(w));
+    const char* colon = strchr(w, ':');
+    const int cond = (w[0] && colon) ? atoi(w) : -1;
+    const uint8_t cond_state = colon ? static_cast<uint8_t>(atoi(colon + 1)) : 1;
+    post.getValue("s", s, sizeof(s));
+    post.getValue("d", d, sizeof(d));
+    post.getValue("lv", lv, sizeof(lv));
+    post.getValue("m", m, sizeof(m));
+    post.getValue("c", c, sizeof(c));
+    post.getValue("a", a, sizeof(a));
+    const char* what = strchr(s, ':');
+    int32_t level = 0;
+    int minutes = 0;
+    const bool ok = what && c[0] && measure_parse(lv, &level) && parse_minutes(m, &minutes);
+    if (ok && level_rule_add(atoi(s), atoi(what + 1), static_cast<uint8_t>(atoi(d)), level, minutes, atoi(c), static_cast<uint8_t>(atoi(a)), cond, cond_state) >= 0)
+      snprintf(g_web_msg, sizeof(g_web_msg), "Dodano regułę progu. Bieżąca wartość jest punktem odniesienia.");
+    else snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano reguły progu: sprawdź próg, czas (0-%d min), akcję i warunek; reguła nie może się powtarzać (limit %d).", kLevelMaxMinutes, kMaxLevelRules);
+    snprintf(location, sizeof(location), "/akcje#pr");
+  } else if (strcmp(action, "ldel") == 0 || strcmp(action, "ltog") == 0 || strcmp(action, "ltest") == 0) {
+    LevelRule rule;
+    bool ok = level_rule_get(r, &rule);
+    if (ok && action[1] == 'd') {
+      ok = level_rule_remove(r);
+      snprintf(g_web_msg, sizeof(g_web_msg), ok ? "Usunięto regułę progu." : "Nie usunięto reguły.");
+    } else if (ok && action[2] == 'o') {
+      const bool enable = !(rule.flags & kRuleEnabled);
+      ok = level_rule_set_enabled(r, enable);
+      snprintf(g_web_msg, sizeof(g_web_msg), !ok ? "Nie zapisano reguły." : (enable ? "Włączono regułę progu." : "Wyłączono regułę progu."));
+    } else if (ok) {
+      ok = channel_action_allowed(rule.dst, rule.action) && level_rule_test(r);
+      snprintf(g_web_msg, sizeof(g_web_msg), ok ? "Wykonano akcję reguły (próba)." : "Nie wykonano akcji: kanał reguły jest odłączony.");
+    } else {
+      snprintf(g_web_msg, sizeof(g_web_msg), "Nie znaleziono reguły.");
+    }
+    snprintf(location, sizeof(location), "/akcje#pr");
   } else if (strcmp(action, "copy") == 0) {
     char fv[8] = {};
     post.getValue("from", fv, sizeof(fv));
@@ -2026,7 +2176,8 @@ struct NotifyScratch {
 static void send_notify_rules(httpd_req_t* req, NotifyScratch* x) {
   send(req, "<div class=box id=rg><h3>Reguły powiadomień</h3><p class=muted>Reguły są niezależne od akcji lokalnych: to samo zdarzenie może i wykonać "
             "akcję, i wysłać powiadomienie. Ta sama reguła wysyła najwyżej jedno powiadomienie na minutę. Po restarcie bramki pierwszy stan "
-            "czujnika i pierwszy pomiar są tylko punktem odniesienia i niczego nie wysyłają.</p>");
+            "czujnika i pierwszy pomiar są tylko punktem odniesienia i niczego nie wysyłają. Próg pomiaru może mieć czas trwania: powiadomienie "
+            "przyjdzie dopiero, gdy wartość jest za progiem nieprzerwanie przez podaną liczbę minut (np. moc poniżej 5 W przez 3 min).</p>");
   char* const b = x->b;
   char* const label = x->label;
   constexpr size_t kB = sizeof(x->b), kLabel = sizeof(x->label);
@@ -2104,23 +2255,22 @@ static void send_notify_rules(httpd_req_t* req, NotifyScratch* x) {
   }
   // Progi pomiarów: każda pozycja listy to kanał i mierzona wielkość.
   any = false;
-  static const int kWhat[4] = {kSensorTemperature, kSensorHumidity, kSensorCo2, kSensorPm25};
-  for (int i = 0; i < registry_count(); i++)
-    for (int w : kWhat) any = any || notify_level_allowed(i, w);
+  for (int i = 0; i < registry_count(); i++) any = any || measure_source(i);
   if (any) {
     send(req, kFormStart);
     send_csrf(req);
     send(req, "<input type=hidden name=action value=nadd><input type=hidden name=t value=3><b>Próg pomiaru</b><div class=row><select name=s>");
     for (int i = 0; i < registry_count(); i++) {
-      for (int w : kWhat) {
-        if (!notify_level_allowed(i, w)) continue;
+      for (const int w : kMeasures) {
+        if (!measure_allowed(i, w)) continue;
         channel_label(i, label, kLabel);
-        snprintf(b, kB, "<option value=\"%d:%d\">%s: %s (%s)</option>", i, w, label, notify_measure_name(w), notify_measure_unit(w));
+        snprintf(b, kB, "<option value=\"%d:%d\">%s: %s (%s)</option>", i, w, label, measure_name(w), measure_unit(w));
         send(req, b);
       }
     }
     send(req, "</select><select name=d><option value=1>powyżej</option><option value=2>poniżej</option></select>"
-              "<input name=lv inputmode=decimal required placeholder=\"próg, np. 28,5\" style=\"max-width:140px\">");
+              "<input name=lv inputmode=decimal required placeholder=\"próg, np. 28,5\" style=\"max-width:140px\">"
+              "<input name=m inputmode=numeric placeholder=\"przez ile minut (puste = od razu)\" style=\"max-width:230px\">");
     send_notify_form_end(req);
   }
   if (!any && remote_count() == 0 && !rules_available())
@@ -2254,8 +2404,9 @@ static esp_err_t notify_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
       snprintf(g_web_msg, sizeof(g_web_msg), en ? "Zapisano ustawienia: powiadomienia włączone." : "Zapisano ustawienia: powiadomienia wyłączone.");
     else snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano: czas niedostępności 1-240 min, próg baterii 1-90 %%.");
   } else if (strcmp(action, "nadd") == 0) {
-    char t[4] = {}, s[16] = {}, d[4] = {}, lv[16] = {}, p[4] = {};
+    char t[4] = {}, s[16] = {}, d[4] = {}, lv[24] = {}, p[4] = {}, m[8] = {};
     NotifyRule rule = {};
+    post.getValue("m", m, sizeof(m));
     post.getValue("t", t, sizeof(t));
     post.getValue("s", s, sizeof(s));
     post.getValue("d", d, sizeof(d));
@@ -2277,18 +2428,15 @@ static esp_err_t notify_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
       rule.node = rem ? rem->node : 0;
       rule.event = static_cast<uint8_t>(second);
     } else if (rule.type == kNotifyLevel) {
-      for (char* c = lv; *c; c++)
-        if (*c == ',') *c = '.';
-      char* end = nullptr;
-      const double value = strtod(lv, &end);
-      ok = ok && end != lv && value > -1000.0 && value < 100000.0;
+      int minutes = 0;
+      ok = ok && measure_parse(lv, &rule.level) && parse_minutes(m, &minutes);  // zakres progu sprawdza notify_rule_add
       rule.src = static_cast<uint8_t>(first);
       rule.what = static_cast<uint8_t>(second);
       rule.event = static_cast<uint8_t>(atoi(d));
-      rule.level = static_cast<int32_t>(value * 100.0 + (value >= 0 ? 0.5 : -0.5));
+      rule.minutes = static_cast<uint8_t>(minutes);
     }
     if (ok && notify_rule_add(rule) >= 0) snprintf(g_web_msg, sizeof(g_web_msg), "Dodano regułę powiadomienia. Działa od razu.");
-    else snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano reguły: sprawdź źródło i próg (taka sama reguła nie może istnieć, limit %d reguł).", kMaxNotifyRules);
+    else snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano reguły: sprawdź źródło, próg i czas (0-%d min); taka sama reguła nie może istnieć (limit %d reguł).", kLevelMaxMinutes, kMaxNotifyRules);
     location = "/powiadomienia#rg";
   } else if (strcmp(action, "ndel") == 0) {
     snprintf(g_web_msg, sizeof(g_web_msg), notify_rule_remove(r) ? "Usunięto regułę powiadomienia." : "Nie usunięto reguły.");
@@ -2631,6 +2779,15 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
     if (rule_get(i, &rule))
       sendf(req, "%d: kanał %u zdarzenie %u -> kanał %d: %s, warunek: %d=%u%s\n", i, rule.src, rule.event, rule.dst, action_name(rule.action),
             rule.cond - 1, rule.cond_state, (rule.flags & kRuleEnabled) ? "" : " (wyłączona)");
+  }
+  send(req, "\n=== Reguły progowe ===\n");
+  for (int i = 0; i < level_rule_count(); i++) {
+    LevelRule rule;
+    if (!level_rule_get(i, &rule)) break;
+    char desc[120];
+    level_describe(rule.what, rule.dir, rule.level, rule.minutes, desc, sizeof(desc));
+    sendf(req, "%d: kanał %u: %s -> kanał %d: %s, warunek: %d=%u%s%s\n", i, rule.src, desc, rule.dst, action_name(rule.action), rule.cond - 1, rule.cond_state,
+          (rule.flags & kRuleEnabled) ? "" : " (wyłączona)", level_rule_active(i) || !(rule.flags & kRuleEnabled) ? "" : " (nieaktywna)");
   }
   {
     NotifyConfig push;
@@ -2991,7 +3148,7 @@ class M2sLinks : public Supla::HtmlElement {
  public:
   M2sLinks() : Supla::HtmlElement(Supla::HTML_SECTION_BUTTON_BEFORE) {}
   void send(Supla::WebSender* sender) override {
-    if (remote_count() > 0 || rules_available()) sender->send("<a class=\"wide-link\" href=\"/akcje\">Akcje lokalne (piloty, czujniki)</a>");
+    if (remote_count() > 0 || rules_available()) sender->send("<a class=\"wide-link\" href=\"/akcje\">Akcje lokalne (piloty, czujniki, progi pomiarów)</a>");
     sender->send("<a class=\"wide-link\" href=\"/powiadomienia\">Powiadomienia (Pushover)</a>");
     sender->send("<a class=\"wide-link\" href=\"/mapa\">Mapa sieci Thread</a>");
     sender->send("<a class=\"wide-link\" href=\"/matter\">Matter: urządzenia i parowanie</a>"

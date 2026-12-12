@@ -52,7 +52,7 @@ Reguła łączy zdarzenie z powiadomieniem. Reguły są **niezależne od [akcji 
 | --- | --- |
 | czujnik zalania, ruchu albo otwarcia | wykryto wodę / woda ustąpiła, wykryto ruch / ruch ustał, zamknięto / otwarto |
 | gest pilota | każdy gest pilota BILRESA (np. „I krótko”, „Kanał 2: wciśnięcie”) |
-| próg pomiaru | temperatura, wilgotność, CO2 albo pył PM2.5 powyżej lub poniżej wpisanej wartości |
+| próg pomiaru | temperatura, wilgotność, CO2, pył PM2.5 albo moc czynna, napięcie, natężenie gniazdka z licznikiem energii: powyżej lub poniżej wpisanej wartości, opcjonalnie nieprzerwanie przez podaną liczbę minut |
 
 Każda reguła ma priorytet i opcjonalny własny tekst. Bez własnego tekstu wiadomość zawiera nazwę kanału (albo pilota) i opis zdarzenia, np. „Łazienka: wykryto wodę”. Przy progu pomiaru do tekstu dochodzi zmierzona wartość.
 
@@ -71,7 +71,8 @@ Przy każdej regule są przyciski „Wyślij próbę” (wysyła tekst reguły z
 
 - **Czujnik:** reguła działa w chwili zmiany stanu. Pierwszy stan po starcie bramki jest tylko punktem odniesienia i niczego nie wysyła.
 - **Pilot:** powiadomienie idzie raz na gest. Obrót pokrętła to wiele zdarzeń, więc dla obrotu przyjdzie najwyżej jedno powiadomienie na minutę.
-- **Próg:** powiadomienie idzie w chwili przejścia przez próg. Następne przyjdzie dopiero po powrocie wartości za próg z zapasem: 0,5 °C, 2 % wilgotności, 50 ppm CO2, 2 µg/m³ pyłu. Pierwszy pomiar po starcie bramki albo po włączeniu reguły jest punktem odniesienia: jeśli wartość już jest za progiem, powiadomienie nie przyjdzie. Bramka sprawdza progi co 5 sekund; gdy czujnik nie odpowiada, reguła czeka.
+- **Próg:** powiadomienie idzie w chwili przejścia przez próg. Następne przyjdzie dopiero po powrocie wartości za próg z zapasem (histereza): 0,5 °C, 2 % wilgotności, 50 ppm CO2, 2 µg/m³ pyłu; moc czynna 5 % progu (co najmniej 1 W), napięcie 1 % progu (co najmniej 1 V), natężenie 5 % progu (co najmniej 0,05 A). Pierwszy pomiar po starcie bramki albo po włączeniu reguły jest punktem odniesienia: jeśli wartość już jest za progiem, powiadomienie nie przyjdzie. Bramka sprawdza progi co 5 sekund; gdy urządzenie nie odpowiada, reguła czeka.
+- **Próg z czasem trwania:** pole „przez ile minut” (puste albo 0 = od razu, najwyżej 240). Powiadomienie przyjdzie dopiero, gdy wartość jest za progiem nieprzerwanie przez ten czas, np. „moc poniżej 5 W przez 3 min” jako koniec prania. Jeden odczyt po drugiej stronie progu zeruje odliczanie. Brak pomiaru (urządzenie niedostępne) też je zeruje: po powrocie pomiaru czas liczy się od nowa. Te same zasady mają [akcje z progów pomiarów](akcje-lokalne.md#akcje-z-progów-pomiarów), gdzie próg zamiast powiadomienia wykonuje akcję na kanale.
 - Reguła, której kanał został odłączony albo pilot usunięty, jest nieaktywna.
 
 ## Ograniczenia i limity
@@ -106,6 +107,7 @@ Stan na 12.12.2026, wersja testowa 0.1.27-dev3, bramka na XIAO ESP32-S3.
 | pamięć RAM | sprawdzone krótko po starcie ([Pamięć RAM](../dla-programistow/pamiec.md)); brak pomiaru po wielu godzinach |
 | dostarczenie powiadomienia na telefon z prawdziwymi kluczami | **niesprawdzone** |
 | reguły wyzwolone prawdziwym zdarzeniem (czujnik, gest pilota, próg pomiaru) | **niesprawdzone na sprzęcie** |
+| progi mocy, napięcia i natężenia gniazdka z licznikiem oraz czas trwania „przez ile minut” (dodane później; sprawdzono tylko, że firmware się buduje) | **niesprawdzone na sprzęcie**, także formularz na stronie |
 | zdarzenia bramki (urządzenie niedostępne i powrót, słaba bateria, restart po awarii, nowa wersja) | **niesprawdzone na sprzęcie** |
 | limit 60 na godzinę, ponowienia bez internetu, wstrzymanie na czas aktualizacji | **niesprawdzone na sprzęcie** |
 | polecenia konsoli `m2s push` | **niesprawdzone na sprzęcie** |
