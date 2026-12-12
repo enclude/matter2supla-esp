@@ -41,6 +41,7 @@
 #include "m2s_dump.h"
 #include "m2s_map.h"
 #include "m2s_matter.h"
+#include "m2s_notify.h"
 #include "m2s_pair.h"
 #include "m2s_remote.h"
 #include "m2s_rules.h"
@@ -139,6 +140,7 @@ static void check_update_now() {
           while (q[n] && q[n] != '"' && n < sizeof(g_latest) - 1) n++;
           if (n > 0) { memcpy(g_latest, q, n); g_latest[n] = 0; ok = true; }
         }
+        if (ok && update_available()) notify_on_update(g_latest);  // powiadomienie raz na wersję (pilnuje m2s_notify)
         if (!ok) snprintf(g_check_error, sizeof(g_check_error), "plik version.json bez pola version");
       }
       esp_http_client_cleanup(c);
@@ -218,7 +220,7 @@ static bool actions_visible();
 // stroną (cur = adres strony albo nullptr; nav = false dla strony bez nawigacji, np. ustawiania pierwszego hasła).
 static void send_page_start(httpd_req_t* req, const char* title, const char* cur, const char* extra_head = nullptr, bool nav = true) {
   static const struct { const char* uri; const char* label; } kNav[] = {
-      {"/matter", "Urządzenia"}, {"/akcje", "Akcje"},  {"/mapa", "Mapa"},   {"/logi", "Logi"},        {"/zaawansowane", "Zaawansowane"},
+      {"/matter", "Urządzenia"}, {"/akcje", "Akcje"},  {"/powiadomienia", "Powiadomienia"}, {"/mapa", "Mapa"},   {"/logi", "Logi"},        {"/zaawansowane", "Zaawansowane"},
       {"/kopia", "Kopia"},       {"/ota", "Aktualizacja"}, {"/haslo", "Hasło"}, {"/", "SUPLA i Wi-Fi"},
   };
   send(req, kHeadTitle);
@@ -1320,6 +1322,8 @@ static struct {
   char* b64;
   uint8_t* bin;
 } g_up = {};
+
+bool web_update_busy() { return g_ota_state == 1 || g_up.active; }
 constexpr size_t kUpB64 = 7300, kUpBin = 5500;
 
 static void upload_abort() {
@@ -1896,6 +1900,319 @@ static esp_err_t actions_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cu
   return httpd_resp_send(req, nullptr, 0);
 }
 
+// ------------------------------------------------------------------------------------------------------ /powiadomienia
+// Powiadomienia Pushover: dane konta, zdarzenia bramki i reguły (czujniki, piloty, progi pomiarów). Wysyłkę prowadzi m2s_notify.
+static const char* priority_name(int p) {
+  return p < 0 ? "ciche" : (p == 0 ? "zwykłe" : (p == 1 ? "ważne" : "alarmowe"));
+}
+
+static void send_priority_select(httpd_req_t* req) {
+  send(req, "<select name=p><option value=0>zwykłe</option><option value=-1>ciche (bez dźwięku)</option><option value=1>ważne (omija ciche godziny)</option>"
+            "<option value=2>alarmowe (powtarzane do potwierdzenia)</option></select>");
+}
+
+// Klucz w panelu: tylko cztery ostatnie znaki.
+static void key_tail(const char* key, char* out, size_t size) {
+  const size_t len = strlen(key);
+  if (len < 8) snprintf(out, size, "%s", len ? "ustawiony" : "nie ustawiono");
+  else snprintf(out, size, "kończy się na %s", key + len - 4);
+}
+
+static void send_notify_form_end(httpd_req_t* req) {
+  send(req, "</div><div class=row>");
+  send_priority_select(req);
+  send(req, "<input name=text maxlength=64 placeholder=\"własny tekst (puste = opis zdarzenia)\"></div><button>Dodaj regułę</button></form>");
+}
+
+// Bufory strony w PSRAM: zadanie serwera WWW ma mały stos (6 KB), a strona składa długie fragmenty.
+struct NotifyScratch {
+  char b[1100], label[230], desc[260], esc[520], text[200], name[200], err[220];
+};
+
+static void send_notify_rules(httpd_req_t* req, NotifyScratch* x) {
+  send(req, "<div class=box id=rg><h3>Reguły powiadomień</h3><p class=muted>Reguły są niezależne od akcji lokalnych: to samo zdarzenie może i wykonać "
+            "akcję, i wysłać powiadomienie. Ta sama reguła wysyła najwyżej jedno powiadomienie na minutę. Po restarcie bramki pierwszy stan "
+            "czujnika i pierwszy pomiar są tylko punktem odniesienia i niczego nie wysyłają.</p>");
+  char* const b = x->b;
+  char* const label = x->label;
+  constexpr size_t kB = sizeof(x->b), kLabel = sizeof(x->label);
+  for (int i = 0; i < notify_rule_count(); i++) {
+    NotifyRule r;
+    if (!notify_rule_get(i, &r)) break;
+    char* const desc = x->desc;
+    char* const esc = x->esc;
+    char* const text = x->text;
+    notify_rule_describe(r, desc, sizeof(x->desc));
+    escape_to(esc, sizeof(x->esc), desc);
+    escape_to(text, sizeof(x->text), r.text);
+    const bool on = (r.flags & kNotifyRuleEnabled) != 0;
+    snprintf(b, kB, "<div class=row style=\"align-items:center;flex-wrap:wrap;border-top:1px solid #eee;padding:6px 0\"><div style=\"flex:1 1 260px\">"
+             "<b>%s</b><br><span class=muted>%s%s%s%s</span></div>",
+             esc, priority_name(r.priority), text[0] ? ", tekst: " : "", text,
+             !on ? ", <span class=off>wyłączona</span>" : (notify_rule_active(i) ? "" : ", <span class=off>nieaktywna (brak kanału albo pilota)</span>"));
+    send(req, b);
+    static const char* const kAct[3] = {"ntest", "ntog", "ndel"};
+    const char* const label[3] = {"Wyślij próbę", on ? "Wyłącz" : "Włącz", "Usuń"};
+    for (int k = 0; k < 3; k++) {
+      send(req, k == 2 ? "<form method=post style=\"margin:0\" onsubmit=\"return confirm('Usunąć tę regułę?')\">" : "<form method=post style=\"margin:0\">");
+      send_csrf(req);
+      snprintf(b, kB, "<input type=hidden name=action value=%s><input type=hidden name=r value=%d><button class=\"s%s\">%s</button></form>",
+               kAct[k], i, k == 0 ? "" : " s2", label[k]);
+      send(req, b);
+    }
+    send(req, "</div>");
+  }
+  if (notify_rule_count() >= kMaxNotifyRules) {
+    send(req, "<p class=muted>Osiągnięto limit reguł.</p></div>");
+    return;
+  }
+  static const char kFormStart[] = "<form method=post style=\"border-top:1px solid #eee;margin-top:6px;padding-top:6px\">";
+  // Czujniki dwustanowe: każda pozycja listy to czujnik i zdarzenie.
+  bool any = false;
+  for (int i = 0; i < registry_count(); i++) any = any || rule_source_allowed(i);
+  if (any) {
+    send(req, kFormStart);
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=nadd><input type=hidden name=t value=1><b>Czujnik zalania, ruchu albo otwarcia</b><div class=row><select name=s>");
+    for (int i = 0; i < registry_count(); i++) {
+      if (!rule_source_allowed(i)) continue;
+      channel_label(i, label, kLabel);
+      for (uint8_t ev = kSensorEvOn; ev <= kSensorEvOff; ev++) {
+        snprintf(b, kB, "<option value=\"%d:%u\">%s: %s</option>", i, ev, label, rule_event_name(registry_get(i)->kind, ev));
+        send(req, b);
+      }
+    }
+    send(req, "</select>");
+    send_notify_form_end(req);
+  }
+  // Piloty: każda pozycja listy to pilot i gest.
+  if (remote_count() > 0) {
+    send(req, kFormStart);
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=nadd><input type=hidden name=t value=2><b>Gest pilota</b><div class=row><select name=s>");
+    for (int r = 0; r < remote_count(); r++) {
+      const Remote* rem = remote_get(r);
+      if (!rem) continue;
+      char* const name = x->name;
+      escape_to(name, sizeof(x->name), rem->name);
+      snprintf(b, kB, "<optgroup label=\"Pilot %d%s%s\">", r + 1, name[0] ? ": " : "", name);
+      send(req, b);
+      for (int g = 0; g < remote_gesture_count(rem->type); g++) {
+        char gn[64];
+        remote_gesture_name(rem->type, g, gn, sizeof(gn));
+        snprintf(b, kB, "<option value=\"%d:%d\">%s</option>", r, g, gn);
+        send(req, b);
+      }
+      send(req, "</optgroup>");
+    }
+    send(req, "</select>");
+    send_notify_form_end(req);
+  }
+  // Progi pomiarów: każda pozycja listy to kanał i mierzona wielkość.
+  any = false;
+  static const int kWhat[4] = {kSensorTemperature, kSensorHumidity, kSensorCo2, kSensorPm25};
+  for (int i = 0; i < registry_count(); i++)
+    for (int w : kWhat) any = any || notify_level_allowed(i, w);
+  if (any) {
+    send(req, kFormStart);
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=nadd><input type=hidden name=t value=3><b>Próg pomiaru</b><div class=row><select name=s>");
+    for (int i = 0; i < registry_count(); i++) {
+      for (int w : kWhat) {
+        if (!notify_level_allowed(i, w)) continue;
+        channel_label(i, label, kLabel);
+        snprintf(b, kB, "<option value=\"%d:%d\">%s: %s (%s)</option>", i, w, label, notify_measure_name(w), notify_measure_unit(w));
+        send(req, b);
+      }
+    }
+    send(req, "</select><select name=d><option value=1>powyżej</option><option value=2>poniżej</option></select>"
+              "<input name=lv inputmode=decimal required placeholder=\"próg, np. 28,5\" style=\"max-width:140px\">");
+    send_notify_form_end(req);
+  }
+  if (!any && remote_count() == 0 && !rules_available())
+    send(req, "<p>Brak czujników i pilotów, dla których można dodać regułę. Zdarzenia bramki (wyżej) działają bez reguł.</p>");
+  send(req, "</div>");
+}
+
+static esp_err_t notify_get(httpd_req_t* req, void*) {
+  NotifyConfig cfg;
+  NotifyStatus st;
+  notify_get_config(&cfg);
+  notify_status(&st);
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  send_page_start(req, "powiadomienia", "/powiadomienia", st.sending || st.queued > 0 ? "<meta http-equiv=refresh content=3>" : nullptr);
+  if (g_web_msg[0]) {
+    send(req, strncmp(g_web_msg, "Nie ", 4) == 0 ? "<div class=box><p class=err>" : "<div class=box><p class=ok>");
+    send_escaped(req, g_web_msg);
+    send(req, "</p></div>");
+    g_web_msg[0] = 0;
+  }
+  NotifyScratch* x = static_cast<NotifyScratch*>(heap_caps_malloc(sizeof(NotifyScratch), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!x) {
+    send(req, "<div class=box><p class=err>Brak pamięci.</p></div></main></body></html>");
+    return httpd_resp_send_chunk(req, nullptr, 0);
+  }
+  char* const b = x->b;
+  constexpr size_t kB = sizeof(x->b);
+  char tok[40], usr[40];
+  key_tail(cfg.token, tok, sizeof(tok));
+  key_tail(cfg.user, usr, sizeof(usr));
+  memset(cfg.token, 0, sizeof(cfg.token));
+  memset(cfg.user, 0, sizeof(cfg.user));
+  send(req, "<div class=box><h3>Konto Pushover</h3><p class=muted>Bramka wysyła powiadomienia na telefon przez usługę Pushover (pushover.net). "
+            "Załóż konto, zainstaluj aplikację Pushover na telefonie, a na stronie pushover.net utwórz aplikację (Create an Application/API Token). "
+            "Wpisz niżej jej klucz (API Token) i swój klucz użytkownika (User Key). Powiadomienia wymagają internetu; sterowanie lokalne działa bez niego. "
+            "Klucze są zapisane w bramce i trafiają do kopii zapasowej.</p>");
+  snprintf(b, kB, "<p>Klucz aplikacji: <b>%s</b>. Klucz użytkownika: <b>%s</b>. Urządzenie: <b>%s</b>.</p>", tok, usr, cfg.device[0] ? cfg.device : "wszystkie");
+  send(req, b);
+  send(req, "<form method=post autocomplete=off>");
+  send_csrf(req);
+  snprintf(b, kB, "<input type=hidden name=action value=acct><div class=row>"
+           "<input type=password name=tok maxlength=30 autocomplete=new-password placeholder=\"klucz aplikacji (30 znaków)%s\">"
+           "<input type=password name=usr maxlength=30 autocomplete=new-password placeholder=\"klucz użytkownika albo grupy%s\"></div>"
+           "<div class=row><input name=dev maxlength=25 value=\"%s\" placeholder=\"nazwa urządzenia w Pushover (puste = wszystkie)\"></div>"
+           "<button>Zapisz dane konta</button></form>",
+           notify_configured() ? "; puste = bez zmiany" : "", notify_configured() ? "; puste = bez zmiany" : "", cfg.device);
+  send(req, b);
+  if (notify_configured()) {
+    send(req, "<div class=row style=\"margin-top:8px\"><form method=post style=\"margin:0\">");
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=test><button class=s>Wyślij wiadomość próbną</button></form>"
+              "<form method=post style=\"margin:0\" onsubmit=\"return confirm('Usunąć klucze Pushover z bramki?')\">");
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=clear><button class=\"s s2\">Usuń dane konta</button></form></div>");
+  }
+  send(req, "<p id=st>");
+  if (st.sending || st.queued > 0) send(req, "Trwa wysyłanie...");
+  else if (!st.has_last) send(req, "<span class=muted>Od startu bramki nie wysłano jeszcze żadnej wiadomości.</span>");
+  else {
+    char when[40];
+    if (st.last_ago_s < 120) snprintf(when, sizeof(when), "%u s temu", (unsigned)st.last_ago_s);
+    else snprintf(when, sizeof(when), "%u min temu", (unsigned)(st.last_ago_s / 60));
+    if (st.last_ok) snprintf(b, kB, "<span class=ok>Ostatnia wysyłka (%s): przyjęta przez Pushover.</span>", when);
+    else {
+      char* const err = x->err;
+      escape_to(err, sizeof(x->err), st.last_error);
+      snprintf(b, kB, "<span class=err>Ostatnia wysyłka (%s) nieudana: %s.</span>", when, err);
+    }
+    send(req, b);
+  }
+  if (st.blocked) send(req, " <b>Pushover odrzucił dane konta: wysyłka jest wstrzymana, dopóki nie poprawisz kluczy albo wiadomość próbna nie przejdzie.</b>");
+  snprintf(b, kB, "<br><span class=muted>Od startu bramki: wysłane %u, nieudane %u, pominięte %u.</span></p></div>", (unsigned)st.sent, (unsigned)st.failed,
+           (unsigned)st.dropped);
+  send(req, b);
+
+  send(req, "<div class=box><h3>Ustawienia i zdarzenia bramki</h3><form method=post>");
+  send_csrf(req);
+  snprintf(b, kB, "<input type=hidden name=action value=opts>"
+           "<p><label class=cb><input type=checkbox name=en%s><b>Powiadomienia włączone</b></label></p>"
+           "<p><label class=cb><input type=checkbox name=e1%s>urządzenie niedostępne (i jego powrót)</label> po "
+           "<input name=om inputmode=numeric value=%u style=\"width:70px;display:inline-block\"> min</p>"
+           "<p><label class=cb><input type=checkbox name=e2%s>słaba bateria czujnika albo pilota</label> od "
+           "<input name=bp inputmode=numeric value=%u style=\"width:70px;display:inline-block\"> %% w dół</p>"
+           "<p><label class=cb><input type=checkbox name=e4%s>restart bramki po awarii</label></p>"
+           "<p><label class=cb><input type=checkbox name=e8%s>dostępna nowa wersja firmware</label></p>"
+           "<button>Zapisz ustawienia</button></form>"
+           "<p class=muted>Urządzenie niedostępne: liczy się brak połączenia z bramką przez podany czas (1-240 min); przez pierwsze 5 minut po starcie "
+           "bramki nic nie jest zgłaszane. Limit: najwyżej 30 powiadomień na godzinę.</p></div>",
+           cfg.enabled ? " checked" : "", (cfg.events & kNotifyEvOffline) ? " checked" : "", cfg.offline_min, (cfg.events & kNotifyEvBattery) ? " checked" : "",
+           cfg.battery_pct, (cfg.events & kNotifyEvCrash) ? " checked" : "", (cfg.events & kNotifyEvUpdate) ? " checked" : "");
+  send(req, b);
+  send_notify_rules(req, x);
+  heap_caps_free(x);
+  send(req, "</main></body></html>");
+  return httpd_resp_send_chunk(req, nullptr, 0);
+}
+
+static esp_err_t notify_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, void*) {
+  char action[16] = {}, rv[8] = {};
+  post.getValue("action", action, sizeof(action));
+  post.getValue("r", rv, sizeof(rv));
+  const int r = rv[0] ? atoi(rv) : -1;
+  const char* location = "/powiadomienia";
+  if (strcmp(action, "acct") == 0) {
+    char tok[40] = {}, usr[40] = {}, dev[40] = {};
+    post.getValue("tok", tok, sizeof(tok));
+    post.getValue("usr", usr, sizeof(usr));
+    const bool has_dev = post.getValue("dev", dev, sizeof(dev));
+    if (!notify_configured() && (!tok[0] || !usr[0])) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano: podaj klucz aplikacji i klucz użytkownika.");
+    else if (notify_set_account(tok[0] ? tok : nullptr, usr[0] ? usr : nullptr, has_dev ? dev : ""))
+      snprintf(g_web_msg, sizeof(g_web_msg), "Zapisano dane konta. Wyślij wiadomość próbną, żeby je sprawdzić.");
+    else snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano: klucze mają dokładnie 30 liter i cyfr, a nazwa urządzenia do 25 znaków (litery, cyfry, _ i -).");
+    memset(tok, 0, sizeof(tok));
+    memset(usr, 0, sizeof(usr));
+  } else if (strcmp(action, "clear") == 0) {
+    snprintf(g_web_msg, sizeof(g_web_msg), notify_clear_account() ? "Usunięto dane konta Pushover." : "Nie usunięto danych konta (błąd zapisu).");
+  } else if (strcmp(action, "test") == 0) {
+    snprintf(g_web_msg, sizeof(g_web_msg), notify_test(-1) ? "Wiadomość próbna w drodze; wynik pojawi się niżej." : "Nie wysłano: brak danych konta albo pełna kolejka.");
+    location = "/powiadomienia#st";
+  } else if (strcmp(action, "opts") == 0) {
+    char v[8] = {}, om[8] = {}, bp[8] = {};
+    uint8_t events = 0;
+    const bool en = post.getValue("en", v, sizeof(v));
+    if (post.getValue("e1", v, sizeof(v))) events |= kNotifyEvOffline;
+    if (post.getValue("e2", v, sizeof(v))) events |= kNotifyEvBattery;
+    if (post.getValue("e4", v, sizeof(v))) events |= kNotifyEvCrash;
+    if (post.getValue("e8", v, sizeof(v))) events |= kNotifyEvUpdate;
+    post.getValue("om", om, sizeof(om));
+    post.getValue("bp", bp, sizeof(bp));
+    if (notify_set_options(en, events, atoi(om), atoi(bp)))
+      snprintf(g_web_msg, sizeof(g_web_msg), en ? "Zapisano ustawienia: powiadomienia włączone." : "Zapisano ustawienia: powiadomienia wyłączone.");
+    else snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano: czas niedostępności 1-240 min, próg baterii 1-90 %%.");
+  } else if (strcmp(action, "nadd") == 0) {
+    char t[4] = {}, s[16] = {}, d[4] = {}, lv[16] = {}, p[4] = {};
+    NotifyRule rule = {};
+    post.getValue("t", t, sizeof(t));
+    post.getValue("s", s, sizeof(s));
+    post.getValue("d", d, sizeof(d));
+    post.getValue("lv", lv, sizeof(lv));
+    post.getValue("p", p, sizeof(p));
+    char text[200] = {};
+    post.getValue("text", text, sizeof(text));
+    clean_name(text, rule.text, sizeof(rule.text));  // za długi tekst jest skracany na granicy znaku
+    const char* colon = strchr(s, ':');
+    const int first = atoi(s), second = colon ? atoi(colon + 1) : -1;
+    rule.type = static_cast<uint8_t>(atoi(t));
+    rule.priority = static_cast<int8_t>(atoi(p));
+    bool ok = colon && first >= 0 && second >= 0;
+    if (rule.type == kNotifySensor) {
+      rule.src = static_cast<uint8_t>(first);
+      rule.event = static_cast<uint8_t>(second);
+    } else if (rule.type == kNotifyRemote) {
+      const Remote* rem = remote_get(first);
+      rule.node = rem ? rem->node : 0;
+      rule.event = static_cast<uint8_t>(second);
+    } else if (rule.type == kNotifyLevel) {
+      for (char* c = lv; *c; c++)
+        if (*c == ',') *c = '.';
+      char* end = nullptr;
+      const double value = strtod(lv, &end);
+      ok = ok && end != lv && value > -1000.0 && value < 100000.0;
+      rule.src = static_cast<uint8_t>(first);
+      rule.what = static_cast<uint8_t>(second);
+      rule.event = static_cast<uint8_t>(atoi(d));
+      rule.level = static_cast<int32_t>(value * 100.0 + (value >= 0 ? 0.5 : -0.5));
+    }
+    if (ok && notify_rule_add(rule) >= 0) snprintf(g_web_msg, sizeof(g_web_msg), "Dodano regułę powiadomienia. Działa od razu.");
+    else snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano reguły: sprawdź źródło i próg (taka sama reguła nie może istnieć, limit %d reguł).", kMaxNotifyRules);
+    location = "/powiadomienia#rg";
+  } else if (strcmp(action, "ndel") == 0) {
+    snprintf(g_web_msg, sizeof(g_web_msg), notify_rule_remove(r) ? "Usunięto regułę powiadomienia." : "Nie usunięto reguły.");
+    location = "/powiadomienia#rg";
+  } else if (strcmp(action, "ntog") == 0) {
+    NotifyRule rule;
+    const bool enable = notify_rule_get(r, &rule) && !(rule.flags & kNotifyRuleEnabled);
+    if (notify_rule_set_enabled(r, enable)) snprintf(g_web_msg, sizeof(g_web_msg), enable ? "Włączono regułę powiadomienia." : "Wyłączono regułę powiadomienia.");
+    else snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano reguły.");
+    location = "/powiadomienia#rg";
+  } else if (strcmp(action, "ntest") == 0) {
+    snprintf(g_web_msg, sizeof(g_web_msg), notify_test(r) ? "Powiadomienie reguły w drodze (próba); wynik pojawi się wyżej." : "Nie wysłano: brak danych konta albo pełna kolejka.");
+  }
+  httpd_resp_set_status(req, "303 See Other");
+  httpd_resp_set_hdr(req, "Location", location);
+  return httpd_resp_send(req, nullptr, 0);
+}
+
 // ------------------------------------------------------------------------------------------------------------- /mapa
 // Mapa sieci Thread: dane zbiera m2s_map (diagnostyka sieci), strona pobiera je jako JSON i rysuje tabelę.
 
@@ -2221,6 +2538,28 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
       sendf(req, "%d: kanał %u zdarzenie %u -> kanał %d: %s%s\n", i, rule.src, rule.event, rule.dst, action_name(rule.action),
             (rule.flags & kRuleEnabled) ? "" : " (wyłączona)");
   }
+  {
+    NotifyConfig push;
+    NotifyStatus ps;
+    notify_get_config(&push);
+    notify_status(&ps);
+    memset(push.token, 0, sizeof(push.token));  // kluczy konta nie ma w danych diagnostycznych
+    memset(push.user, 0, sizeof(push.user));
+    send(req, "\n=== Powiadomienia (Pushover) ===\n");
+    sendf(req, "dane konta: %s, %s, zdarzenia bramki 0x%02x, niedostępne po %u min, bateria do %u%%\n", notify_configured() ? "są" : "brak",
+          push.enabled ? "włączone" : "wyłączone", push.events, push.offline_min, push.battery_pct);
+    sendf(req, "wysłane %u, nieudane %u, pominięte %u, w kolejce %d%s\n", (unsigned)ps.sent, (unsigned)ps.failed, (unsigned)ps.dropped, ps.queued,
+          ps.blocked ? ", WSTRZYMANE (Pushover odrzucił dane konta)" : "");
+    if (ps.has_last) sendf(req, "ostatnia wysyłka %u s temu: HTTP %d %s\n", (unsigned)ps.last_ago_s, ps.last_http, ps.last_error);
+    for (int i = 0; i < notify_rule_count(); i++) {
+      NotifyRule nr;
+      if (!notify_rule_get(i, &nr)) break;
+      char desc[260];
+      notify_rule_describe(nr, desc, sizeof(desc));
+      sendf(req, "%d: %s, priorytet %d%s%s, tekst \"%s\"\n", i, desc, nr.priority, (nr.flags & kNotifyRuleEnabled) ? "" : " (wyłączona)",
+            notify_rule_active(i) || !(nr.flags & kNotifyRuleEnabled) ? "" : " (nieaktywna)", nr.text);
+    }
+  }
 
   MapResult* m = static_cast<MapResult*>(heap_caps_malloc(sizeof(MapResult), MALLOC_CAP_SPIRAM));
   if (m) {
@@ -2296,6 +2635,15 @@ static esp_err_t dev_private_get(httpd_req_t* req, void*) {
   for (const char* s : fixed) item(s);
   for (int i = 0; i < registry_count(); i++) item(channel_name(i));
   for (int r = 0; r < remote_count(); r++) item(remote_get(r) ? remote_get(r)->name : nullptr);
+  NotifyConfig push;
+  notify_get_config(&push);
+  item(push.token);
+  item(push.user);
+  item(push.device);
+  for (int i = 0; i < notify_rule_count(); i++) {
+    NotifyRule nr;
+    if (notify_rule_get(i, &nr)) item(nr.text);
+  }
   send(req, "]");
   return httpd_resp_send_chunk(req, nullptr, 0);
 }
@@ -2550,6 +2898,7 @@ class M2sLinks : public Supla::HtmlElement {
   M2sLinks() : Supla::HtmlElement(Supla::HTML_SECTION_BUTTON_BEFORE) {}
   void send(Supla::WebSender* sender) override {
     if (remote_count() > 0 || rules_available()) sender->send("<a class=\"wide-link\" href=\"/akcje\">Akcje lokalne (piloty, czujniki)</a>");
+    sender->send("<a class=\"wide-link\" href=\"/powiadomienia\">Powiadomienia (Pushover)</a>");
     sender->send("<a class=\"wide-link\" href=\"/mapa\">Mapa sieci Thread</a>");
     sender->send("<a class=\"wide-link\" href=\"/matter\">Matter: urządzenia i parowanie</a>"
                  "<a class=\"wide-link\" href=\"/ota\">Aktualizacja firmware</a>"
@@ -2564,6 +2913,7 @@ static Supla::EspIdfWebServer::CustomPage g_page_jsqr;
 static Supla::EspIdfWebServer::CustomPage g_page_haslo;
 static Supla::EspIdfWebServer::CustomPage g_page_advanced;
 static Supla::EspIdfWebServer::CustomPage g_page_actions;
+static Supla::EspIdfWebServer::CustomPage g_page_notify;
 static Supla::EspIdfWebServer::CustomPage g_page_logs;
 static Supla::EspIdfWebServer::CustomPage g_page_logs_txt;
 static Supla::EspIdfWebServer::CustomPage g_page_map;
@@ -2603,6 +2953,10 @@ void web_register(Supla::EspIdfWebServer* server) {
   g_page_actions.postHandler = actions_post;
   g_page_actions.factoryDefaultPolicy = Supla::EspIdfWebServer::CustomPageFactoryDefaultPolicy::AllowWithoutPassword;
   if (!server->registerCustomPage(&g_page_actions)) ESP_LOGW(TAG, "nie zarejestrowano /akcje");
+  g_page_notify.uri = "/powiadomienia";
+  g_page_notify.getHandler = notify_get;
+  g_page_notify.postHandler = notify_post;
+  if (!server->registerCustomPage(&g_page_notify)) ESP_LOGW(TAG, "nie zarejestrowano /powiadomienia");
   g_page_logs.uri = "/logi";
   g_page_logs.getHandler = logs_get;
   if (!server->registerCustomPage(&g_page_logs)) ESP_LOGW(TAG, "nie zarejestrowano /logi");

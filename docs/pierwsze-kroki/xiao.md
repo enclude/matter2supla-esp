@@ -1,6 +1,6 @@
 # Seeed Studio XIAO ESP32-S3 i XIAO ESP32-C6
 
-Bramkę można zbudować na dwóch płytkach XIAO: **XIAO ESP32-S3** jako bramka i **XIAO ESP32-C6** jako radio Thread. Obie mają te same listwy, więc da się je złożyć jedna na drugiej bez przewodów danych. Każdą z nich można też łączyć z płytkami DevKitC (XIAO S3 z radiem na C5 albo C6-DevKitC, XIAO C6 z bramką na S3-DevKitC); piny są w [okablowanie.md](okablowanie.md).
+Bramkę można zbudować na dwóch płytkach XIAO: **XIAO ESP32-S3** jako bramka i **XIAO ESP32-C6** jako radio Thread. Obie mają te same listwy, więc da się je złożyć jedna na drugiej bez przewodów danych. Każdą z nich można też łączyć z płytkami DevKitC (XIAO S3 z radiem na C5 albo C6-DevKitC, XIAO C6 z bramką na S3-DevKitC); piny są na stronie [Okablowanie i zasilanie](okablowanie.md).
 
 Stan na 11.12.2026: sprawdzone na jednym egzemplarzu każdej płytki, zakres w sekcji [Stan sprawdzenia](#stan-sprawdzenia).
 
@@ -34,7 +34,7 @@ Bez anteny bramka łączy się z siecią i dostaje adres, ale panel ładuje się
 | ceramiczna na płytce | zwykły obraz C6 (`ot_rcp-esp32c6-uart.bin`); rozpoznaje XIAO po rezystorach na GPIO3 i GPIO14 | `XIAO ESP32-C6: antena na plytce wlaczona (GPIO3=0, GPIO14=0)` |
 | zewnętrzna w gnieździe u.FL | osobny obraz (`ot_rcp-esp32c6-uart-xiao-ext.bin`), bo wyboru anteny nie da się wykryć | `XIAO ESP32-C6: antena zewnetrzna u.FL (GPIO3=0, GPIO14=1)` |
 
-**Zmiana anteny z panelu bramki.** Antenę radia da się też przełączyć bez ponownego wgrywania: panel, zakładka „Zaawansowane”, sekcja „Antena radia Thread” (widoczna, gdy radio zgłasza płytkę z przełącznikiem antenowym; obraz radia dopisuje model płytki do swojej wersji, np. `; m2s board=xiao-esp32c6 ant`, a pełny napis jest w diagnostyce `/dev`. Radio C6 ze starszym obrazem modelu nie podaje, więc sekcja jest wtedy pokazywana dla każdego ESP32-C6). Do wyboru: „Bez zmian” (decyduje wgrany obraz, jak w tabeli wyżej), „Wewnętrzna” i „Zewnętrzna (gniazdo u.FL)”. Bramka zapisuje wybór u siebie i wysyła go radiu po każdym swoim starcie oraz od razu po zapisaniu; radio potwierdza go w banerze dopiskiem `wybor z bramki`. Wybór z panelu ma pierwszeństwo przed obrazem (działa w obu obrazach C6), a po powrocie do „Bez zmian” obraz decyduje ponownie od następnego włączenia zasilania radia. Wymaga obrazu radia zbudowanego po 11.12.2026; starszy obraz i płytki C6 inne niż XIAO odrzucają polecenie i pracują dalej bez zmian. Stan na 11.12.2026: sprawdzone na kanapce XIAO S3 + XIAO C6 według banera radia (domyślnie antena na płytce, po wyborze w panelu u.FL i z powrotem, bez restartu bramki i radia) oraz to, że bramka z radiem na starszym obrazie pracuje po zapisaniu wyboru bez zakłóceń. Zasięg na każdej z anten nie był mierzony.
+**Zmiana anteny z panelu bramki.** Antenę radia da się też przełączyć bez ponownego wgrywania: panel, zakładka „Zaawansowane”, sekcja „Antena radia Thread” (widoczna, gdy radio zgłasza płytkę z przełącznikiem antenowym; obraz radia dopisuje model płytki do swojej wersji, np. `; m2s board=xiao-esp32c6 ant`, a pełny napis jest w diagnostyce `/dev`. Radio C6 ze starszym obrazem modelu nie podaje, więc sekcja jest wtedy pokazywana dla każdego ESP32-C6). Do wyboru: „Bez zmian (decyduje wgrany obraz radia)” (jak w tabeli wyżej), „Wewnętrzna (ceramiczna na płytce)” i „Zewnętrzna (gniazdo u.FL)”; wybór zatwierdza przycisk „Zapisz antenę”. Bramka zapisuje wybór u siebie i wysyła go radiu po każdym swoim starcie oraz od razu po zapisaniu; radio potwierdza go w banerze dopiskiem `wybor z bramki`. Wybór z panelu ma pierwszeństwo przed obrazem (działa w obu obrazach C6), a po powrocie do „Bez zmian” obraz decyduje ponownie od następnego włączenia zasilania radia. Wymaga obrazu radia zbudowanego po 11.12.2026; starszy obraz i płytki C6 inne niż XIAO odrzucają polecenie i pracują dalej bez zmian. Stan na 11.12.2026: sprawdzone na kanapce XIAO S3 + XIAO C6 według banera radia (domyślnie antena na płytce, po wyborze w panelu u.FL i z powrotem, bez restartu bramki i radia) oraz to, że bramka z radiem na starszym obrazie pracuje po zapisaniu wyboru bez zakłóceń. Zasięg na każdej z anten nie był mierzony.
 
 Zwykły obraz na innych płytkach C6 (np. DevKitC) niczego nie zmienia: po próbie rozpoznania GPIO3 i GPIO14 zostają wejściami. Obrazu z anteną zewnętrzną nie wgrywaj na inne płytki C6, bo ustawia oba piny jako wyjścia bez sprawdzania płytki.
 
@@ -42,12 +42,12 @@ Zwykły obraz na innych płytkach C6 (np. DevKitC) niczego nie zmienia: po prób
 
 | Płytka | Plik | Skąd |
 | --- | --- | --- |
-| XIAO ESP32-S3, pierwsze wgranie | `gateway-esp32s3-xiao.bin` (od adresu 0) | wydanie GitHub, strona wgrywania (przycisk „XIAO ESP32-S3 (8 MB)”) |
+| XIAO ESP32-S3, pierwsze wgranie | `gateway-esp32s3-xiao.bin` (od adresu 0) | wydanie GitHub, strona wgrywania (przycisk „Wgraj bramkę na XIAO ESP32-S3 (8 MB)”) |
 | XIAO ESP32-S3, aktualizacje | `gateway-esp32s3-app.bin`, ten sam plik co dla DevKitC | panel bramki (`/ota`) |
 | XIAO ESP32-C6, antena na płytce | `ot_rcp-esp32c6-uart.bin` (od adresu 0) | strona wgrywania, krok 1, antena „wewnętrzna” |
 | XIAO ESP32-C6, antena zewnętrzna | `ot_rcp-esp32c6-uart-xiao-ext.bin` (od adresu 0) | strona wgrywania, krok 1, antena „zewnętrzna (gniazdo u.FL)” |
 
-Obraz XIAO S3 różni się od obrazu DevKitC tylko bootloaderem (nagłówek 8 MB flash) i tabelą partycji (`gateway/partitions_m2s_xiao.csv`: sloty aplikacji po 3,875 MB zamiast 4 MB, zrzut awarii od `0x7F0000`). Aplikacja jest ta sama. Firmware rozpoznaje XIAO po rozmiarze slotu aplikacji i wybiera piny do radia (`gateway/main/m2s_board.cpp`), dlatego plik aktualizacji jest jeden dla obu płytek. Budowa (`scripts/build-gateway.sh`) kończy się błędem, gdy aplikacja nie mieści się w slocie XIAO; w wersji 0.1.22 zajmuje 3,19 MB, zostaje 21%.
+Obraz XIAO S3 różni się od obrazu DevKitC tylko bootloaderem (nagłówek 8 MB flash) i tabelą partycji (`gateway/partitions_m2s_xiao.csv`: sloty aplikacji po 3,875 MiB (4 063 232 B) zamiast 4 MiB, zrzut awarii od `0x7F0000`). Aplikacja jest ta sama. Firmware rozpoznaje XIAO po rozmiarze slotu aplikacji i wybiera piny do radia (`gateway/main/m2s_board.cpp`), dlatego plik aktualizacji jest jeden dla obu płytek. Budowa (`scripts/build-gateway.sh`) wypisuje, ile slotu XIAO zostaje wolne, i kończy się błędem, gdy aplikacja się w nim nie mieści. W wersji 0.1.26 aplikacja ma 3 201 232 B, czyli zostaje 21 % slotu.
 
 - **Obrazu DevKitC nie wgrywaj na XIAO S3:** nagłówek mówi o 16 MB flash, płytka ma 8 MB, firmware nie wystartuje.
 - Obraz XIAO wgrany na DevKitC wystartuje, ale będzie szukał radia na GPIO6/GPIO5.
@@ -115,7 +115,7 @@ UART 460800 bodów, jak przy pozostałych płytkach. Po stronie C6 to piny zwyk�
 
 ### Kanapka
 
-![Kanapka XIAO ESP32-S3 i XIAO ESP32-C6: piny listew widziane z góry](https://github.com/enclude/matter2supla-esp/blob/main/webflasher/site/xiao-kanapka.svg)
+![Kanapka XIAO ESP32-S3 i XIAO ESP32-C6: piny listew widziane z góry](https://matter2supla-esp.zjawa.tech/xiao-kanapka.svg)
 
 Rysunek pokazuje obie płytki naraz (leżą jedna na drugiej): przy każdym pinie jest GPIO bramki i GPIO radia. Ten sam rysunek jest na stronie wgrywania (krok 3).
 
@@ -142,9 +142,9 @@ I (2705) chip[DL]: OpenThread started: OK
 I (3344) wifi:security: WPA2-PSK, phy: bgn, rssi: -50, ...
 ```
 
-- Bez radia zamiast dwóch linii OpenThread jest `Failed to reset co-processor!` i tryb ratunkowy ([okablowanie.md](okablowanie.md#gdy-radio-nie-odpowiada-tryb-ratunkowy)); strona ratunkowa podaje piny D5/D4.
+- Bez radia zamiast dwóch linii OpenThread jest `Failed to reset co-processor!` i tryb ratunkowy ([Gdy radio nie odpowiada](okablowanie.md#gdy-radio-nie-odpowiada-tryb-ratunkowy)); strona ratunkowa podaje piny D5/D4.
 - `rssi` gorsze niż ok. -80 dBm przy routerze w pobliżu oznacza brak albo niedociśniętą antenę bramki.
-- Baner radia (port USB XIAO C6, przy starcie i co 10 s) podaje piny i wybraną antenę; liczniki zboczy rosną, gdy bramka rozmawia z radiem ([faq.md](../instrukcja/rozwiazywanie-problemow.md#skąd-wiem-że-radio-w-ogóle-działa)).
+- Baner radia (port USB XIAO C6, przy starcie i co 10 s) podaje piny i wybraną antenę; liczniki zboczy rosną, gdy bramka rozmawia z radiem ([Skąd wiem, że radio w ogóle działa?](../instrukcja/rozwiazywanie-problemow.md#skąd-wiem-że-radio-w-ogóle-działa)).
 
 ## Stan sprawdzenia
 

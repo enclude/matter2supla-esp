@@ -35,7 +35,7 @@ Wycięcia w górnej krawędzi płytki zostawiają wolną strefę pod antenami ob
 | 5V (J1.21) | 5V (J1.14) | zasilanie z szyny przez SS34 |
 | GND | GND | wspólna masa |
 
-Wgrywanie `ot_rcp` na C5 przez S3 (przyszła funkcja): GPIO5 w dół, impuls GPIO4 w dół i puszczenie, po ok. 100 ms puszczenie GPIO5. **GPIO4 i GPIO5 trzeba w firmware S3 ustawić jako wyjścia typu open-drain (lub wejścia w stanie spoczynku)**, inaczej wymuszą stan na C5. Dziś firmware bramki używa tylko GPIO4: przy starcie i po awarii radia podaje na RST krótki impuls zerujący, wyjściem typu open-drain (`M2S_C5_RST_GPIO` w `gateway/main/app_main.cpp`). GPIO5 nie jest używany.
+Wgrywanie `ot_rcp` na C5 przez S3 (przyszła funkcja): GPIO5 w dół, impuls GPIO4 w dół i puszczenie, po ok. 100 ms puszczenie GPIO5. **GPIO4 i GPIO5 trzeba w firmware S3 ustawić jako wyjścia typu open-drain (lub wejścia w stanie spoczynku)**, inaczej wymuszą stan na C5. Dziś firmware bramki używa tylko GPIO4: przy starcie i po awarii radia podaje na RST krótki impuls zerujący, wyjściem typu open-drain (`m2s_c5_reset()` w `gateway/main/app_main.cpp`, pin `radio_rst_gpio` z `gateway/main/m2s_board.cpp`). GPIO5 nie jest używany.
 
 ## Zamawianie w JLCPCB (z montażem)
 

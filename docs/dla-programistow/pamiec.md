@@ -1,36 +1,73 @@
-# Pamięć RAM na ESP32-S3 (stan 2026-11-29)
+# Pamięć RAM
 
-Pomiar komendą `matter esp diagnostics mem-dump` i `matter esp m2s memtest` (S3 DevKitC-1 N16R8, ESP-Matter 1.6, ESP-IDF 5.5.5). Uwaga z 2026-12-10: polecenia `m2s memtest` nie ma w obecnym firmware; raport pamięci daje `m2s mem` (niżej, pomiar 2026-12-05).
-Konfiguracja: Matter (kontroler) + OpenThread i border router (radio na C5 jako RCP) + BLE + Wi-Fi sta+softAP + klient SUPLA z dwoma kanałami (przekaźnik i licznik).
+Bramka pracuje na ESP32-S3 z 8 MB PSRAM (N16R8 albo XIAO ESP32-S3). Ograniczeniem jest pamięć wewnętrzna (ok. 340 KB sterty), bo część rzeczy nie może leżeć w PSRAM: stosy zadań, które dotykają flash, bufory Wi-Fi i wszystko, co wymaga DMA.
 
-| Stan | Wolna pamięć wewnętrzna | Minimum od startu | Największy blok |
-| --- | --- | --- | --- |
-| Matter + Thread + BR, bez SUPLA, 1 węzeł | 129 KB | 104 KB | 64 KB |
-| + klient SUPLA (2 kanały) | 115 KB | 93 KB | 53 KB |
-| + serwer HTTP (esp_http_server, 8 KB stosu, 4 gniazda) | 106 KB | 90 KB | 45 KB |
+## Stan bieżący
 
-Wnioski:
-- Klient SUPLA kosztuje ok. 14 KB, goły serwer HTTP ok. 10 KB (zwalniane po zatrzymaniu). Tryb AP jest w pomiarze już uwzględniony (Matter prowadzi sta+softAP).
-- PSRAM (8 MB) praktycznie nie jest ruszany; bufory TLS, Matter i NimBLE są ustawione na PSRAM.
-- Pełny panel WWW doda jeszcze bufory generowania stron (kilka-kilkanaście KB chwilowo): spodziewane minimum rzędu 60-75 KB. To szacunek, nie pomiar.
+Pomiar 2026-12-12, wersja testowa 0.1.27 z powiadomieniami Pushover, bramka na XIAO ESP32-S3: 12 kanałów SUPLA, 2 grupy świateł, piloty BILRESA, radio na XIAO ESP32-C6. Odczyt z `/dev/diag.txt` ok. 2 minuty po starcie, po dwóch próbach wysyłki powiadomienia (HTTPS do Pushover, odpowiedź HTTP 400 na celowo błędny klucz).
 
-## Aktualizacja (stan 2026-11-29)
+| | 0.1.25 (78 s po starcie) | 0.1.27-dev2 (132 s po starcie) |
+| --- | --- | --- |
+| Wolna pamięć wewnętrzna | 136 KB | 139 KB |
+| Minimum od startu | 117 KB | 116 KB |
+| Największy wolny blok | 78 KB | 78 KB |
+| PSRAM wolna | 7412 KB | 7471 KB |
 
-Firmware z panelem, hasłem, światłami i czujnikami przy siedmiu węzłach (gniazdka, żarówki, czujniki) pracuje stabilnie; wolna pamięć wewnętrzna zmierzona wcześniej przy dwóch gniazdkach wynosiła ok. 100 KB (minimum 83-85 KB, największy blok 43-45 KB). Pomiaru przy pełnym zestawie jeszcze nie wykonano; przed dalszą rozbudową (piloty, grupy) trzeba go powtórzyć. Przełączenie na jeden układ C5 odpada (mniej SRAM, jedna antena).
+- Powiadomienia kosztują w pamięci wewnętrznej ok. 1 KB minimum (różnica w granicach rozrzutu między startami). Kolejka, reguły, bufory i stos zadania `m2s_push` (8 KB, najmniejszy zapas 4,4 KB po wysyłce) są w PSRAM, tak samo bufory TLS.
+- Po 10,5 h pracy wersji 0.1.25 (ten sam zestaw): wolne 151 KB, minimum 118 KB, największy blok 80 KB. Minimum pochodzi z rozruchu i w czasie pracy się nie pogarsza.
+- Zapasy stosów w 0.1.27-dev2: CHIP 9,2 KB z 15 KB, SUPLA 5,3 KB z 10 KB, serwer WWW 1,8 KB z 6 KB.
+- **Stos serwera WWW jest najciaśniejszy.** Strona, która trzyma na stosie kilka buforów po kilkaset bajtów, przepełnia go (tak wywróciła się pierwsza wersja strony `/powiadomienia`). Większe bufory stron bierz z PSRAM (`heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`).
 
-## Pomiar 2026-12-02 (wersja 0.1.13)
+Po 11 minutach pracy 0.1.27-dev3 (bez wysyłek): wolne 147 KB, minimum 116 KB, największy blok 78 KB; zapasy stosów CHIP 8,9 KB, SUPLA 5,3 KB, serwer WWW 1,9 KB. Pomiaru po wielu godzinach pracy z włączonymi powiadomieniami i udaną wysyłką jeszcze nie ma.
 
-Pełny zestaw z bramki testowej: 8 kanałów SUPLA (dwie grupy świateł z 6 żarówkami, gniazdko z licznikiem, czujnik temperatury i wilgotności, czujnik zalania, dwa pojedyncze światła), 2 piloty BILRESA, 13 węzłów Matter. Odczyt z danych diagnostycznych (`/dev`) po ok. 20 min pracy:
+## Jak mierzyć
 
-| Wolna pamięć wewnętrzna | Minimum od startu | Największy blok | PSRAM wolna |
-| --- | --- | --- | --- |
-| 128 KB | 96 KB | 68 KB | 7396 KB (z 8 MB) |
+- `matter esp m2s mem` na konsoli albo sekcja „Pamięć” w `/dev/diag.txt`: stos każdego zadania (rozmiar, najmniejszy zapas, położenie) i rozkład zajętych bloków sterty wewnętrznej.
+- Pierwsze wiersze `/dev/diag.txt` i stopka strony `/matter`: wolna pamięć wewnętrzna, minimum od startu, największy blok, wolna PSRAM.
+- Porównuj odczyty po podobnym czasie pracy i z tym samym zestawem urządzeń.
 
-Mapa sieci (ok. 8 KB) i zrzut urządzenia (bufor 128 KB) są w PSRAM i nie zmieniają wolnej pamięci wewnętrznej.
+## Co jest w PSRAM
 
-## Pomiar 2026-12-05 (wersja 0.1.17) i przeniesienie do PSRAM
+- mDNS: dane (usługi i rekordy z SRP, wyniki zapytań) i stos zadania do PSRAM (`CONFIG_MDNS_MEMORY_ALLOC_SPIRAM`, `CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM`). Domyślnie mDNS jawnie bierze pamięć wewnętrzną.
+- Matter: wszystkie alokacje do PSRAM, także te do 64 B (`CONFIG_CHIP_MEM_ALLOC_MODE_EXTERNAL`).
+- Kolejka zdarzeń CHIP (80 pozycji, ok. 5 KB) jako bufor statyczny w PSRAM (`CHIP_CONFIG_FREERTOS_USE_STATIC_QUEUE` w `matter_project_config.h`).
+- Pamięć podręczna NVS do PSRAM (`CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM`).
+- Stos zadania sprawdzania aktualizacji (6 KB) w PSRAM.
+- Zadanie odczytu marki i modelu (stos 8 KB) kończy się po minucie bez pracy i startuje przy kolejnym żądaniu.
+- Dziennik w RAM, mapa sieci (ok. 8 KB), zrzut urządzenia (bufor 128 KB), bufory wgrywania pliku firmware i kopii zapasowej.
+- Powiadomienia: reguły, tablica stanu urządzeń, kolejka wiadomości, bufory zapytania i stos zadania `m2s_push`.
+- Bufory TLS (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`), czyli połączenie z SUPLA, sprawdzanie i pobieranie aktualizacji, wysyłka powiadomień.
 
-Zestaw: 12 kanałów SUPLA, 18 węzłów Matter (w tym dwa Sonoff przez Wi-Fi i piloty BILRESA), dwie grupy świateł. Od tej wersji raport pamięci daje polecenie `m2s mem` i sekcja „Pamięć” w `/dev/diag.txt`: stos każdego zadania (rozmiar, najmniejszy zapas, położenie) i rozkład zajętych bloków sterty wewnętrznej.
+## Co zostaje w pamięci wewnętrznej i dlaczego
+
+- Stosy zadań, które zapisują lub czytają flash (CHIP, OpenThread, SUPLA, serwer WWW, konsola, adresy węzłów, historia startów). Operacja na flash ze stosem w PSRAM kończy się błędem (`esp_task_stack_is_sane_cache_disabled`).
+- Statyczne bufory Wi-Fi (8 TX po ok. 1,7 KB i 10 RX po ok. 1,6 KB): sterownik Wi-Fi wymaga pamięci zdolnej do DMA.
+- Blok 16 KB w raporcie to rezerwa pamięci wewnętrznej na DMA (`CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL`), wydzielona przy starcie jako osobna sterta; jej wolne miejsce wlicza się do wolnej pamięci.
+
+## Pule i limity
+
+| Pula | Rozmiar | Gdzie ustawiona |
+| --- | --- | --- |
+| sesje Matter (CASE) | 64 (domyślnie 17) | `gateway/main/matter_project_config.h` |
+| konteksty wymiany Matter | 32 (domyślnie 8) | `gateway/sdkconfig.defaults.m2s` |
+| kolejka zdarzeń CHIP | 80 pozycji, bufor statyczny w PSRAM | `gateway/main/matter_project_config.h` |
+| zapamiętane adresy urządzeń, marka i model | po 48 | `m2s_addr.cpp`, `m2s_devinfo.cpp` |
+| kolejka powiadomień | 8 wiadomości | `m2s_notify.cpp` |
+
+Skutki dla użytkownika opisuje strona [Obsługiwane urządzenia](../informacje/urzadzenia.md#zasady).
+
+## Dalsze możliwości (niezrobione)
+
+Mniejsze stosy CHIP (15 KB, zapas 8,6 KB) i SUPLA (10 KB, zapas 4,6 KB) - zapas CHIP trzeba najpierw zmierzyć przy parowaniu; kod FreeRTOS, ringbuf i sterty z IRAM do flash (`CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH` i podobne, kilkanaście KB); kod kontrolera Bluetooth we flash (`CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY`, ok. 20 KB, ale Bluetooth może źle działać w czasie kasowania flash, czyli przy parowaniu).
+
+## Decyzje
+
+- Jeden układ ESP32-C5 zamiast pary S3 + radio odpada: mniej SRAM i jedna antena.
+- Po 13,7 h pracy wersji 0.1.17-dev4 zadanie timerów FreeRTOS (`Tmr Svc`, stos 2048 B) miało tylko 272 B zapasu zamiast ok. 1,3 KB. Przyczyną był timer `tOpHrs` z biblioteki CHIP, który co godzinę zapisuje do NVS licznik godzin pracy (atrybut `TotalOperationalHours`). Bramka jest tylko kontrolerem i nikt tego atrybutu nie czyta, więc od 0.1.17-dev5 łatka `patches/chip-no-operational-hours-timer.py` wyłącza ten timer.
+
+## Historia pomiarów
+
+### 2026-12-05, wersja 0.1.17: przeniesienie do PSRAM
 
 Odczyt po 10 min pracy:
 
@@ -42,19 +79,24 @@ Odczyt po 10 min pracy:
 | Stosy zadań w pamięci wewnętrznej | 106 KB (22 zadania) | 87 KB |
 | Bloki do 64 B | 784 (15 KB) | 307 (6 KB) |
 
-Co przeniesiono:
-- mDNS: dane (usługi i rekordy z SRP, wyniki zapytań) i stos zadania do PSRAM (`CONFIG_MDNS_MEMORY_ALLOC_SPIRAM`, `CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM`). Domyślnie mDNS jawnie bierze pamięć wewnętrzną.
-- Matter: wszystkie alokacje do PSRAM, także te do 64 B (`CONFIG_CHIP_MEM_ALLOC_MODE_EXTERNAL`).
-- Kolejka zdarzeń CHIP (80 pozycji, ok. 5 KB) jako bufor statyczny w PSRAM (`CHIP_CONFIG_FREERTOS_USE_STATIC_QUEUE` w `matter_project_config.h`).
-- Pamięć podręczna NVS do PSRAM (`CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM`).
-- Stos zadania sprawdzania aktualizacji (6 KB) w PSRAM.
-- Zadanie odczytu marki i modelu (stos 8 KB) kończy się po minucie bez pracy i startuje przy kolejnym żądaniu.
+Po 13,7 h pracy (0.1.17-dev4) pamięć wewnętrzna bez zmian: wolne 146-150 KB, minimum to samo co po 10 min.
 
-Czego nie przeniesiono i dlaczego:
-- Stosy zadań, które zapisują lub czytają flash (CHIP, OpenThread, SUPLA, serwer WWW, konsola, adresy węzłów, historia startów). Operacja na flash ze stosem w PSRAM kończy się błędem (`esp_task_stack_is_sane_cache_disabled`).
-- Statyczne bufory Wi-Fi (8 TX po ok. 1,7 KB i 10 RX po ok. 1,6 KB): sterownik Wi-Fi wymaga pamięci zdolnej do DMA.
-- Blok 16 KB w raporcie to rezerwa pamięci wewnętrznej na DMA (`CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL`), wydzielona przy starcie jako osobna sterta; jej wolne miejsce wlicza się do wolnej pamięci.
+### 2026-12-02, wersja 0.1.13
 
-Dalsze możliwości (niezrobione): mniejsze stosy CHIP (15 KB, zapas 8,6 KB) i SUPLA (10 KB, zapas 4,6 KB) - zapas CHIP trzeba najpierw zmierzyć przy parowaniu; kod FreeRTOS, ringbuf i sterty z IRAM do flash (`CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH` i podobne, kilkanaście KB); kod kontrolera Bluetooth we flash (`CONFIG_BT_CTRL_RUN_IN_FLASH_ONLY`, ok. 20 KB, ale Bluetooth może źle działać w czasie kasowania flash, czyli przy parowaniu).
+Pełny zestaw z bramki testowej: 8 kanałów SUPLA (dwie grupy świateł z 6 żarówkami, gniazdko z licznikiem, czujnik temperatury i wilgotności, czujnik zalania, dwa pojedyncze światła), 2 piloty BILRESA, 13 węzłów Matter. Odczyt po ok. 20 min pracy:
 
-Po 13,7 h pracy (0.1.17-dev4) pamięć wewnętrzna bez zmian (wolne 146-150 KB, minimum to samo co po 10 min, czyli z rozruchu), ale zadanie timerów FreeRTOS (`Tmr Svc`, stos 2048 B) miało już tylko 272 B zapasu zamiast ok. 1,3 KB. Przyczyną był timer `tOpHrs` z biblioteki CHIP, który co godzinę zapisuje do NVS licznik godzin pracy (atrybut `TotalOperationalHours`). Bramka jest tylko kontrolerem i nikt tego atrybutu nie czyta, więc od 0.1.17-dev5 łatka `patches/chip-no-operational-hours-timer.py` wyłącza ten timer.
+| Wolna pamięć wewnętrzna | Minimum od startu | Największy blok | PSRAM wolna |
+| --- | --- | --- | --- |
+| 128 KB | 96 KB | 68 KB | 7396 KB (z 8 MB) |
+
+### 2026-11-29, pierwsze pomiary
+
+S3 DevKitC-1 N16R8, ESP-Matter 1.6, ESP-IDF 5.5.5, jeden węzeł. Bramka prowadziła wtedy stale punkt dostępowy Wi-Fi obok połączenia z siecią (dziś punkt dostępowy działa tylko w trybie konfiguracji i awaryjnie), a alokacje Matter były jeszcze w pamięci wewnętrznej. Pomiar poleceniem `matter esp m2s memtest`, którego w obecnym firmware nie ma.
+
+| Stan | Wolna pamięć wewnętrzna | Minimum od startu | Największy blok |
+| --- | --- | --- | --- |
+| Matter + Thread + BR, bez SUPLA, 1 węzeł | 129 KB | 104 KB | 64 KB |
+| + klient SUPLA (2 kanały) | 115 KB | 93 KB | 53 KB |
+| + serwer HTTP (esp_http_server, 8 KB stosu, 4 gniazda) | 106 KB | 90 KB | 45 KB |
+
+Klient SUPLA kosztował ok. 14 KB, goły serwer HTTP ok. 10 KB. Szacunek minimum dla pełnego panelu (60-75 KB) okazał się zbyt ostrożny: pomiary z grudnia dały 96 KB i 116 KB.

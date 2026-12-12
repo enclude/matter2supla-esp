@@ -1,4 +1,4 @@
-# Łatki ESP-Matter (BLE) i budowanie
+# Łatki na ESP-Matter i supla-device
 
 Parowanie przez BLE z urządzeniami IKEA ujawniło trzy błędy w ESP-Matter 1.6 (stos NimBLE). Łatki stosuje `scripts/build-gateway.sh` na źródłach w obrazie Dockera.
 

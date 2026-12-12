@@ -28,17 +28,17 @@ flowchart LR
 | GPIO17 (RX) | TX (GPIO11, UART0) | 22 (GPIO22) |
 | GND | GND | GND |
 
-UART 460800 bodów, 8N1, bez sterowania przepływem. Piny S3 pochodzą z `gateway/main/esp_ot_config.h`; piny C5 to domyślny UART0 układu (`soc/<układ>/include/soc/uart_pins.h` w ESP-IDF), a piny C6 są ustawione opcjami przykładu `ot_rcp` w `webflasher/build-rcp.sh` (RX = GPIO23, TX = GPIO22).
+UART 460800 bodów, 8N1, bez sterowania przepływem. Piny S3 pochodzą z tabeli płytek w `gateway/main/m2s_board.cpp` (bramka wybiera płytkę przy starcie), a prędkość z `gateway/main/esp_ot_config.h`; piny C5 to domyślny UART0 układu (`soc/<układ>/include/soc/uart_pins.h` w ESP-IDF), a piny C6 są ustawione opcjami przykładu `ot_rcp` w `webflasher/build-rcp.sh` (RX = GPIO23, TX = GPIO22).
 
 Radiem może być ESP32-C5 albo ESP32-C6; różnią się tylko pinami po stronie radia ([ESP32-C6 jako radio](#esp32-c6-jako-radio)). Na S3 używaj numerów GPIO, a **nie** pinów opisanych na płytce jako TX/RX (to konsola). Do linii UART0 C5 nie podłączaj komputera.
 
-Od wersji 0.1.20 obraz radia wypisuje na konsolę (115200 bodów) baner z wersją ESP-IDF, układem i pinami UART do bramki, przy starcie i co 10 s, oraz logi ESP-IDF. Konsola jest poza liniami do bramki: na C6 na pinach mostka USB-UART (GPIO16/GPIO17, nadruk TX/RX) i na wbudowanym USB, na C5 na wbudowanym USB ([faq.md](../instrukcja/rozwiazywanie-problemow.md#skąd-wiem-że-radio-w-ogóle-działa)). Na C6 baner podaje też liczniki impulsów na obu liniach do bramki (RX i TX), po których widać, w którą stronę sygnał nie dochodzi. Baner sprawdzony na C6; obraz dla C5 zbudowany, niesprawdzony na sprzęcie.
+Od wersji 0.1.20 obraz radia wypisuje na konsolę (115200 bodów) baner z wersją ESP-IDF, układem i pinami UART do bramki, przy starcie i co 10 s, oraz logi ESP-IDF. Konsola jest poza liniami do bramki: na C6 na pinach mostka USB-UART (GPIO16/GPIO17, nadruk TX/RX) i na wbudowanym USB, na C5 na wbudowanym USB ([Skąd wiem, że radio w ogóle działa?](../instrukcja/rozwiazywanie-problemow.md#skąd-wiem-że-radio-w-ogóle-działa)). Na C6 baner podaje też liczniki impulsów na obu liniach do bramki (RX i TX), po których widać, w którą stronę sygnał nie dochodzi. Baner sprawdzony na C6; obraz dla C5 zbudowany, niesprawdzony na sprzęcie.
 
-Opcjonalnie: GPIO4 S3 do pinu RST radia. Bramka przy starcie i po awarii radia podaje na tej linii krótki impuls zerujący (wyjście typu open-drain, `M2S_C5_RST_GPIO` w `gateway/main/app_main.cpp`), żeby oba układy startowały razem; niepodłączony pin nie przeszkadza. Tak łączą je [płytki z hardware/](https://github.com/enclude/matter2supla-esp/blob/main/hardware/README.md).
+Opcjonalnie: GPIO4 S3 do pinu RST radia. Bramka przy starcie i po awarii radia podaje na tej linii krótki impuls zerujący (wyjście typu open-drain, `m2s_c5_reset()` w `gateway/main/app_main.cpp`, pin `radio_rst_gpio` z `gateway/main/m2s_board.cpp`), żeby oba układy startowały razem; niepodłączony pin nie przeszkadza. Tak łączą je [płytki z hardware/](https://github.com/enclude/matter2supla-esp/blob/main/hardware/README.md).
 
 ## XIAO ESP32-S3 jako bramka
 
-Bramką może być też Seeed Studio XIAO ESP32-S3, a radiem XIAO ESP32-C6. Osobny obraz bramki, anteny, wgrywanie, składanie obu płytek w kanapkę i stan sprawdzenia: [xiao.md](xiao.md).
+Bramką może być też Seeed Studio XIAO ESP32-S3, a radiem XIAO ESP32-C6. Osobny obraz bramki, anteny, wgrywanie, składanie obu płytek w kanapkę i stan sprawdzenia: [Płytki XIAO](xiao.md).
 
 | XIAO ESP32-S3 | ESP32-C5 (nadruk) | albo ESP32-C6 (nadruk) | albo XIAO ESP32-C6 |
 | --- | --- | --- | --- |
@@ -118,3 +118,5 @@ Bramka może pracować z ładowarki USB, bez komputera. Konsola szeregowa jest w
 ## Płytka drukowana
 
 Płytka-nośnik na oba devkity (USB-C do zasilania, reset i boot C5 sterowane z S3, diody blokujące prąd wsteczny) jest w [hardware/](https://github.com/enclude/matter2supla-esp/blob/main/hardware/README.md), razem z plikami do zamówienia w JLCPCB. **Projekt jest niesprawdzony na sprzęcie.**
+
+Dalej: [Wgraj firmware](instalacja.md).

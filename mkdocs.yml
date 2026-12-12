@@ -90,6 +90,7 @@ nav:
       - Panel WWW: instrukcja/panel.md
       - Kanały i grupy świateł: instrukcja/kanaly.md
       - Akcje lokalne: instrukcja/akcje-lokalne.md
+      - Powiadomienia: instrukcja/powiadomienia.md
       - Aktualizacje: instrukcja/aktualizacje.md
       - Kopia zapasowa: instrukcja/kopia-zapasowa.md
       - Rozwiązywanie problemów: instrukcja/rozwiazywanie-problemow.md
@@ -99,7 +100,7 @@ nav:
   - Dla programistów:
       - Architektura: dla-programistow/architektura.md
       - Budowanie: dla-programistow/budowanie.md
-      - Łatki ESP-Matter: dla-programistow/latki-ble.md
+      - Łatki: dla-programistow/latki-ble.md
       - Pamięć RAM: dla-programistow/pamiec.md
       - Pisanie dokumentacji: dla-programistow/dokumentacja.md
   - Wgrywanie z przeglądarki: https://matter2supla-esp.zjawa.tech

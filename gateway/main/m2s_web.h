@@ -10,5 +10,7 @@ namespace m2s {
 
 // Rejestruje strony i dodaje odnośniki do panelu głównego. Wołać przed uruchomieniem serwera WWW.
 void web_register(Supla::EspIdfWebServer* server);
+// Trwa aktualizacja firmware (pobieranie z adresu albo wgrywanie pliku z panelu).
+bool web_update_busy();
 
 }  // namespace m2s

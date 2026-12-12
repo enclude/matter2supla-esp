@@ -11,6 +11,7 @@
 #include <nvs.h>
 #include <string.h>
 
+#include "m2s_notify.h"
 #include "m2s_remote.h"
 #include "m2s_supla.h"
 
@@ -173,6 +174,8 @@ void rules_tick(uint32_t now) {
   struct Todo { int8_t dst; uint8_t action; int8_t rule; uint8_t src; bool retry; bool test; };
   Todo todo[kMaxSensorRules + 1];
   int n = 0;
+  struct Changed { uint8_t ch, event; } changed[8];
+  int changed_n = 0;
   {
     Lock lock;
     const int test = g_test.exchange(-1);
@@ -191,6 +194,7 @@ void rules_tick(uint32_t now) {
       if (first) continue;
       const uint8_t event = v ? kSensorEvOn : kSensorEvOff;
       ESP_LOGI(TAG, "kanał %d: %s", ch, rule_event_name(registry_get(ch)->kind, event));
+      if (changed_n < 8) changed[changed_n++] = Changed{static_cast<uint8_t>(ch), event};
       // Stan czujnika się zmienił: akcje czekające po poprzedniej zmianie tego czujnika są już nieaktualne.
       for (int i = 0; i < g_rule_count; i++)
         if (g_pending[i].active && g_pending[i].src == ch) g_pending[i].active = false;
@@ -216,6 +220,7 @@ void rules_tick(uint32_t now) {
       }
     }
   }
+  for (int i = 0; i < changed_n; i++) notify_on_sensor(changed[i].ch, changed[i].event);  // powiadomienia: tylko wpis do kolejki
   for (int i = 0; i < n; i++) {
     const Todo& t = todo[i];
     const bool ok = channel_run_action(t.dst, t.action, kStep);

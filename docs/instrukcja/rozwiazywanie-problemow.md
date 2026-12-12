@@ -6,10 +6,10 @@ Dwa osobne obrazy, każdy od adresu 0:
 
 | Płytka | Co jest wgrywane | Skąd pochodzi |
 | --- | --- | --- |
-| ESP32-C5 albo ESP32-C6 (radio Thread) | `ot_rcp`, przykład z ESP-IDF: wariant UART, 460800 bodów. Jedyna zmiana w kodzie (od 0.1.20) to baner na konsoli, razem z nim włączone są logi ESP-IDF ([niżej](#skąd-wiem-że-radio-w-ogóle-działa)). C5: domyślne piny UART0 (RX = GPIO12, TX = GPIO11). C6: **RX = GPIO23, TX = GPIO22**, ustawione opcjami przykładu (nie piny opisane TX/RX) | budowany w obrazie `espressif/idf:release-v5.5` skryptem `webflasher/build-rcp.sh` |
+| ESP32-C5 albo ESP32-C6 (radio Thread) | `ot_rcp`, przykład z ESP-IDF: wariant UART, 460800 bodów. Zmiany względem przykładu: baner na konsoli (od 0.1.20; razem z nim włączone są logi ESP-IDF), model płytki w napisie wersji radia i obsługa przełącznika antenowego XIAO ESP32-C6 ([niżej](#skąd-wiem-że-radio-w-ogóle-działa)). C5: domyślne piny UART0 (RX = GPIO12, TX = GPIO11). C6: **RX = GPIO23, TX = GPIO22**, ustawione opcjami przykładu (nie piny opisane TX/RX) | budowany w obrazie `espressif/idf:release-v5.5` skryptem `webflasher/build-rcp.sh` |
 | ESP32-S3 (bramka) | firmware Matter2Supla (UART do radia: TX = GPIO18, RX = GPIO17; na XIAO ESP32-S3: TX = D5/GPIO6, RX = D4/GPIO5) | wydanie GitHub |
 
-Strona rozpoznaje **układ** (C5 czy C6) i według niego wybiera obraz radia. Płytki z tym samym układem trzeba wybrać samemu osobnym przyciskiem: bramka na XIAO ESP32-S3 (inny układ pamięci) i radio na XIAO ESP32-C6 z anteną zewnętrzną (pole „Antena radia” w kroku 1; [xiao.md](../pierwsze-kroki/xiao.md)). Samo radio nie ma żadnych ustawień: nie zna sieci Wi-Fi, SUPLA ani sparowanych urządzeń, wszystko to jest w bramce na S3.
+Strona rozpoznaje **układ** (C5 czy C6) i według niego wybiera obraz radia. Płytki z tym samym układem trzeba wybrać samemu osobnym przyciskiem: bramka na XIAO ESP32-S3 (inny układ pamięci) i radio na XIAO ESP32-C6 z anteną zewnętrzną (pole „Antena radia” w kroku 1; [Płytki XIAO](../pierwsze-kroki/xiao.md)). Samo radio nie ma żadnych ustawień: nie zna sieci Wi-Fi, SUPLA ani sparowanych urządzeń, wszystko to jest w bramce na S3.
 
 ## Czy strona rozpoznaje, jaką dokładnie mam płytkę?
 
@@ -24,7 +24,7 @@ Producenta i modelu płytki nie ma w żadnym z tych miejsc, tak samo jak informa
 
 Sprawdź, do których pinów C6 idą przewody: mają być **23 i 22**, nie TX/RX. Jeśli płytka C6 ma gniazdo USB z mostkiem (opis „CH343”, „UART”, „COM”), jej piny TX/RX są prawdopodobnie na stałe połączone z tym mostkiem i bramka nie jest w stanie nadawać do radia, niezależnie od tego, w które gniazdo wpięty jest kabel. Dlatego obraz radia dla C6 używa GPIO23/GPIO22. Radio wgrane ze strony przed 10.12.2026 ma jeszcze stare piny (GPIO17/GPIO16) i trzeba je wgrać ponownie.
 
-Opis i pomiary: [okablowanie.md](../pierwsze-kroki/okablowanie.md#esp32-c6-z-mostkiem-usb-uart-na-pinach-txrx).
+Opis i pomiary: [Okablowanie i zasilanie](../pierwsze-kroki/okablowanie.md#esp32-c6-z-mostkiem-usb-uart-na-pinach-txrx).
 
 ## Zmieniłem hasło Wi-Fi albo bramka nie łączy się z siecią. Jak dostać się do panelu?
 
@@ -34,7 +34,7 @@ Bramka i jej punkt dostępowy mają jedno radio: gdy bramka szuka zapisanej siec
 
 ## Skąd wiem, że radio w ogóle działa?
 
-Bramka przy starcie pyta radio o wersję. Gdy nie dostaje odpowiedzi, w dzienniku jest `Failed to reset co-processor!` i `tryb ratunkowy: radio Thread nie odpowiada`, a bramka wystawia sieć `Matter2Supla-XXXX` ze stroną pod `192.168.4.1` ([okablowanie.md](../pierwsze-kroki/okablowanie.md#gdy-radio-nie-odpowiada-tryb-ratunkowy)). Ten sam objaw dają: brak firmware na radiu, zamienione TX/RX, brak wspólnej masy i opisany wyżej konflikt z mostkiem.
+Bramka przy starcie pyta radio o wersję. Gdy nie dostaje odpowiedzi, w dzienniku jest `Failed to reset co-processor!` i `tryb ratunkowy: radio Thread nie odpowiada`, a bramka wystawia sieć `Matter2Supla-XXXX` ze stroną pod `192.168.4.1` ([Okablowanie i zasilanie](../pierwsze-kroki/okablowanie.md#gdy-radio-nie-odpowiada-tryb-ratunkowy)). Ten sam objaw dają: brak firmware na radiu, zamienione TX/RX, brak wspólnej masy i opisany wyżej konflikt z mostkiem.
 
 Samo radio też daje znak życia. Po podłączeniu płytki radia do komputera na konsoli (115200 bodów, np. zakładka Debug strony wgrywania) przy starcie i co 10 s pojawia się linia w rodzaju `Matter2Supla radio Thread (ot_rcp, ESP-IDF v5.5.x, esp32c6): UART do bramki RX=GPIO23 TX=GPIO22, 460800 bodow`, a przy starcie także logi ESP-IDF. Na ESP32-C6 konsola jest na gnieździe mostka USB-UART (piny z nadrukiem TX/RX) i na wbudowanym porcie USB, na ESP32-C5 tylko na wbudowanym porcie USB. Baner potwierdza, że firmware jest wgrany i działa, oraz na których pinach rozmawia z bramką; sam nie potwierdza przewodów. Na ESP32-C6 linie wypisywane co 10 s kończą się licznikami, np. `zbocza od startu: od bramki (RX) 2239, do bramki (TX) 13486`: to liczba impulsów na obu liniach do bramki od startu radia. Licznik RX rośnie, gdy sygnał z bramki dochodzi do radia, a TX, gdy radio odpowiada. Przy pracującym łączu oba rosną z każdą linią. Jeśli po starcie bramki (albo po „Spróbuj ponownie teraz” na stronie ratunkowej) RX stoi na 0, sygnał z pinu 18 S3 nie dochodzi do pinu 23 C6. Jeśli RX i TX rosną, a bramka dalej zgłasza brak radia, nie dochodzi sygnał z pinu 22 C6 do pinu 17 S3. Liczniki sprawdzone 10.12.2026 na jednej płytce C6 przy działającym łączu; przypadku przerwanego przewodu nie próbowano. Na C5 liczników nie ma. Na samych liniach do bramki tekstu nie ma (to protokół binarny). Obrazy radia wgrane przed wersją 0.1.20 nie wypisują nic. Baner sprawdzony 10.12.2026 na ESP32-C6; obraz dla ESP32-C5 jest zbudowany, ale niesprawdzony na sprzęcie.
 
@@ -42,17 +42,17 @@ Radio można wgrać ponownie i zresetować przy pracującej bramce: w próbie z 
 
 ## Panel bramki na XIAO ESP32-S3 ładuje się bardzo wolno
 
-Sprawdź antenę. XIAO ESP32-S3 nie ma anteny na płytce, tylko gniazdo u.FL; bez anteny (albo z niedociśniętym wtykiem) bramka łączy się z Wi-Fi, ale przy sygnale rzędu -94 dBm każda strona się wlecze. Sygnał jest w logu przy łączeniu (`rssi: ...`) i w panelu (`/logi`). Po założeniu anteny ta sama płytka w tym samym miejscu miała -50 dBm ([xiao.md](../pierwsze-kroki/xiao.md#płytki-i-anteny)).
+Sprawdź antenę. XIAO ESP32-S3 nie ma anteny na płytce, tylko gniazdo u.FL; bez anteny (albo z niedociśniętym wtykiem) bramka łączy się z Wi-Fi, ale przy sygnale rzędu -94 dBm każda strona się wlecze. Sygnał jest w logu przy łączeniu (`rssi: ...`) i w panelu (`/logi`). Po założeniu anteny ta sama płytka w tym samym miejscu miała -50 dBm ([Płytki XIAO](../pierwsze-kroki/xiao.md#płytki-i-anteny)).
 
 ## XIAO ESP32-C6: port jest widoczny, ale nie da się wgrać radia
 
-Fabryczny program Seeed usypia układ. Przytrzymaj BOOT przy podłączaniu kabla, wgraj obraz, a potem naciśnij RESET ([xiao.md](../pierwsze-kroki/xiao.md#wgrywanie)). Jeśli system pokazuje „nieznane urządzenie USB”, przełóż kabel do innego gniazda.
+Fabryczny program Seeed usypia układ. Przytrzymaj BOOT przy podłączaniu kabla, wgraj obraz, a potem naciśnij RESET ([Płytki XIAO](../pierwsze-kroki/xiao.md#wgrywanie)). Jeśli system pokazuje „nieznane urządzenie USB”, przełóż kabel do innego gniazda.
 
 ## W które gniazdo USB wpiąć płytki?
 
 - **S3:** dziennik bramki jest na gnieździe „USB” (wbudowany USB układu), nie na „UART”. Wgrywać można przez dowolne.
-- **Radio:** wgrywać można przez dowolne gniazdo. Do pracy wystarczy samo zasilanie ([okablowanie.md](../pierwsze-kroki/okablowanie.md#zasilanie-jednym-usb)).
+- **Radio:** wgrywać można przez dowolne gniazdo. Do pracy wystarczy samo zasilanie ([Okablowanie i zasilanie](../pierwsze-kroki/okablowanie.md#zasilanie-jednym-usb)).
 
 ## Padł albo wymieniam ESP32-S3. Czy muszę parować wszystko od nowa?
 
-Nie, jeśli masz plik kopii zapasowej pobrany z panelu (strona „Kopia zapasowa”). Na nowy S3 wgrywasz firmware z opcją „Erase device”, ustawiasz hasło panelu i na stronie `/kopia` odtwarzasz konfigurację z pliku: [kopia-zapasowa.md](kopia-zapasowa.md). Bez kopii urządzenia trzeba zresetować i sparować ponownie. Wymiana samego radia (C5 albo C6) kopii nie wymaga, bo radio nie przechowuje ustawień.
+Nie, jeśli masz plik kopii zapasowej pobrany z panelu (strona „Kopia zapasowa”). Na nowy S3 wgrywasz firmware z opcją „Erase device”, ustawiasz hasło panelu i na stronie `/kopia` odtwarzasz konfigurację z pliku: [Kopia zapasowa](kopia-zapasowa.md). Bez kopii urządzenia trzeba zresetować i sparować ponownie. Wymiana samego radia (C5 albo C6) kopii nie wymaga, bo radio nie przechowuje ustawień.

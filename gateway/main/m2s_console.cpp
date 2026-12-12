@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "m2s_addr.h"
+#include "m2s_notify.h"
 #include "m2s_devinfo.h"
 #include "m2s_mem.h"
 #include "m2s_auth.h"
@@ -299,11 +300,36 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     m2s::devinfo_dump();
     return ESP_OK;
   }
+  if (argc >= 1 && strcmp(argv[0], "push") == 0) {  // m2s push [test|on|off]: powiadomienia Pushover (klucze ustawia się w panelu)
+    m2s::NotifyConfig cfg;
+    m2s::notify_get_config(&cfg);
+    const bool configured = m2s::notify_configured();
+    memset(cfg.token, 0, sizeof(cfg.token));  // kluczy nie wypisujemy
+    memset(cfg.user, 0, sizeof(cfg.user));
+    if (argc >= 2 && strcmp(argv[1], "test") == 0) {
+      const bool ok = m2s::notify_test(-1);
+      printf(ok ? "m2s: wiadomosc probna w kolejce; wynik: m2s push\n" : "m2s: brak danych konta (ustaw w panelu /powiadomienia) albo pelna kolejka\n");
+      return ok ? ESP_OK : ESP_FAIL;
+    }
+    if (argc >= 2 && (strcmp(argv[1], "on") == 0 || strcmp(argv[1], "off") == 0)) {
+      const bool ok = m2s::notify_set_options(strcmp(argv[1], "on") == 0, cfg.events, cfg.offline_min, cfg.battery_pct);
+      printf(ok ? "ok\n" : "blad zapisu\n");
+      return ok ? ESP_OK : ESP_FAIL;
+    }
+    m2s::NotifyStatus st;
+    m2s::notify_status(&st);
+    printf("powiadomienia: dane konta %s, %s, zdarzenia bramki 0x%02x, niedostepne po %u min, bateria do %u%%, regul %d\n", configured ? "sa" : "brak",
+           cfg.enabled ? "wlaczone" : "wylaczone", cfg.events, cfg.offline_min, cfg.battery_pct, m2s::notify_rule_count());
+    printf("wyslane %u, nieudane %u, pominiete %u, w kolejce %d%s\n", (unsigned)st.sent, (unsigned)st.failed, (unsigned)st.dropped, st.queued,
+           st.blocked ? ", WSTRZYMANE (Pushover odrzucil dane konta)" : "");
+    if (st.has_last) printf("ostatnia wysylka %u s temu: HTTP %d %s\n", (unsigned)st.last_ago_s, st.last_http, st.last_error);
+    return ESP_OK;
+  }
   if (argc >= 1 && strcmp(argv[0], "cfgmode") == 0) {
     m2s::supla_request_config_mode();
     return ESP_OK;
   }
-  printf("m2s pair <MT:kod> [auto|cover2|grillplats|relay|light|rgb|none] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover|<ep gora> cover2 <ep dol> | detect <wezel> [dry] [cover2] | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | info | mem | passwd | list | supla server|email|status|restart\n");
+  printf("m2s pair <MT:kod> [auto|cover2|grillplats|relay|light|rgb|none] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover|<ep gora> cover2 <ep dol> | detect <wezel> [dry] [cover2] | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | info | mem | push [test|on|off] | passwd | list | supla server|email|status|restart\n");
   return ESP_OK;
 }
 

@@ -19,7 +19,7 @@ Aktualizacja zapisuje sam obraz aplikacji do drugiej partycji (OTA), ustawienia 
 
 ## Rollback
 
-Po aktualizacji nowy obraz jest „do weryfikacji”. Jeśli bramka zrestartuje się wcześniej niż po 90 s pracy (awaria, pętla restartów), bootloader sam wraca do poprzedniej wersji. Po 90 s stabilnej pracy nowy obraz jest potwierdzany. Wymaga bootloadera z obsługą rollbacku (konfiguracja `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`); starsze płytki wgraj raz z bootloaderem (`esptool write-flash 0x0 <bootloader> 0x30000 <aplikacja>`, bez kasowania) albo przez stronę instalatora.
+Po aktualizacji nowy obraz jest „do weryfikacji”. Jeśli bramka zrestartuje się wcześniej niż po 90 s pracy (awaria, pętla restartów), bootloader sam wraca do poprzedniej wersji. Po 90 s stabilnej pracy nowy obraz jest potwierdzany. Wymaga bootloadera z obsługą rollbacku (konfiguracja `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`); starsze płytki wgraj raz z bootloaderem (`esptool write-flash 0x0 <bootloader> 0x30000 <aplikacja>`, bez kasowania) albo przez stronę wgrywania.
 
 ## Jak wydać nową wersję
 
@@ -27,16 +27,16 @@ Po aktualizacji nowy obraz jest „do weryfikacji”. Jeśli bramka zrestartuje 
 2. Utwórz tag zgodny z wersjonowaniem semantycznym i wypchnij go: `git tag v1.2.3 && git push origin v1.2.3`.
 3. Workflow `firmware` buduje firmware (wersja z tagu trafia do obrazu, panelu i SUPLA), tworzy pliki (`scripts/make-release-assets.sh`) i **wydanie GitHub** z plikami `gateway-esp32s3.bin` (pełny obraz dla DevKitC N16R8), `gateway-esp32s3-xiao.bin` (pełny obraz dla XIAO ESP32-S3), `gateway-esp32s3-app.bin` (OTA, wspólny dla obu płytek), `version.json` i `SHA256SUMS`.
 4. Bramki zobaczą nową wersję przy następnym sprawdzeniu.
-5. Strona instalatora: w katalogu `webflasher/` na serwerze strony `./fetch-release.sh && docker compose up -d --build` (patrz [webflasher/README.md](https://github.com/enclude/matter2supla-esp/blob/main/webflasher/README.md)).
+5. Strona wgrywania pobiera nowe wydanie sama (`webflasher/auto-update.sh` z crona, co 3 godziny). Ręcznie: w katalogu `webflasher/` na serwerze strony `./fetch-release.sh && docker compose up -d --build` (patrz [webflasher/README.md](https://github.com/enclude/matter2supla-esp/blob/main/webflasher/README.md)).
 
 Budowa lokalna: `scripts/build-gateway.sh` (wersja z `git describe`, np. `1.2.3-4-gabcdef`; `M2S_VERSION=... scripts/build-gateway.sh` wymusza wersję), potem `scripts/make-release-assets.sh <wersja>` tworzy `dist/`.
 
 ## Firmware radia Thread
 
-Wydanie GitHub i aktualizacja z panelu dotyczą tylko bramki (ESP32-S3). Firmware radia (`ot_rcp` na ESP32-C5 albo C6) nie jest plikiem wydania i bramka go nie aktualizuje: buduje je strona instalatora (`webflasher/build-rcp.sh`) i wgrywa się je z tej strony kablem USB. Po zmianie w obrazie radia (np. UART na GPIO23/GPIO22 dla C6 albo baner z wersją i pinami na konsoli, obie z 10.12.2026) radio trzeba wgrać ze strony ponownie; ustawień bramki to nie zmienia.
+Wydanie GitHub i aktualizacja z panelu dotyczą tylko bramki (ESP32-S3). Firmware radia (`ot_rcp` na ESP32-C5 albo C6) nie jest plikiem wydania i bramka go nie aktualizuje: buduje je strona wgrywania (`webflasher/build-rcp.sh`) i wgrywa się je z tej strony kablem USB. Po zmianie w obrazie radia (np. UART na GPIO23/GPIO22 dla C6 albo baner z wersją i pinami na konsoli, obie z 10.12.2026, albo model płytki w wersji radia i wybór anteny z panelu, z 11.12.2026) radio trzeba wgrać ze strony ponownie; ustawień bramki to nie zmienia.
 
 ## Bezpieczeństwo i plan
 
 - Transport: HTTPS do GitHuba z weryfikacją certyfikatu; integralność obrazu sprawdza ESP-IDF (suma w obrazie).
-- **Brak podpisu obrazu.** Autentyczność opiera się na tym, że repozytorium i jego wydania są pod Twoją kontrolą. Planowany jest podpis (ECDSA, klucz prywatny w sekrecie GitHub Actions, klucz publiczny w firmware) oraz blokada downgrade'u.
+- **Brak podpisu obrazu.** Autentyczność opiera się na tym, że bramka pobiera wydania z repozytorium projektu na GitHubie przez HTTPS. Planowany jest podpis (ECDSA, klucz prywatny w sekrecie GitHub Actions, klucz publiczny w firmware) oraz blokada downgrade'u.
 - `version.json` zawiera też sumę SHA-256 pliku aplikacji (do ręcznej weryfikacji).

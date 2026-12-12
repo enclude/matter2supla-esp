@@ -1,10 +1,10 @@
-# Webflasher - wgrywanie bramki z przeglądarki
+# Strona wgrywania (webflasher)
 
 Statyczna strona (ESP Web Tools, Web Serial), publicznie pod adresem <https://matter2supla-esp.zjawa.tech>. Wgrywa:
 1. radio Thread `ot_rcp` na **ESP32-C5** albo **ESP32-C6** (przykład z ESP-IDF z dopisanym banerem na konsoli, wariant UART 460800 bodów; C5 na domyślnych pinach UART0: RX = GPIO12, TX = GPIO11, C6 na RX = GPIO23, TX = GPIO22 ustawionych opcjami przykładu, bo domyślne bywają zajęte przez mostek USB-UART; na C6 sprawdzone 10.12.2026 parowanie gniazdka Thread i jego raporty); ESP Web Tools wybiera obraz według rozpoznanego układu; obraz C6 rozpoznaje płytkę Seeed Studio XIAO ESP32-C6 i włącza jej antenę na płytce, a dla XIAO C6 z anteną w gnieździe u.FL jest osobny obraz wybierany w kroku 1 strony (pole „Antena radia”, `manifest-radio-xiao-ext.json`),
 2. firmware bramki na **ESP32-S3** (scalony obraz od adresu 0): osobny przycisk i manifest dla ESP32-S3-DevKitC-1 N16R8 (`manifest-gateway.json`) i dla XIAO ESP32-S3 (`manifest-gateway-xiao.json`), bo ESP Web Tools rozpoznaje tylko rodzinę układu, a nie płytkę. Przycisk XIAO znika, gdy wydanie nie zawiera obrazu XIAO.
 
-Strona służy tylko do **pierwszego wgrania**. Bramka aktualizuje się sama z wydań GitHub (panel `/ota`), a nie z tej strony; patrz [docs/instrukcja/aktualizacje.md](../docs/instrukcja/aktualizacje.md).
+Strona służy tylko do **pierwszego wgrania**. Późniejsze wersje bramka pobiera z wydań GitHub po kliknięciu w panelu (`/ota`), a nie z tej strony; patrz [docs/instrukcja/aktualizacje.md](../docs/instrukcja/aktualizacje.md).
 
 ## Zawartość obrazu
 
@@ -29,7 +29,7 @@ Strona nasłuchuje na porcie **3002** (zmiana: `WEBFLASHER_PORT=8080 docker comp
 
 ## Aktualizacja firmware na stronie
 
-Po nowym wydaniu uruchom `./fetch-release.sh` i `docker compose up -d --build` (warstwa z `ot_rcp` pochodzi z cache, więc trwa to krótko).
+Ręcznie: po nowym wydaniu uruchom `./fetch-release.sh` i `docker compose up -d --build` (warstwa z `ot_rcp` pochodzi z cache, więc trwa to krótko).
 
 Na serwerze robi to sam `auto-update.sh` uruchamiany z crona: pobiera mały plik `version.json` spod adresu `releases/latest/download` (zwykłe przekierowanie, bez API GitHuba i jego limitów), porównuje wersję z tą w `gateway-firmware/` i tylko przy różnicy uruchamia `fetch-release.sh` (ze sprawdzeniem sum) i przebudowuje obraz. Przykład, co 3 godziny (`/etc/cron.d/matter2supla-esp-webflasher`):
 
@@ -46,7 +46,7 @@ Wersja ESP-IDF, z której powstało radio, jest widoczna na stronie obok przycis
 - `site/index.html` - zakładka „Instalacja”: cztery kroki, schemat połączenia płytek.
 - `site/debug.html` - zakładka „Debug”: konsola na żywo, wysłanie zapisu, udostępnienie podglądu, ściąga z najczęstszymi wpisami logu. Stary odnośnik `index.html#konsola` przekierowuje tutaj (`esp.js`).
 - `site/podglad.html` - podgląd udostępnionej konsoli (link z zakładki Debug).
-- `site/style.css` - wspólny wygląd; kroje pisma Chakra Petch i IBM Plex (OFL 1.1, pliki i licencje w `site/fonts/`, serwowane z tej samej domeny); ikona strony w `site/favicon.svg` (+ `favicon.ico`, `apple-touch-icon.png`).
+- `site/style.css` - wspólny wygląd; kroje pisma Chakra Petch i IBM Plex (OFL 1.1, pliki i licencje w `site/fonts/`, serwowane z tej samej domeny); ikona strony w `site/favicon.svg` (+ `favicon.ico`, `apple-touch-icon.png`). Ta sama ikona jest w panelu bramki i na stronie trybu ratunkowego (kopia `gateway/main/web/favicon.ico`) oraz w dokumentacji (kopiuje ją `scripts/build-docs.sh`); po zmianie ikony podmień też plik w `gateway/main/web/`.
 
 Polityka CSP nie pozwala na skrypty w treści strony ani zasoby z innych domen: skrypty i style muszą być w plikach.
 
@@ -64,7 +64,7 @@ Usługa `diag` (`diag/diag_server.py`, sam Python bez bibliotek) przyjmuje zanon
 
 Ograniczenia (zmienne środowiskowe usługi): zgłoszenie do 512 KB (`DIAG_MAX_BODY`), 30 zgłoszeń na godzinę łącznie (`DIAG_MAX_PER_HOUR`), najwyżej 1000 plików i 200 MB (`DIAG_MAX_FILES`, `DIAG_MAX_TOTAL_MB`), pliki starsze niż 90 dni są usuwane (`DIAG_KEEP_DAYS`). Dodatkowo nginx: 6 zgłoszeń na minutę.
 
-Podgląd zgłoszeń: `http://<adres-serwera>:3003` (lista plików, tylko do odczytu; port zmienia `DIAG_VIEW_PORT`). Nginx wpuszcza tam tylko adresy prywatne (sieć lokalna), a portu **nie podpina się** pod serwer pośredniczący (NPM) - publiczna domena pokazuje wyłącznie stronę do wgrywania i `/api/diag`. Gdy serwer ma publiczny adres, zablokuj port 3003 na zaporze.
+Podgląd zgłoszeń: `http://<adres-serwera>:3003` (lista plików, tylko do odczytu; port zmienia `DIAG_VIEW_PORT`). Nginx wpuszcza tam tylko adresy prywatne (sieć lokalna), a portu **nie podpina się** pod serwer pośredniczący (NPM) - publiczna domena pokazuje wyłącznie stronę wgrywania i `/api/diag`. Gdy serwer ma publiczny adres, zablokuj port 3003 na zaporze.
 
 Odczyt z konsoli serwera:
 

@@ -14,8 +14,8 @@ Rozmiar: ok. 61 x 68,5 mm, 2 warstwy.
 
 | S3 (pin devkita) | C5 (pin devkita) | Funkcja |
 | --- | --- | --- |
-| GPIO18 (J1.11) | GPIO12 / RX (J3.3) | UART0 S3 TX -> C5 RX, 460800 (`ot_rcp`) |
-| GPIO17 (J1.10) | GPIO11 / TX (J3.2) | UART0 C5 TX -> S3 RX |
+| GPIO18 (J1.11) | GPIO12 / RX (J3.3) | S3 TX (UART1) -> C5 RX (UART0), 460800 (`ot_rcp`) |
+| GPIO17 (J1.10) | GPIO11 / TX (J3.2) | C5 TX (UART0) -> S3 RX (UART1) |
 | GPIO4 (J1.4) | RST (J1.2) | reset C5 |
 | GPIO5 (J1.5) | GPIO28 / BOOT (J3.11) | wejście C5 w tryb wgrywania |
 | 5V (J1.21) | 5V (J1.14) | wspólna szyna 5 V |
@@ -28,7 +28,7 @@ Wszystkie linie są połączone **bezpośrednio** (bez rezystorów szeregowych);
 - Zasilasz **jednym kablem USB wpiętym do jednego z devkitów** (np. do S3). Jego pin 5V zasila drugi devkit przez płytkę.
 - **Nigdy nie wpinaj dwóch kabli USB naraz** (do obu devkitów albo devkita i zasilacza). Szyny 5 V są połączone bezpośrednio, bez diod, a nie wiem, czy devkity same blokują prąd na pinie 5V (nie udało się odczytać ich schematów).
 - Używaj **zasilacza USB**, nie portu laptopa: S3 z Wi-Fi i C5 razem zbliżają się do limitu 500 mA.
-- **Linie reset i boot nie mają rezystorów.** Firmware S3 musi ustawić GPIO4 i GPIO5 jako wyjścia typu open-drain albo wejścia (stan spoczynku), inaczej wymusi stan na C5. Dziś bramka używa tylko GPIO4: przy starcie i po awarii radia podaje na RST krótki impuls zerujący, wyjściem typu open-drain (`M2S_C5_RST_GPIO` w `gateway/main/app_main.cpp`). GPIO5 nie jest używany. Wgrywanie `ot_rcp` na C5 przez S3 (przyszła funkcja): GPIO5 w dół, impuls GPIO4 w dół i puszczenie, po ok. 100 ms puszczenie GPIO5.
+- **Linie reset i boot nie mają rezystorów.** Firmware S3 musi ustawić GPIO4 i GPIO5 jako wyjścia typu open-drain albo wejścia (stan spoczynku), inaczej wymusi stan na C5. Dziś bramka używa tylko GPIO4: przy starcie i po awarii radia podaje na RST krótki impuls zerujący, wyjściem typu open-drain (`m2s_c5_reset()` w `gateway/main/app_main.cpp`, pin `radio_rst_gpio` z `gateway/main/m2s_board.cpp`). GPIO5 nie jest używany. Wgrywanie `ot_rcp` na C5 przez S3 (przyszła funkcja): GPIO5 w dół, impuls GPIO4 w dół i puszczenie, po ok. 100 ms puszczenie GPIO5.
 - Ścieżka 5V ma 0,4 mm (szerzej nie mieści się w szczelinie między padami); wystarcza dla obciążenia obu devkitów.
 
 ## Szablon do sprawdzenia pinoutu (wydruk 1:1)
@@ -46,7 +46,7 @@ Wszystkie linie są połączone **bezpośrednio** (bez rezystorów szeregowych);
 | reset C5 | J1 pin 4 „4” (GPIO4) | J1 pin 2 „RST” |
 | boot C5 | J1 pin 5 „5” (GPIO5) | J3 pin 11 „28” (GPIO28) |
 
-Zgodne z konfiguracją firmware (`gateway/main/esp_ot_config.h`: radio na S3 RX = GPIO17, TX = GPIO18, 460800) oraz z tabelami pinów Espressifa dla S3-DevKitC-1 v1.1 i C5-DevKitC-1 v1.1/v1.2.
+Zgodne z konfiguracją firmware (`gateway/main/m2s_board.cpp`: radio na S3 RX = GPIO17, TX = GPIO18; prędkość 460800 w `gateway/main/esp_ot_config.h`) oraz z tabelami pinów Espressifa dla S3-DevKitC-1 v1.1 i C5-DevKitC-1 v1.1/v1.2.
 
 ## Zamawianie
 

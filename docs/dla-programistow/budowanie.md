@@ -27,6 +27,7 @@ Wynik w `out/gateway/`:
 | `gateway-esp32s3-xiao.bin` | to samo dla XIAO ESP32-S3 |
 | `controller.elf` | plik ELF do analizy awarii |
 | `sdkconfig.used` | konfiguracja użyta w budowie |
+| `size.txt` | raport rozmiaru (`idf.py size`) |
 
 Wersja firmware pochodzi z `git describe` (np. `1.2.3-4-gabcdef`); `M2S_VERSION=... scripts/build-gateway.sh` wymusza własną. Pliki wydania (`dist/`) tworzy `scripts/make-release-assets.sh <wersja>`.
 

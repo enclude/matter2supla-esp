@@ -26,17 +26,18 @@ Urządzenia Matter na Wi-Fi bramka znajduje przez mDNS w sieci lokalnej; urządz
 | `m2s_supla` | klient SUPLA: kanały sterowane przez Matter i rejestr urządzeń w NVS |
 | `m2s_pair` | parowanie (BLE + Thread albo Wi-Fi) i tworzenie sieci Thread; wspólne dla konsoli i panelu |
 | `m2s_remote`, `m2s_rules` | akcje lokalne: piloty (Generic Switch) i reguły z czujników |
-| `m2s_web`, `web/` | strony własne panelu (`/matter`, `/akcje`, `/zaawansowane`, `/ota`, `/mapa`, `/logi`, `/dev`, `/kopia`) |
+| `m2s_notify` | powiadomienia Pushover: reguły, zdarzenia bramki, kolejka i zadanie wysyłające przez HTTPS ([Powiadomienia](../instrukcja/powiadomienia.md)) |
+| `m2s_web`, `web/` | strony własne panelu (`/matter`, `/akcje`, `/powiadomienia`, `/zaawansowane`, `/ota`, `/mapa`, `/logi`, `/dev`, `/kopia`, `/haslo`) |
 | `m2s_auth` | hasło panelu (HTTP Basic) |
 | `m2s_network` | Wi-Fi dla `supla-device` na sterowniku uruchomionym przez ESP-Matter, punkt dostępowy konfiguracji |
 | `m2s_config` | konfiguracja `supla-device` w NVS |
 | `m2s_board` | wariant płytki bramki (DevKitC albo XIAO) i piny do radia; model płytki radia |
-| `m2s_rescue` | tryb ratunkowy, gdy radio nie odpowiada przy starcie |
+| `m2s_rescue` | tryb ratunkowy, gdy radio nie odpowiada przy starcie (strona pod `192.168.4.1` z tą samą ikoną `/favicon.ico` co panel) |
 | `m2s_addr` | zapamiętane adresy urządzeń Thread (zapas dla rejestracji SRP po restarcie) |
 | `m2s_map` | mapa sieci Thread z diagnostyki OpenThread |
 | `m2s_backup` | kopia zapasowa konfiguracji (eksport i odtworzenie wpisów NVS) |
 | `m2s_boot`, `m2s_log`, `m2s_mem`, `m2s_devinfo`, `m2s_dump` | diagnostyka: historia startów, dziennik w RAM, raport pamięci, marka i model urządzeń, zrzut atrybutów węzła |
-| `m2s_console` | komendy `matter esp m2s ...` ([Konsola szeregowa](../informacje/konsola.md)) |
+| `m2s_console` | polecenia `matter esp m2s ...` ([Konsola szeregowa](../informacje/konsola.md)) |
 
 ## Przepływ danych
 

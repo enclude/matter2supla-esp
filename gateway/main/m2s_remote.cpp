@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "m2s_matter.h"
+#include "m2s_notify.h"
 #include "m2s_supla.h"
 
 namespace m2s {
@@ -246,6 +247,7 @@ void remote_on_battery(uint64_t node, int percent) {
 static bool has_rule(const Remote& r, int gesture) { return r.rule[gesture].channel >= 0 && r.rule[gesture].action != kActNone; }
 
 static void note(int ri, int gesture, uint32_t now) {
+  notify_on_gesture(g_remotes[ri].node, gesture);  // tylko wpis do kolejki; odstęp między powiadomieniami pilnuje m2s_notify
   g_state[ri].last_gesture = gesture;
   g_state[ri].last_ms = now;
 }

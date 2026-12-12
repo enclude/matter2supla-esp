@@ -3,6 +3,7 @@
 
 #include "m2s_auth.h"
 #include "m2s_devinfo.h"
+#include "m2s_notify.h"
 #include "m2s_supla.h"
 
 #include <SuplaDevice.h>
@@ -1785,7 +1786,10 @@ static void OnLight(uint64_t node, uint16_t endpoint, int what, int64_t value) {
 }
 
 static void OnSensor(uint64_t node, uint16_t endpoint, int what, double value, bool valid) {
-  if (what == kSensorBattery && valid) remote_on_battery(node, static_cast<int>(value + 0.5));
+  if (what == kSensorBattery && valid) {
+    remote_on_battery(node, static_cast<int>(value + 0.5));
+    notify_on_battery(node, static_cast<int>(value + 0.5));
+  }
   for (int i = 0; i < g_count; i++) {
     SensorBase* s = g_sensors[i];
     if (!s || s->node_ != node) continue;
@@ -1814,6 +1818,7 @@ static void OnCover(uint64_t node, uint16_t endpoint, int what, int32_t value) {
 
 static void OnOnline(uint64_t node, bool online) {
   remote_on_online(node, online);
+  notify_on_online(node, online);
   if (online) devinfo_request(node);  // marka i model (raz na start bramki; odczyt w osobnym zadaniu)
   for (int i = 0; i < g_count; i++) {
     if (g_lights[i]) {   // światło (też grupa): stan online liczony per członek
@@ -1952,6 +1957,7 @@ static void supla_task(void*) {
     sensors_tick(now);
     remotes_tick(now);
     rules_tick(now);
+    notify_tick(now);
     if (!cfg_requested && now > 90000 && !M2sNetwork::StationConfigured()) {
       cfg_requested = true;
       ESP_LOGW(TAG, "brak danych Wi-Fi: tryb konfiguracji (punkt dostępowy)");
@@ -2010,6 +2016,7 @@ void supla_start() {
   names_load();
   remotes_load();
   rules_load();
+  notify_start();
   g_config = new M2sConfig();
   g_config->init();
   MatterCallbacks callbacks = {OnOnOff, OnOnline, OnMeter, OnLight, OnSensor, remote_on_switch, OnCover};
@@ -2084,6 +2091,20 @@ int channel_binary_value(int index) {
   if (!s) return -1;
   const int32_t v = s->value_.load();
   return v == INT32_MIN ? -1 : (v > 0 ? 1 : 0);
+}
+
+bool channel_measure(int index, int what, int32_t* centi) {
+  if (index < 0 || index >= g_count || (g_entries[index].flags & kEntryDetached)) return false;
+  const uint8_t kind = g_entries[index].kind;
+  const SensorBase* s = g_sensors[index];
+  if (!s || !s->online()) return false;
+  int32_t v = INT32_MIN;
+  if (what == kSensorTemperature && (kind == kKindClimate || kind == kKindThermo)) v = s->temp_.load();
+  else if (what == kSensorHumidity && kind == kKindClimate) v = s->humi_.load();
+  else if ((what == kSensorCo2 && kind == kKindCo2) || (what == kSensorPm25 && kind == kKindPm25)) v = s->value_.load();
+  if (v == INT32_MIN) return false;
+  *centi = v;
+  return true;
 }
 
 bool channel_action_allowed(int index, uint8_t action) {

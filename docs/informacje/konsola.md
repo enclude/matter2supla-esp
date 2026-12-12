@@ -1,20 +1,21 @@
 # Konsola szeregowa
 
-Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie komendy zaczynają się od `matter esp`.
+Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie polecenia zaczynają się od `matter esp`.
 
-| Komenda | Działanie |
+| Polecenie | Działanie |
 | --- | --- |
-| `m2s pair <MT:kod lub 11 cyfr> [auto\|cover2\|grillplats\|relay\|light\|rgb\|none] [replace <węzeł>]` | parowanie; numer węzła nadawany automatycznie; `cover2` = dwa przekaźniki jako jeden kanał rolety (góra/dół); `none` = bez kanału (na zapas); `replace` = nowe urządzenie przejmuje kanały i miejsca w grupach podanego węzła |
+| `m2s pair <MT:kod lub 11 cyfr> [auto\|cover2\|grillplats\|relay\|light\|rgb\|none] [group <numer>] [replace <węzeł>]` | parowanie; numer węzła nadawany automatycznie; `cover2` = dwa przekaźniki jako jeden kanał rolety (góra/dół); `none` = bez kanału (na zapas); `replace` = nowe urządzenie przejmuje kanały i miejsca w grupach podanego węzła |
 | `m2s group new cct\|rgb`, `m2s group add <grupa> <węzeł> <endpoint> cct\|rgb`, `m2s group convert <kanał>`, `m2s group remove <grupa> <żarówka>`, `m2s group list` | grupy świateł (jeden kanał, wiele żarówek); parowanie do grupy: `m2s pair <kod> auto group <N>`; `convert` zamienia kanał pojedynczego światła w grupę (potem `m2s supla restart`) |
-| `m2s detect <węzeł> [dry] [cover2]` | ponowne rozpoznanie typu już sparowanego urządzenia; `dry` tylko loguje wynik, bez dodawania kanałów; `cover2` = dwa przekaźniki jako roleta |
+| `m2s detect <węzeł> [dry] [cover2] [group <numer>]` | ponowne rozpoznanie typu już sparowanego urządzenia; `dry` tylko loguje wynik, bez dodawania kanałów; `cover2` = dwa przekaźniki jako roleta |
 | `m2s add <węzeł> <endpoint> <typ>`, `m2s add <węzeł> <endpoint góra> cover2 <endpoint dół>` lub `m2s add <węzeł> grillplats` | ręczne dodanie kanału (typ `cover` = roleta Matter, `cover2` = roleta na dwóch przekaźnikach) |
 | `m2s list` | lista kanałów wraz ze stanem |
 | `m2s identify <kanał> [żarówka]` | lokalizacja (urządzenie miga 10 s); dla grupy bez numeru żarówki migają wszystkie |
 | `m2s detach <węzeł>` | odłącza urządzenie: kanały zostają jako wolne (offline), żarówka znika z grup; potem `m2s supla restart` |
 | `m2s replace <stary> <nowy>` | sparowany wcześniej węzeł przejmuje miejsca starego (ten sam numer = ponowne podłączenie odłączonego) |
 | `m2s name <kanał> [nazwa]` | lokalna nazwa kanału (tylko panel, nie trafia do SUPLA); bez nazwy usuwa ją |
-| `m2s remote`, `m2s remote bind <pilot> <gest> <kanał\|-> <akcja>`, `m2s remote name <pilot> [nazwa]`, `m2s remote remove <pilot>` | piloty i akcje lokalne: lista z gestami, przypisanie akcji do gestu (numery gestów i akcji podaje `m2s remote`), nazwa, usunięcie pilota z bramki (bez rozparowania) |
+| `m2s remote`, `m2s remote bind <pilot> <gest> <kanał\|-> <akcja>`, `m2s remote name <pilot> [nazwa]`, `m2s remote remove <pilot>` | piloty i akcje lokalne: lista z gestami, przypisanie akcji do gestu (numery akcji i gestów przycisku podwójnego podaje `m2s remote`; pokrętło: kanał pilota od 0 razy 5 plus 0 obrót w prawo, 1 w lewo, 2 wciśnięcie, 3 podwójnie, 4 przytrzymanie), nazwa, usunięcie pilota z bramki (bez rozparowania) |
 | `m2s rule`, `m2s rule add <czujnik> <zdarzenie> <kanał> <akcja>`, `m2s rule remove\|on\|off\|test <n>` | akcje z czujników: lista reguł, dodanie (zdarzenie 1 = wykryto wodę / ruch / zamknięto, 2 = woda ustąpiła / ruch ustał / otwarto), usunięcie, wyłączenie i włączenie, wykonanie na próbę |
+| `m2s push`, `m2s push test`, `m2s push on\|off` | powiadomienia Pushover: stan (bez kluczy), wiadomość próbna, włączenie i wyłączenie; klucze ustawia się tylko w panelu (`/powiadomienia`) |
 | `m2s info` | marka, model (VID/PID) i wersja firmware sparowanych urządzeń, odczytane z klastra BasicInformation |
 | `m2s mem` | raport pamięci: stosy zadań (rozmiar, najmniejszy zapas, pamięć wewnętrzna czy PSRAM) i rozkład zajętych bloków sterty wewnętrznej; ten sam raport jest w `/dev/diag.txt` |
 | `m2s addr` | zapamiętane adresy węzłów i to, czy są teraz zarejestrowane w SRP |
@@ -25,6 +26,6 @@ Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie komendy zaczynają 
 
 Konsola jest na porcie USB układu S3 i uruchamia się tylko wtedy, gdy przy starcie bramki na tym porcie jest komputer (bramka czeka na niego do 1,5 s). Przy zasilaniu z ładowarki konsola jest wyłączona do następnego startu, a dziennik jest dostępny w panelu (`/logi`); żeby użyć konsoli, podłącz komputer i zrestartuj bramkę.
 
-Radio Thread (C5 albo C6) ma osobną konsolę (115200 bodów), tylko do odczytu: przy starcie i co 10 s wypisuje linię z wersją ESP-IDF, układem i pinami UART do bramki, a przy starcie także logi ESP-IDF. Na C5 jest na wbudowanym porcie USB, na C6 na gnieździe mostka USB-UART i na wbudowanym porcie USB; patrz [faq.md](../instrukcja/rozwiazywanie-problemow.md).
+Radio Thread (C5 albo C6) ma osobną konsolę (115200 bodów), tylko do odczytu: przy starcie i co 10 s wypisuje linię z wersją ESP-IDF, układem i pinami UART do bramki, a przy starcie także logi ESP-IDF. Na C5 jest na wbudowanym porcie USB, na C6 na gnieździe mostka USB-UART i na wbudowanym porcie USB; patrz [Skąd wiem, że radio w ogóle działa?](../instrukcja/rozwiazywanie-problemow.md#skąd-wiem-że-radio-w-ogóle-działa).
 
 **Uwaga:** otwarcie portu konsoli może zresetować płytkę (zależnie od sterownika). Po otwarciu odczekaj ok. 15 s na start; kanały Thread wracają po 70-100 s. Długie linie wysyłaj znak po znaku (przerwa 8 ms), inaczej się gubią.

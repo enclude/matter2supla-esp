@@ -5,15 +5,15 @@
 1. Zresetuj urządzenie do trybu parowania (poniżej).
 2. W panelu `/matter` zrób zdjęcie kodu QR („Zrób zdjęcie”) albo wybierz je z galerii (albo wpisz kod `MT:...` lub 11 cyfr z naklejki, bez myślników), typ zostaw na „Rozpoznaj automatycznie”, kliknij Paruj.
 3. Parowanie trwa do 2 minut, potem bramka rozpoznaje typ, dodaje kanały i restartuje się, żeby zarejestrować je w SUPLA. Po restarcie kanały są online po 70-100 s. Pilot i urządzenie parowane „bez kanału” nie dostają kanału SUPLA, więc bramka się po nich nie restartuje.
-4. Jeśli bramka nie rozpozna typu, urządzenie zostaje sparowane bez kanału; zrzut jego atrybutów (strona `/dev`) pozwala dopisać obsługę: [urzadzenia.md](../informacje/urzadzenia.md#urządzenie-nieobsługiwane).
+4. Jeśli bramka nie rozpozna typu, urządzenie zostaje sparowane bez kanału; zrzut jego atrybutów (strona `/dev`) pozwala dopisać obsługę: [Urządzenie nieobsługiwane](../informacje/urzadzenia.md#urządzenie-nieobsługiwane).
 
-Urządzenia Matter na Wi-Fi (np. Sonoff MINI-RBS, MINI-R4M) paruje się tak samo; bramka przekazuje im przez Bluetooth nazwę i hasło sieci Wi-Fi, z którą sama jest połączona, więc urządzenie musi mieć zasięg tej sieci (2,4 GHz). Szczegóły: [urzadzenia.md](../informacje/urzadzenia.md#urządzenia-matter-na-wi-fi).
+Urządzenia Matter na Wi-Fi (np. Sonoff MINI-RBS, MINI-R4M) paruje się tak samo; bramka przekazuje im przez Bluetooth nazwę i hasło sieci Wi-Fi, z którą sama jest połączona, więc urządzenie musi mieć zasięg tej sieci (2,4 GHz). Szczegóły: [Urządzenia Matter na Wi-Fi](../informacje/urzadzenia.md#urządzenia-matter-na-wi-fi).
 
 Panel wzmacnia kontrast zdjęcia, więc odczytuje też blady, szary nadruk (np. piloty BILRESA). Kod QR wytrawiony laserem (żarówki) bywa mimo to nieczytelny na zdjęciu; wtedy użyj kodu ręcznego z naklejki.
 
 ## Z konsoli
 
-`matter esp m2s pair <MT:kod lub 11 cyfr> auto` - patrz [panel.md](../instrukcja/panel.md). Komenda wysyłana znak po znaku.
+`matter esp m2s pair <MT:kod lub 11 cyfr> auto`. Pozostałe polecenia: [Konsola szeregowa](../informacje/konsola.md).
 
 ## Reset do trybu parowania
 
