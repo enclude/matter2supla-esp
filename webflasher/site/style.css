@@ -211,3 +211,8 @@ footer p { margin-bottom: 8px; }
 @media (max-width: 640px) { .hints dl { grid-template-columns: 1fr; gap: 2px; } .hints dd { margin-bottom: 10px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .traces path { stroke-dashoffset: 0; } .traces circle { opacity: 1; } html { scroll-behavior: auto; } }
 #xiao { margin-top: 22px; }
+
+/* --- licznik działających bramek (nagłówek strony instalacji) --- */
+.active { margin: 18px 0 0; font-size: 14px; color: var(--board-muted); }
+.active strong { font: 700 16px var(--display); color: var(--board-ink); }
+.active a { color: inherit; }

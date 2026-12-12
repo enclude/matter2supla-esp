@@ -53,3 +53,15 @@ fetch("gateway/manifest-gateway-xiao.json")
   .then((ok) => {
     if (!ok) document.getElementById("gateway-xiao-button").style.display = "none";
   });
+
+// Licznik działających bramek: same liczby z usługi stats (/api/stats). Błąd albo zero = wiersz zostaje ukryty.
+(function () {
+  var box = document.getElementById("aktywne"), out = document.getElementById("aktywne-n");
+  if (!box || !out || !window.fetch) return;
+  fetch("/api/stats").then(function (r) { return r.ok ? r.json() : null; }).then(function (s) {
+    var n = s && Number(s.active_24h);
+    if (!n || n < 1) return;
+    out.textContent = String(Math.floor(n));
+    box.hidden = false;
+  }).catch(function () {});
+})();

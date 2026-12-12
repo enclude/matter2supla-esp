@@ -106,7 +106,7 @@ Który zestaw wybrać i co na nim sprawdzono: [Wybierz sprzęt](docs/pierwsze-kr
 Potem połącz płytki, wpisz Wi-Fi i konto SUPLA w sieci `Matter2Supla-XXXX` (`192.168.4.1`), ustaw hasło panelu, utwórz sieć Thread i sparuj urządzenia. Krok po kroku: [Wgraj firmware](docs/pierwsze-kroki/instalacja.md), [Okablowanie i zasilanie](docs/pierwsze-kroki/okablowanie.md), [Pierwsze uruchomienie](docs/pierwsze-kroki/pierwsze-uruchomienie.md), [Parowanie](docs/pierwsze-kroki/parowanie.md).
 
 Późniejsze aktualizacje robisz z panelu bramki (bramka sama sprawdza wydania na GitHubie): [Aktualizacje](docs/instrukcja/aktualizacje.md).  
-Telemetria: raz na dobę bramka zgłasza się do licznika działających bramek na serwerze projektu. Wysyła losowy identyfikator instalacji, wersję firmware i rodzaj płytki, nic więcej; licznik nie zapisuje adresu IP. Opcja jest domyślnie włączona, wyłącza ją suwak na stronie `/ota` panelu: [Licznik działających bramek](docs/instrukcja/aktualizacje.md#licznik-działających-bramek). Funkcja jest niesprawdzona na sprzęcie, a usługa licznika czeka na wdrożenie (do tego czasu zgłoszenie kończy się cichym błędem).  
+Telemetria: raz na dobę bramka zgłasza się do licznika działających bramek na serwerze projektu. Wysyła losowy identyfikator instalacji, wersję firmware i rodzaj płytki, nic więcej; licznik nie zapisuje adresu IP. Opcja jest domyślnie włączona, wyłącza ją suwak na stronie `/ota` panelu: [Licznik działających bramek](docs/instrukcja/aktualizacje.md#licznik-działających-bramek). Zbiorczą liczbę działających bramek pokazuje [strona wgrywania](https://matter2supla-esp.zjawa.tech).  
 [(spis treści)](#spis-treści)
 
 ## Dokumentacja

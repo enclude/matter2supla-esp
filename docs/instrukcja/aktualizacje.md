@@ -40,10 +40,10 @@ Pozostałe zasady:
 
 - Identyfikator nie trafia do [kopii zapasowej](kopia-zapasowa.md) (bramka odtworzona z kopii tworzy własny); samo ustawienie włączone albo wyłączone jest w kopii.
 - W danych diagnostycznych (`/dev/diag.txt`) jest tylko stan licznika (włączony albo wyłączony, czas od ostatniego udanego zgłoszenia), bez identyfikatora; anonimizacja i tak go zastępuje.
-- Zbiorcze liczby (bez identyfikatorów) będą publiczne pod adresem `https://matter2supla-esp.zjawa.tech/api/stats`.
+- Zbiorcze liczby (bez identyfikatorów) są publiczne pod adresem <https://matter2supla-esp.zjawa.tech/api/stats>; liczbę bramek z ostatniej doby pokazuje też [strona wgrywania](https://matter2supla-esp.zjawa.tech).
 
-!!! warning "Stan"
-    Funkcja jest **niesprawdzona na sprzęcie**: sprawdzono, że firmware się buduje, a usługę licznika przetestowano lokalnie. Usługa po stronie serwera **czeka na wdrożenie**; do tego czasu zgłoszenie kończy się cichym błędem (wpis w dzienniku bramki na poziomie informacyjnym), a adres `/api/stats` nie odpowiada.
+!!! info "Stan"
+    Usługa licznika działa na serwerze projektu od 12.12.2026. Sprawdzone na bramce (XIAO, wersja rozwojowa): zgłoszenie ok. 10 min po starcie z odpowiedzią HTTP 200 i bramka policzona w `/api/stats`. **Niesprawdzone na sprzęcie:** wyłączenie i ponowne włączenie suwakiem, polecenia konsoli, brak identyfikatora w pliku kopii zapasowej.
 
 ## Rollback
 
