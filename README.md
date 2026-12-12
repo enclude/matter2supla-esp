@@ -73,7 +73,7 @@ Sprawdzone na sprzęcie:
 
 Częściowo sprawdzone albo niesprawdzone na sprzęcie:
 - Sonoff MINI-RBS: ustawienie pozycji pośredniej z SUPLA jeszcze niesprawdzone; kalibracja tylko przyciskiem na sterowniku ([rolety](docs/informacje/urzadzenia.md#rolety)),
-- roleta na dwóch przekaźnikach, grupy żarówek RGB, akcje lokalne z czujników ruchu i otwarcia, akcje i powiadomienia z progów pomiarów (moc, napięcie, natężenie, czas trwania), przełączniki wirtualne sterowane z aplikacji SUPLA: **niesprawdzone na sprzęcie**.
+- roleta na dwóch przekaźnikach, grupy żarówek RGB, akcje lokalne z czujników ruchu i otwarcia, akcje i powiadomienia z progów pomiarów (moc, napięcie, natężenie, czas trwania), przełączniki wirtualne sterowane z aplikacji SUPLA, licznik działających bramek: **niesprawdzone na sprzęcie**.
 
 Nie ma jeszcze: podpisu obrazów OTA. Szczegóły, zasady i ograniczenia: [Obsługiwane urządzenia](docs/informacje/urzadzenia.md).  
 [(spis treści)](#spis-treści)
@@ -106,6 +106,7 @@ Który zestaw wybrać i co na nim sprawdzono: [Wybierz sprzęt](docs/pierwsze-kr
 Potem połącz płytki, wpisz Wi-Fi i konto SUPLA w sieci `Matter2Supla-XXXX` (`192.168.4.1`), ustaw hasło panelu, utwórz sieć Thread i sparuj urządzenia. Krok po kroku: [Wgraj firmware](docs/pierwsze-kroki/instalacja.md), [Okablowanie i zasilanie](docs/pierwsze-kroki/okablowanie.md), [Pierwsze uruchomienie](docs/pierwsze-kroki/pierwsze-uruchomienie.md), [Parowanie](docs/pierwsze-kroki/parowanie.md).
 
 Późniejsze aktualizacje robisz z panelu bramki (bramka sama sprawdza wydania na GitHubie): [Aktualizacje](docs/instrukcja/aktualizacje.md).  
+Telemetria: raz na dobę bramka zgłasza się do licznika działających bramek na serwerze projektu. Wysyła losowy identyfikator instalacji, wersję firmware i rodzaj płytki, nic więcej; licznik nie zapisuje adresu IP. Opcja jest domyślnie włączona, wyłącza ją suwak na stronie `/ota` panelu: [Licznik działających bramek](docs/instrukcja/aktualizacje.md#licznik-działających-bramek). Funkcja jest niesprawdzona na sprzęcie, a usługa licznika czeka na wdrożenie (do tego czasu zgłoszenie kończy się cichym błędem).  
 [(spis treści)](#spis-treści)
 
 ## Dokumentacja

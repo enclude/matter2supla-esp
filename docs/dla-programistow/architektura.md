@@ -37,6 +37,7 @@ Urządzenia Matter na Wi-Fi bramka znajduje przez mDNS w sieci lokalnej; urządz
 | `m2s_addr` | zapamiętane adresy urządzeń Thread (zapas dla rejestracji SRP po restarcie) |
 | `m2s_map` | mapa sieci Thread z diagnostyki OpenThread |
 | `m2s_backup` | kopia zapasowa konfiguracji (eksport i odtworzenie wpisów NVS) |
+| `m2s_stats` | licznik działających bramek: losowy identyfikator instalacji w NVS i dobowe zgłoszenie HTTPS w cyklu sprawdzania aktualizacji ([Aktualizacje](../instrukcja/aktualizacje.md#licznik-działających-bramek)) |
 | `m2s_boot`, `m2s_log`, `m2s_mem`, `m2s_devinfo`, `m2s_dump` | diagnostyka: historia startów, dziennik w RAM, raport pamięci, marka i model urządzeń, zrzut atrybutów węzła |
 | `m2s_console` | polecenia `matter esp m2s ...` ([Konsola szeregowa](../informacje/konsola.md)) |
 

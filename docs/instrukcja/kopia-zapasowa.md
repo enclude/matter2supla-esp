@@ -12,7 +12,7 @@ Na zrzucie bramka z utworzoną siecią Thread: odtworzenie jest wtedy niedostęp
 
 - **Pobieraj kopię po każdym parowaniu i większej zmianie.** Urządzeń sparowanych później w starszej kopii nie ma i po odtworzeniu trzeba je dodać ponownie.
 - **Plik nie jest zaszyfrowany.** Zawiera hasło Wi-Fi, klucze sieci Thread, Matter i SUPLA oraz klucze Pushover, jeśli używasz [powiadomień](powiadomienia.md). Przechowuj go jak hasło.
-- W kopii nie ma kalibracji radia (jest właściwa dla egzemplarza układu) ani dzienników diagnostycznych.
+- W kopii nie ma kalibracji radia (jest właściwa dla egzemplarza układu), dzienników diagnostycznych ani losowego identyfikatora [licznika działających bramek](aktualizacje.md#licznik-działających-bramek): bramka odtworzona z kopii tworzy własny, żeby dwie płytki nie zgłaszały się jako jedna. Samo ustawienie licznika (włączony albo wyłączony) jest w kopii.
 
 ## Odtworzenie
 
@@ -32,7 +32,7 @@ Zasady:
 
 ## Jak to działa
 
-Plik to lista wpisów NVS (przestrzenie `chip-config`, `chip-counters`, `CHIP_KVS`, `openthread`, `nvs.net80211`, `supla`, `m2s`) z nagłówkiem (wersja formatu i firmware) i sumą SHA-256 na końcu. Pomijane są przestrzeń `phy` i klucze `bootlog`, `bootlog2`, `bootfail`, `rstlog` z przestrzeni `m2s`.
+Plik to lista wpisów NVS (przestrzenie `chip-config`, `chip-counters`, `CHIP_KVS`, `openthread`, `nvs.net80211`, `supla`, `m2s`) z nagłówkiem (wersja formatu i firmware) i sumą SHA-256 na końcu. Pomijane są przestrzeń `phy` i klucze `bootlog`, `bootlog2`, `bootfail`, `rstlog`, `stat_id` z przestrzeni `m2s`.
 
 Import ma dwa etapy, żeby nie zapisywać NVS pod pracującym Matter i Thread. Panel zapisuje plik w nieużywanej partycji OTA i sprawdza go (struktura, suma, wersja). Dopiero poprawny plik dostaje znacznik i bramka restartuje się. Przy starcie, zanim cokolwiek otworzy NVS, bramka jeszcze raz sprawdza plik, kasuje NVS i zapisuje wpisy z kopii. Znacznik znika na końcu, więc po zaniku zasilania w trakcie odtwarzanie powtarza się przy następnym starcie. Kod: `gateway/main/m2s_backup.cpp`.
 

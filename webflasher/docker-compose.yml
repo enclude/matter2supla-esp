@@ -8,7 +8,7 @@ services:
       - "${DIAG_VIEW_PORT:-3003}:8081"
     volumes:
       - diag-data:/srv/zgloszenia:ro
-    depends_on: [diag]
+    depends_on: [diag, stats]
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -28,5 +28,17 @@ services:
     logging:
       driver: json-file
       options: { max-size: "5m", max-file: "2" }
+  # Licznik działających bramek (dobowe zgłoszenia z bramek). Port nie jest wystawiony; ruch idzie przez nginx (/api/ping, /api/stats).
+  stats:
+    build: ./stats
+    image: matter2supla-esp-stats:local
+    restart: unless-stopped
+    read_only: true
+    volumes:
+      - stats-data:/data
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
 volumes:
   diag-data:
+  stats-data:

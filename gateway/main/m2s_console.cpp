@@ -26,6 +26,7 @@
 #include "m2s_pair.h"
 #include "m2s_remote.h"
 #include "m2s_rules.h"
+#include "m2s_stats.h"
 #include "m2s_supla.h"
 
 using namespace esp_matter;
@@ -349,11 +350,29 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     if (st.has_last) printf("ostatnia wysylka %u s temu: HTTP %d %s\n", (unsigned)st.last_ago_s, st.last_http, st.last_error);
     return ESP_OK;
   }
+  if (argc >= 1 && strcmp(argv[0], "stats") == 0) {  // m2s stats [on|off]: licznik bramek (dobowe zgłoszenie na serwer projektu)
+    if (argc >= 2 && (strcmp(argv[1], "on") == 0 || strcmp(argv[1], "off") == 0)) {
+      const bool ok = m2s::stats_set_enabled(strcmp(argv[1], "on") == 0);
+      printf(ok ? "ok\n" : "blad zapisu\n");
+      if (!ok) return ESP_FAIL;
+    }
+    m2s::StatsStatus st;
+    m2s::stats_status(&st);
+    if (!st.enabled) {
+      printf("licznik bramek: wylaczony (bramka nie ma identyfikatora i niczego nie wysyla)\n");
+      return ESP_OK;
+    }
+    printf("licznik bramek: wlaczony, identyfikator %s, wersja %s, plytka %s\n", st.id[0] ? st.id : "(brak, blad zapisu)", m2s::stats_version(), m2s::stats_board());
+    if (st.has_ok) printf("ostatnie udane zgloszenie %u s temu\n", (unsigned)st.ok_ago_s);
+    else if (st.has_try) printf("bez udanego zgloszenia od startu; ostatnia proba %u s temu, HTTP %d\n", (unsigned)st.try_ago_s, st.last_http);
+    else printf("bez proby zgloszenia od startu (pierwsza ok. 10 min po starcie)\n");
+    return ESP_OK;
+  }
   if (argc >= 1 && strcmp(argv[0], "cfgmode") == 0) {
     m2s::supla_request_config_mode();
     return ESP_OK;
   }
-  printf("m2s pair <MT:kod> [auto|cover2|grillplats|relay|light|rgb|none] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover|<ep gora> cover2 <ep dol> | detect <wezel> [dry] [cover2] | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | info | mem | push [test|on|off] | passwd | list | supla server|email|status|restart\n");
+  printf("m2s pair <MT:kod> [auto|cover2|grillplats|relay|light|rgb|none] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover|<ep gora> cover2 <ep dol> | detect <wezel> [dry] [cover2] | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | info | mem | push [test|on|off] | stats [on|off] | passwd | list | supla server|email|status|restart\n");
   return ESP_OK;
 }
 

@@ -35,7 +35,9 @@ static int g_restored = 0;
 static bool skipped(const char* ns, const char* key) {
   if (strcmp(ns, "phy") == 0) return true;
   if (strcmp(ns, "m2s") != 0) return false;
-  return strcmp(key, "bootlog") == 0 || strcmp(key, "bootlog2") == 0 || strcmp(key, "bootfail") == 0 || strcmp(key, "rstlog") == 0;
+  // stat_id: identyfikator licznika bramek (m2s_stats) należy do tej instalacji; bramka odtworzona z kopii tworzy własny.
+  return strcmp(key, "bootlog") == 0 || strcmp(key, "bootlog2") == 0 || strcmp(key, "bootfail") == 0 || strcmp(key, "rstlog") == 0 ||
+         strcmp(key, "stat_id") == 0;
 }
 
 static size_t int_size(uint8_t type) {

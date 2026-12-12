@@ -45,6 +45,7 @@
 #include "m2s_pair.h"
 #include "m2s_remote.h"
 #include "m2s_rules.h"
+#include "m2s_stats.h"
 #include "m2s_supla.h"
 
 extern const uint8_t jsqr_gz_start[] asm("_binary_jsqr_js_gz_start");
@@ -152,10 +153,12 @@ static void check_update_now() {
 }
 
 // Raz na dobę (pierwszy raz 10 min po starcie) sprawdza, czy jest nowsze wydanie. Tylko informuje, nic nie instaluje.
+// W tym samym cyklu idzie zgłoszenie do licznika bramek (m2s_stats; ręczne "Sprawdź dostępną wersję" go nie wysyła).
 static void update_check_task(void*) {
   vTaskDelay(pdMS_TO_TICKS(10 * 60 * 1000));
   while (true) {
     check_update_now();
+    stats_ping();
     vTaskDelay(pdMS_TO_TICKS(24 * 60 * 60 * 1000));
   }
 }
@@ -196,6 +199,10 @@ static const char kHead[] =
     ".act{display:flex;gap:6px;justify-content:flex-end;align-items:center}.act button{white-space:nowrap}"
     "button.s2{background:#fff;color:#000;border:1px solid #000}p.foot{color:#fff;font-size:12px;text-align:center}"
     "input[type=checkbox]{width:auto;margin:0 4px 0 0;vertical-align:middle}label.cb{display:inline-block;margin:2px 12px 2px 0;white-space:nowrap}"
+    // Suwak (pole wyboru w postaci przełącznika).
+    "input.tg{-webkit-appearance:none;appearance:none;width:38px;height:20px;border:0;border-radius:10px;background:#999;padding:0;margin:0 8px 0 0;"
+    "position:relative;cursor:pointer}input.tg:before{content:\"\";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;"
+    "background:#fff;transition:left .15s}input.tg:checked{background:#0a7a2f}input.tg:checked:before{left:20px}"
     "form.nm{display:flex;gap:6px;align-items:center}form.nm input{flex:1;min-width:0;padding:4px 6px}"
     // Telefon: wiersz tabeli kanałów jako karta (numer | nazwa nad stanem | przyciski).
     "@media(max-width:600px){body{padding:12px 6px}.box{padding:8px 10px}table.ch,table.ch tbody{display:block}table.ch tr.h{display:none}"
@@ -1311,6 +1318,47 @@ static void ota_task(void*) {
   vTaskDelete(nullptr);
 }
 
+// Licznik działających bramek (m2s_stats): suwak, opis wysyłanych danych i bieżący identyfikator.
+static char g_stats_msg[80] = {};
+
+static void send_stats_box(httpd_req_t* req) {
+  StatsStatus st;
+  stats_status(&st);
+  send(req, "<div class=box><h2>Licznik działających bramek</h2>");
+  if (g_stats_msg[0]) {
+    send(req, strncmp(g_stats_msg, "Nie ", 4) == 0 ? "<p class=err>" : "<p class=ok>");
+    send(req, g_stats_msg);
+    send(req, "</p>");
+    g_stats_msg[0] = 0;  // komunikat pokazujemy raz
+  }
+  send(req, "<form method=post>");
+  send_csrf(req);
+  send(req, "<input type=hidden name=action value=stats><p><label class=cb><input type=checkbox class=tg name=en value=1 "
+            "onchange=\"this.form.submit()\"");
+  send(req, st.enabled ? " checked" : "");
+  send(req, "><b>Zgłaszaj tę bramkę do licznika</b></label></p><noscript><button>Zapisz</button></noscript></form>"
+            "<p>Raz na dobę, razem ze sprawdzaniem nowej wersji, bramka wysyła na serwer projektu "
+            "(<b>matter2supla-esp.zjawa.tech</b>) trzy informacje: losowy identyfikator tej instalacji, wersję firmware i rodzaj "
+            "płytki. Dzięki temu autor widzi, ile bramek działa i na jakich wersjach. Nic więcej nie jest wysyłane: żadnych nazw, "
+            "urządzeń, adresów sieciowych ani danych SUPLA. Licznik nie zapisuje adresu IP.</p>");
+  char line[300];
+  if (st.enabled && st.id[0]) {
+    snprintf(line, sizeof(line), "<p>Wysyłane dane: identyfikator <b>%s</b>, wersja <b>%s</b>, płytka <b>%s</b>.<br>", st.id, stats_version(), stats_board());
+    send(req, line);
+    if (st.has_ok)
+      snprintf(line, sizeof(line), "Ostatnie udane zgłoszenie: %lu h %lu min temu.</p>", (unsigned long)(st.ok_ago_s / 3600), (unsigned long)(st.ok_ago_s / 60 % 60));
+    else
+      snprintf(line, sizeof(line), "Od startu bramki nie było jeszcze udanego zgłoszenia (pierwsza próba ok. 10 min po starcie, kolejne co dobę).</p>");
+    send(req, line);
+  } else if (st.enabled) {
+    send(req, "<p class=err>Nie udało się zapisać identyfikatora, więc bramka niczego nie wysyła.</p>");
+  } else {
+    send(req, "<p>Wyłączone: bramka nie ma identyfikatora i nie łączy się z licznikiem.</p>");
+  }
+  send(req, "<p class=muted>Identyfikator jest losowy: nie pochodzi z adresu MAC, GUID SUPLA ani innych danych urządzenia i nie trafia "
+            "do kopii zapasowej. Wyłączenie kasuje go z bramki, a ponowne włączenie tworzy nowy.</p></div>");
+}
+
 static esp_err_t ota_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   send_page_start(req, "aktualizacja", "/ota", g_ota_state == 1 || g_check_state == 1 ? "<meta http-equiv=refresh content=2>" : nullptr);
@@ -1378,7 +1426,9 @@ static esp_err_t ota_get(httpd_req_t* req, void*) {
        "return post({action:'upbegin',size:u.length}).then(step)}).catch(function(e){s.className='err';"
        "s.textContent='Błąd: '+e.message;b.disabled=false})}})();</script>"
        "<p class=muted>Pobierany jest plik aplikacji (bez bootloadera i ustawień). Po zapisaniu bramka restartuje się; "
-       "przy błędzie zostaje dotychczasowe firmware. Pobieranie trwa ok. minutę.</p></div></main></body></html>");
+       "przy błędzie zostaje dotychczasowe firmware. Pobieranie trwa ok. minutę.</p></div>");
+  send_stats_box(req);
+  send(req, "</main></body></html>");
   return httpd_resp_sendstr_chunk(req, nullptr);
 }
 
@@ -1600,6 +1650,15 @@ static esp_err_t ota_post(httpd_req_t* req, const Supla::EspIdfWebServer::Custom
   post.getValue("url", url, sizeof(url));
   post.getValue("action", action, sizeof(action));
   if (strncmp(action, "up", 2) == 0) return upload_post(req, post, action);
+  if (strcmp(action, "stats") == 0) {
+    char en[4] = {};
+    const bool on = post.getValue("en", en, sizeof(en)) && en[0] == '1';  // niezaznaczone pole nie jest wysyłane
+    if (!stats_set_enabled(on)) snprintf(g_stats_msg, sizeof(g_stats_msg), "Nie zapisano ustawienia licznika.");
+    else snprintf(g_stats_msg, sizeof(g_stats_msg), on ? "Licznik włączony." : "Licznik wyłączony, identyfikator skasowany.");
+    httpd_resp_set_status(req, "303 See Other");
+    httpd_resp_set_hdr(req, "Location", "/ota");
+    return httpd_resp_send(req, nullptr, 0);
+  }
   if (strcmp(action, "check") == 0) {
     if (!g_check_busy) xTaskCreate(check_task_once, "m2s_chk", 6144, nullptr, 4, nullptr);
     httpd_resp_set_status(req, "303 See Other");
@@ -2716,6 +2775,16 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
     send(req, "\n");
   }
   sendf(req, "SUPLA: status %d, kanałów %d\n", supla_status_code(), registry_count());
+  {
+    // Licznik bramek: sam stan, bez identyfikatora.
+    StatsStatus st;
+    stats_status(&st);
+    if (!st.enabled) send(req, "licznik bramek: wyłączony\n");
+    else if (!st.id[0]) send(req, "licznik bramek: włączony, brak identyfikatora (błąd zapisu)\n");
+    else if (st.has_ok) sendf(req, "licznik bramek: włączony, ostatnie udane zgłoszenie %u s temu\n", (unsigned)st.ok_ago_s);
+    else if (st.has_try) sendf(req, "licznik bramek: włączony, bez udanego zgłoszenia od startu (ostatnia próba %u s temu, HTTP %d)\n", (unsigned)st.try_ago_s, st.last_http);
+    else send(req, "licznik bramek: włączony, bez próby zgłoszenia od startu\n");
+  }
 
   send(req, "\n=== Starty (od najnowszego) ===\n");
   BootRecord hist[kBootHistory];
@@ -2891,6 +2960,11 @@ static esp_err_t dev_private_get(httpd_req_t* req, void*) {
   item(push.token);
   item(push.user);
   item(push.device);
+  {
+    StatsStatus st;  // identyfikator licznika bramek (nie jest sekretem, ale w zgłoszeniu nie jest potrzebny)
+    stats_status(&st);
+    item(st.id);
+  }
   for (int i = 0; i < notify_rule_count(); i++) {
     NotifyRule nr;
     if (notify_rule_get(i, &nr)) item(nr.text);

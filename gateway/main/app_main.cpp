@@ -19,6 +19,7 @@
 #include "m2s_log.h"
 #include "m2s_network.h"
 #include "m2s_rescue.h"
+#include "m2s_stats.h"
 #include "m2s_supla.h"
 
 #include <esp_matter.h>
@@ -274,6 +275,8 @@ extern "C" void app_main()
     m2s_console_register();
     // Marka i model urządzeń (odczyt po połączeniu węzła; przed supla_start, bo stamtąd przychodzą zgłoszenia połączenia).
     m2s::devinfo_start();
+    // Licznik bramek: ustawienie i losowy identyfikator z NVS (zgłoszenie wysyła cykl sprawdzania aktualizacji).
+    m2s::stats_start();
     m2s::supla_start();
     // Zapasowe adresy węzłów, które po restarcie bramki nie zarejestrowały się ponownie w SRP.
     m2s::addr_start();

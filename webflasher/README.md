@@ -10,7 +10,7 @@ Strona służy tylko do **pierwszego wgrania**. Późniejsze wersje bramka pobie
 
 - `ot_rcp` dla ESP32-C5 i ESP32-C6 budowany w obrazie `espressif/idf:release-v5.5` (`build-rcp.sh`; dla C6 UART do bramki na GPIO23/GPIO22; jedyna zmiana w kodzie przykładu to baner z wersją ESP-IDF, układem i pinami, wypisywany na konsolę przy starcie i co 10 s, na C6 z licznikami impulsów na liniach RX i TX do bramki; włączone logi ESP-IDF na poziomie INFO i komunikat o awarii; konsola 115200 bodów poza liniami do bramki: C5 na wbudowanym porcie USB układu, C6 na UART1 na pinach mostka USB-UART (TX = GPIO16, RX = GPIO17) i na wbudowanym porcie USB),
 - ESP Web Tools w przypiętej wersji, pobierane z rejestru npm ze sprawdzeniem sumy kontrolnej (strona nie ładuje niczego z zewnętrznych serwerów),
-- nginx ze stroną z `site/`,
+- nginx ze stroną z `site/` (oraz trasami `/api/diag`, `/api/live/`, `/api/ping` i `/api/stats` do usług `diag` i `stats` z osobnych obrazów),
 - firmware bramki z katalogu `gateway-firmware/` (nie jest w repozytorium).
 
 ## Uruchomienie własnej kopii
@@ -72,3 +72,50 @@ Odczyt z konsoli serwera:
 docker compose exec diag ls -l /data
 docker compose exec diag cat /data/<numer>.txt
 ```
+
+## Licznik działających bramek
+
+Usługa `stats` (`stats/stats_server.py`, sam Python z biblioteki standardowej, baza `sqlite3`) liczy różne bramki, które zgłosiły się w ostatnim czasie. Bramka z włączoną opcją (domyślnie; suwak na stronie `/ota` panelu, opis dla użytkownika: [docs/instrukcja/aktualizacje.md](../docs/instrukcja/aktualizacje.md#licznik-działających-bramek)) raz na dobę wysyła:
+
+```
+POST /api/ping
+Content-Type: application/json
+
+{"id": "3f9c0a51d27e84b6", "v": "1.2.3", "b": "xiao"}
+```
+
+- `id`: losowy identyfikator instalacji, dokładnie 16 małych znaków szesnastkowych (same zera są odrzucane),
+- `v`: wersja firmware, 1-32 znaki z zestawu litery, cyfry, `.`, `_`, `+`, `-`,
+- `b`: rodzaj płytki, nieobowiązkowy, 1-16 znaków (małe litery, cyfry, `-`); bramka wysyła `devkitc` albo `xiao`.
+
+Odpowiedź: `200 {"ok": true}`. Treść z innymi polami, innym typem wartości albo dłuższa niż 256 B (`STATS_MAX_BODY`) jest odrzucana (`400`, `413`).
+
+**Co przechowuje.** Jeden wiersz na identyfikator w pliku `stats.db` w wolumenie `stats-data`: identyfikator, godzina ostatniego zgłoszenia zaokrąglona w dół do pełnej godziny, wersja i płytka. Usługa **nie zapisuje adresów IP ani nagłówków**, a w logu wypisuje tylko start i liczbę usuniętych starych wpisów (bez adresów i identyfikatorów). Nginx nie przekazuje jej adresu klienta, nie zapisuje tych żądań w dzienniku dostępu i nie odnotowuje odrzuceń z limitu. Adres klienta podany przez serwer pośredniczący (nagłówek `X-Real-IP`) jest wyłącznie kluczem limitu częstości w pamięci nginx. Dziennik serwera pośredniczącego (poza tym repozytorium) może zawierać adres i czas żądania jak przy każdej stronie, ale nie treść, więc nie da się z niego powiązać adresu z identyfikatorem; kto chce, wyłącza w nim dziennik dla `/api/ping`.
+
+**Statystyki** są publiczne i zawierają same liczby:
+
+```
+GET /api/stats
+{"active_24h": 12, "active_7d": 15, "active_30d": 17, "versions_24h": {"1.2.3": 10, "1.2.2": 2}, "boards_24h": {"devkitc": 7, "xiao": 5}, "generated": "2026-12-12T21:18:10Z"}
+```
+
+`active_*` to liczba różnych identyfikatorów ze zgłoszeniem w ostatniej dobie, 7 i 30 dniach. Okna mają 2 h zapasu (bramka zgłasza się co 24 h z niewielkim przesunięciem, a czas jest zaokrąglany do godziny), więc bramka działająca bez przerwy jest w liczniku dobowym zawsze i tylko raz. Rozkład wersji i płytek obejmuje najwyżej 30 pozycji (`STATS_MAX_VERSIONS`), reszta jest sumowana jako `inne`. Wynik jest liczony najwyżej raz na minutę (`STATS_CACHE_S`); nginx dodaje nagłówek CORS, więc licznik można pokazać na stronie.
+
+**Ograniczenia** (zmienne środowiskowe usługi): najwyżej 200 000 identyfikatorów w bazie (`STATS_MAX_IDS`, potem nowe dostają `507`, a znane są nadal aktualizowane), najwyżej 2000 nowych identyfikatorów na godzinę (`STATS_MAX_NEW_PER_HOUR`, potem `429`), wpisy bez zgłoszenia od 90 dni są usuwane (`STATS_KEEP_DAYS`). Nginx: `/api/ping` łącznie 600 żądań na minutę i 6 na minutę z jednego adresu (gdy serwer pośredniczący nie ustawia `X-Real-IP`, działa tylko limit łączny), treść do 1 KB, tylko `POST`; `/api/stats` 120 żądań na minutę, tylko `GET`. Identyfikator nie jest uwierzytelnieniem: kto chce, może wysłać zmyślone zgłoszenia, więc liczby są orientacyjne, a limity ograniczają tylko skalę zaśmiecania.
+
+**Wdrożenie.** Na serwerze strony skopiuj z repozytorium do katalogu `webflasher/`: katalog `stats/` (`stats_server.py`, `Dockerfile`) oraz zmienione `docker-compose.yml` i `nginx.conf`, potem:
+
+```bash
+docker compose up -d --build        # buduje obraz stats, przebudowuje nginx z nową konfiguracją
+curl -s http://localhost:3002/api/stats
+```
+
+Nginx nie wystartuje z nową konfiguracją bez usługi `stats` (nie rozwiąże jej nazwy), dlatego oba pliki wdraża się razem. Serwer pośredniczący nie wymaga zmian, jeśli przekazuje całą domenę do portu strony. Do czasu wdrożenia bramki dostają z `/api/ping` błąd i ponawiają zgłoszenie dopiero następnej doby.
+
+Odczyt z konsoli serwera:
+
+```bash
+docker compose exec stats python3 -c "import sqlite3; print(sqlite3.connect('/data/stats.db').execute('select count(*) from gateways').fetchone()[0])"
+```
+
+Próba lokalna bez Dockera: `STATS_DIR=/tmp/m2s-stats STATS_PORT=18765 STATS_BIND=127.0.0.1 python3 stats/stats_server.py`, potem `curl -X POST --data-binary '{"id":"0123456789abcdef","v":"1.2.3","b":"xiao"}' http://127.0.0.1:18765/api/ping` i `curl http://127.0.0.1:18765/api/stats`.
