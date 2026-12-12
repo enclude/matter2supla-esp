@@ -119,7 +119,7 @@ bool rule_get(int index, SensorRule* out) {
 bool rule_source_allowed(int channel) {
   const Entry* e = registry_get(channel);
   if (!e || (e->flags & kEntryDetached)) return false;
-  return e->kind == kKindLeak || e->kind == kKindMotion || e->kind == kKindContact || e->kind == kKindVirtual;
+  return e->kind == kKindLeak || e->kind == kKindMotion || e->kind == kKindContact || is_virtual_kind(e->kind);
 }
 
 bool rules_available() {
@@ -135,7 +135,7 @@ const char* rule_event_name(uint8_t kind, uint8_t event) {
   if (kind == kKindLeak) return on ? "wykryto wodę" : "woda ustąpiła";
   if (kind == kKindMotion) return on ? "wykryto ruch" : "ruch ustał";
   if (kind == kKindContact) return on ? "zamknięto" : "otwarto";
-  if (kind == kKindVirtual) return on ? "włączono" : "wyłączono";
+  if (is_virtual_kind(kind)) return on ? "włączono" : "wyłączono";
   return "-";
 }
 
@@ -143,18 +143,19 @@ const char* rule_state_name(uint8_t kind, uint8_t state) {
   if (kind == kKindLeak) return state ? "woda wykryta" : "bez wody";
   if (kind == kKindMotion) return state ? "ruch" : "brak ruchu";
   if (kind == kKindContact) return state ? "zamknięte" : "otwarte";
-  if (kind == kKindVirtual) return state ? "włączony" : "wyłączony";
+  if (kind == kKindVirtual || kind == kKindVirtualDimmer) return state ? "włączony" : "wyłączony";
+  if (kind == kKindVirtualLight || kind == kKindVirtualRgb) return state ? "włączona" : "wyłączona";
   return "-";
 }
 
 static bool is_virtual(int channel) {
   const Entry* e = registry_get(channel);
-  return e && e->kind == kKindVirtual;
+  return e && is_virtual_kind(e->kind);
 }
 
 int rule_add(int src, uint8_t event, int dst, uint8_t action, int cond, uint8_t cond_state) {
   if (!rule_source_allowed(src) || (event != kSensorEvOn && event != kSensorEvOff) || !channel_action_allowed(dst, action)) return -1;
-  // Przełącznik wirtualny nie steruje przełącznikiem wirtualnym: łańcuch reguł ma najwyżej jedno ogniwo, więc nie może się zapętlić.
+  // Kanał wirtualny (przełącznik albo światło) nie steruje kanałem wirtualnym: łańcuch reguł ma najwyżej jedno ogniwo, więc nie może się zapętlić.
   if (is_virtual(src) && is_virtual(dst)) return -1;
   if (cond >= 0 && (!rule_source_allowed(cond) || cond == src || cond == dst || cond_state > 1)) return -1;
   const uint8_t c = cond >= 0 ? static_cast<uint8_t>(cond + 1) : 0, cs = cond >= 0 ? cond_state : 0;

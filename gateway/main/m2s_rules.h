@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Akcje lokalne z czujników: zmiana stanu czujnika zalania, ruchu albo otwarcia, albo przełącznika wirtualnego -> kanał bramki + akcja
+// Akcje lokalne z czujników: zmiana stanu czujnika zalania, ruchu albo otwarcia, albo kanału wirtualnego -> kanał bramki + akcja
 // (LocalAction z m2s_remote.h), opcjonalnie pod warunkiem stanu innego czujnika albo przełącznika.
 // Reguły progowe (LevelRule, osobna lista): pomiar kanału (moc, napięcie, natężenie, temperatura...) powyżej albo poniżej progu,
 // opcjonalnie nieprzerwanie przez N minut -> kanał bramki + akcja. Automat progu jest wspólny z powiadomieniami (m2s_level.h).
@@ -27,7 +27,7 @@ struct SensorRule {
   int8_t dst;      // kanał docelowy
   uint8_t action;  // LocalAction
   uint8_t flags;   // kRuleEnabled
-  uint8_t cond;        // warunek: numer kanału + 1 (czujnik dwustanowy albo przełącznik wirtualny); 0 = bez warunku
+  uint8_t cond;        // warunek: numer kanału + 1 (czujnik dwustanowy albo kanał wirtualny); 0 = bez warunku
   uint8_t cond_state;  // wymagany stan kanału warunku: 1 albo 0
   uint8_t reserved;
 };
@@ -35,7 +35,7 @@ struct SensorRule {
 void rules_load();
 int rule_count();
 bool rule_get(int index, SensorRule* out);
-// Kanał może być źródłem reguły i warunkiem: czujnik zalania, ruchu albo otwarcia albo przełącznik wirtualny, nieodłączony.
+// Kanał może być źródłem reguły i warunkiem: czujnik zalania, ruchu albo otwarcia albo kanał wirtualny (przełącznik, światło), nieodłączony.
 bool rule_source_allowed(int channel);
 // Czy jest co pokazać w panelu: istnieje reguła (czujnika albo progowa) albo kanał, który może być źródłem.
 bool rules_available();
@@ -44,9 +44,9 @@ const char* rule_event_name(uint8_t kind, uint8_t event);
 // Nazwa stanu kanału w warunku (np. „włączony”, „brak ruchu”); state: 1 albo 0.
 const char* rule_state_name(uint8_t kind, uint8_t state);
 // Dopisuje regułę (włączoną). cond = kanał warunku albo -1 (bez warunku); reguła zadziała tylko, gdy ten kanał ma stan cond_state.
-// Zwraca indeks albo -1 (zły kanał lub akcja, duplikat, brak miejsca, przełącznik wirtualny sterujący przełącznikiem wirtualnym).
+// Zwraca indeks albo -1 (zły kanał lub akcja, duplikat, brak miejsca, kanał wirtualny sterujący kanałem wirtualnym).
 int rule_add(int src, uint8_t event, int dst, uint8_t action, int cond = -1, uint8_t cond_state = 1);
-// Usuwa reguły czujników i reguły progowe, które używają kanału jako źródła, celu albo warunku (kanał po usuniętym przełączniku wirtualnym).
+// Usuwa reguły czujników i reguły progowe, które używają kanału jako źródła, celu albo warunku (kanał po usuniętym kanale wirtualnym).
 void rules_forget_channel(int channel);
 bool rule_remove(int index);
 bool rule_set_enabled(int index, bool enabled);

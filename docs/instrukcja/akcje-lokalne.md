@@ -18,7 +18,7 @@ Parowanie jak każdego urządzenia, z typem „rozpoznaj automatycznie”; bramk
 | biel: następna (ciepła -> neutralna -> zimna) | tak | - |
 | lokalizuj (urządzenie miga przez 10 s) | tak | tak |
 
-Celem akcji „włącz”, „wyłącz” i „przełącz” może być też [przełącznik wirtualny](#przełączniki-wirtualne).
+Celem akcji może być też [kanał wirtualny](#kanały-wirtualne): przełącznik przyjmuje „włącz”, „wyłącz” i „przełącz”, ściemniacz wirtualny także akcje jasności, a żarówka wirtualna (biel albo RGB) także akcje bieli. Kanał wirtualny nie ma akcji „lokalizuj”.
 
 - **Kopiowanie akcji:** gdy bramka ma dwa piloty tego samego rodzaju, pod tabelą gestów jest „Skopiuj akcje” z wyborem pilota źródłowego. Przydaje się po wymianie zepsutego pilota: sparuj nowy, skopiuj do niego akcje starego, potem usuń stary. Akcje pilota docelowego są zastępowane; nazwa przechodzi tylko wtedy, gdy pilot docelowy jej nie ma.
 - Każdy gest może sterować innym kanałem. Przycisk „Układ domyślny” wypełnia wszystkie gesty jednym kanałem. Przycisk podwójny: I krótko włącza, O krótko wyłącza, przytrzymanie I rozjaśnia, przytrzymanie O ściemnia, podwójne I daje biel zimniejszą, podwójne O cieplejszą. Pokrętło (każdy z 3 kanałów pilota): obrót w prawo rozjaśnia, w lewo ściemnia, wciśnięcie przełącza, podwójne wciśnięcie zmienia biel na następną, przytrzymanie wyłącza. Każdy kanał pokrętła może sterować innym światłem.
@@ -35,14 +35,14 @@ Celem akcji „włącz”, „wyłącz” i „przełącz” może być też [pr
 
 ## Akcje z czujników
 
-Na tej samej stronie `/akcje`, w sekcji „Czujniki i przełączniki wirtualne”, zmianie stanu czujnika zalania, ruchu albo otwarcia (oraz [przełącznika wirtualnego](#przełączniki-wirtualne)) można przypisać kanał i akcję (te same akcje co dla pilotów), np. „wykryto wodę -> wyłącz gniazdko”. Sprawdzone częściowo na czujniku zalania KLIPPBOK: bramka wykrywa zmianę stanu i uruchamia regułę, a akcja wykonana przyciskiem „Wykonaj” działa; czujniki ruchu i otwarcia **niesprawdzone na sprzęcie**.
+Na tej samej stronie `/akcje`, w sekcji „Czujniki i kanały wirtualne”, zmianie stanu czujnika zalania, ruchu albo otwarcia (oraz włączeniu albo wyłączeniu [kanału wirtualnego](#kanały-wirtualne)) można przypisać kanał i akcję (te same akcje co dla pilotów), np. „wykryto wodę -> wyłącz gniazdko”. Sprawdzone częściowo na czujniku zalania KLIPPBOK: bramka wykrywa zmianę stanu i uruchamia regułę, a akcja wykonana przyciskiem „Wykonaj” działa; czujniki ruchu i otwarcia **niesprawdzone na sprzęcie**.
 
 | Czujnik | Zdarzenia |
 | --- | --- |
 | zalania | wykryto wodę, woda ustąpiła |
 | ruchu | wykryto ruch, ruch ustał |
 | otwarcia | otwarto, zamknięto |
-| przełącznik wirtualny | włączono, wyłączono |
+| kanał wirtualny (przełącznik, ściemniacz, żarówka) | włączono, wyłączono |
 
 - Reguła działa w chwili, gdy czujnik zgłosi zmianę stanu. Pierwszy stan po starcie bramki (także odtworzony z pamięci) jest tylko punktem odniesienia: restart bramki niczego nie przełącza. Jeśli stan zmienił się, gdy bramka była wyłączona, akcja wykona się po pierwszym zgłoszeniu czujnika.
 - Jeden czujnik może mieć wiele reguł (np. zalanie: wyłącz gniazdko i włącz światło). Reguł może być do 32.
@@ -50,7 +50,7 @@ Na tej samej stronie `/akcje`, w sekcji „Czujniki i przełączniki wirtualne�
 - Akcje krokowe (jaśniej, ciemniej, zmiana bieli) wykonują jeden krok 10 %.
 - Jeśli urządzenie docelowe jest w tej chwili niedostępne (np. przez pierwsze 70-100 s po restarcie bramki), bramka ponawia akcję co 5 s przez 2 minuty. Kolejna zmiana stanu tego samego czujnika anuluje czekające akcje. Piloty nie mają ponawiania: spóźnione wykonanie naciśnięcia byłoby zaskoczeniem.
 - Reguły działają bez internetu i wykonują tylko akcje na kanałach. Powiadomienie na telefon (także o progu pomiaru oraz o urządzeniu niedostępnym) wysyła osobna funkcja: [Powiadomienia (Pushover)](powiadomienia.md). Akcje wyzwalane progiem pomiaru, także z czasem trwania, opisuje rozdział [Akcje z progów pomiarów](#akcje-z-progów-pomiarów).
-- **Warunek.** Nowa reguła może mieć warunek „tylko gdy”: wskazany czujnik albo przełącznik wirtualny musi być w wybranym stanie w chwili zdarzenia, np. „wykryto ruch -> włącz światło, tylko gdy tryb nocny: włączony”. Kanał warunku musi być inny niż źródło i cel. Gdy kanał warunku nie ma jeszcze danych (czujnik tuż po starcie bramki), warunek jest niespełniony. Przycisk „Wykonaj” pomija warunek. Akcje pilotów warunków nie mają.
+- **Warunek.** Nowa reguła może mieć warunek „tylko gdy”: wskazany czujnik albo kanał wirtualny musi być w wybranym stanie w chwili zdarzenia, np. „wykryto ruch -> włącz światło, tylko gdy tryb nocny: włączony”. Kanał warunku musi być inny niż źródło i cel. Gdy kanał warunku nie ma jeszcze danych (czujnik tuż po starcie bramki), warunek jest niespełniony. Przycisk „Wykonaj” pomija warunek. Akcje pilotów warunków nie mają.
 
 ## Akcje z progów pomiarów
 
@@ -92,22 +92,41 @@ Regułę składa się z: kanału i wielkości, kierunku („powyżej” albo „
 
 Natężenie jest porównywane z dokładnością do 0,01 A, moc do 0,01 W, napięcie do 0,01 V.
 
-## Przełączniki wirtualne
+## Kanały wirtualne
 
-Przełącznik wirtualny to kanał-przekaźnik bez urządzenia: w SUPLA wygląda jak zwykły przekaźnik, ale niczego fizycznie nie przełącza. Służy jako tryb albo flaga (np. „tryb nocny”, „urlop”). Sprawdzone na bramce (2026-12-12) z panelu: dodanie, przełączanie, reguła z warunkiem spełnionym i niespełnionym, stan po restarcie. **Niesprawdzone:** sterowanie z aplikacji SUPLA, z pilota i z czujnika, usuwanie i ponowne użycie wolnego kanału.
+Kanał wirtualny to kanał bez urządzenia: w SUPLA wygląda i daje się sterować jak prawdziwy, ale niczego fizycznie nie przełącza. Są cztery rodzaje:
 
-Dodaje się go w zakładce „Zaawansowane”, w sekcji „Przełączniki wirtualne” (nazwa, „Dodaj przełącznik”). Tam też jest przycisk „Przełącz” do prób i „Usuń”.
+| Rodzaj | Kanał w SUPLA | Stan | Akcje lokalne (jako cel) |
+| --- | --- | --- | --- |
+| przełącznik | przekaźnik | włączony / wyłączony | włącz, wyłącz, przełącz |
+| ściemniacz | ściemniacz (sama jasność) | włączony / wyłączony, jasność | jak przełącznik oraz jaśniej, ciemniej, jasność 100 % |
+| żarówka (biel) | ściemniacz z temperaturą barwową, jak [światło z regulacją bieli](kanaly.md) | jasność, temperatura bieli | jak ściemniacz oraz biel cieplej, biel zimniej, biel: następna |
+| żarówka RGB | ściemniacz z temperaturą barwową i kolorem, jak światło RGB | jasność i temperatura bieli, kolor i jego jasność | jak żarówka (biel) |
+
+Przełącznik służy jako tryb albo flaga (np. „tryb nocny”, „urlop”). Światło wirtualne dodatkowo pamięta jasność, biel i kolor, które ustawia aplikacja, harmonogram albo scena SUPLA, pilot albo reguła.
+
+Stan sprawdzenia:
+
+- **Przełącznik:** sprawdzony na bramce (2026-12-12) z panelu: dodanie, przełączanie, reguła z warunkiem spełnionym i niespełnionym, stan po restarcie. **Niesprawdzone:** sterowanie z aplikacji SUPLA, z pilota i z czujnika, usuwanie i ponowne użycie wolnego kanału.
+- **Ściemniacz, żarówka (biel) i żarówka RGB: niesprawdzone na sprzęcie** (tylko budowa firmware). Dotyczy to rejestracji kanałów w SUPLA, sterowania z aplikacji, akcji lokalnych, reguł i pamiętania stanu.
+
+Kanał wirtualny dodaje się w zakładce „Zaawansowane”, w sekcji „Kanały wirtualne” (rodzaj, nazwa, „Dodaj kanał wirtualny”). Lista pokazuje rodzaj i stan (np. „włączona, 60%, biel 40% (2994 K)”); są tam też przyciski „Przełącz” do prób i „Usuń”.
 
 | Do czego | Jak |
 | --- | --- |
 | tryb jako warunek reguły | reguła czujnika z warunkiem „tylko gdy przełącznik: włączony”; tryb włącza aplikacja, harmonogram albo scena SUPLA, pilot albo inna reguła |
 | kafelek w aplikacji uruchamia akcję lokalną | reguła ze źródłem „przełącznik: włączono” albo „wyłączono”, np. włączono -> grupa świateł: biel następna |
 | pilot albo czujnik daje sygnał do SUPLA | gest pilota albo reguła czujnika z celem „przełącznik” i akcją włącz, wyłącz albo przełącz; zmianę stanu widzi serwer SUPLA |
+| pilot steruje jasnością widoczną w SUPLA | gesty pilota z celem „ściemniacz wirtualny” albo „żarówka wirtualna” i akcjami jaśniej, ciemniej, biel cieplej, biel zimniej |
 
-- Stan ustawia SUPLA (aplikacja, harmonogram, scena, także „włącz na czas”), akcja pilota, reguła czujnika albo przycisk „Przełącz” w panelu. Stan przetrwa restart bramki i jest zapisywany 2 s po ostatniej zmianie.
+- Stan ustawia SUPLA (aplikacja, harmonogram, scena; dla przełącznika także „włącz na czas”), akcja pilota, reguła czujnika, reguła progowa albo przycisk „Przełącz” w panelu. Stan przetrwa restart bramki i jest zapisywany 2 s po ostatniej zmianie; dla świateł wirtualnych obejmuje jasność, temperaturę bieli, kolor i ostatnią jasność, do której wraca „włącz”.
 - Restart bramki nie uruchamia reguł: stan odtworzony po starcie jest tylko punktem odniesienia.
-- Przełącznik wirtualny nie może sterować innym przełącznikiem wirtualnym, więc reguły nie mogą się zapętlić.
-- Nowy przełącznik dostaje kanał SUPLA na końcu listy i bramka się restartuje. Kanałów SUPLA nie da się usunąć: usunięty przełącznik zostawia wolny kanał (offline), który przejmie następny dodany przełącznik, już bez restartu i w stanie „wyłączony”.
-- Usunięcie przełącznika kasuje akcje pilotów, reguły czujników, reguły progowe i powiadomienia, które go używały.
-- Przełączników może być do 16. Każdy zajmuje jeden z 64 kanałów bramki.
-- Zmianę stanu przełącznika można też zgłosić na telefon: [Powiadomienia](powiadomienia.md), reguła czujnika dwustanowego ze źródłem „przełącznik wirtualny”.
+- Źródłem reguły i warunkiem jest tylko stan włączony / wyłączony. Światło wirtualne jest włączone, gdy świeci biel albo kolor; sama zmiana jasności, bieli albo koloru nie uruchamia reguł.
+- Akcje lokalne na świetle wirtualnym działają jak na prawdziwym: krok 10 % (pokrętło 4 % na ząbek), „ciemniej” nie gasi (minimum 1 %) i nie zapala zgaszonego światła, „jaśniej” i „jasność 100 %” zapalają, akcje bieli zmieniają temperaturę bez zapalania. „Włącz” wraca do ostatniej jasności.
+- Żarówka RGB ma dwie części, biel i kolor, które SUPLA ustawia osobno (mogą świecić obie naraz). Akcje lokalne „jaśniej”, „ciemniej” i „100 %” zmieniają te części, które świecą; „włącz” zapala to, co świeciło ostatnio (przy pierwszym użyciu biel). Koloru nie da się ustawić akcją lokalną, tylko z SUPLA.
+- Kanał wirtualny nie może sterować innym kanałem wirtualnym (dowolnego rodzaju), więc reguły nie mogą się zapętlić.
+- Nowy kanał wirtualny dostaje kanał SUPLA na końcu listy i bramka się restartuje. Kanałów SUPLA nie da się usunąć: usunięty kanał wirtualny zostawia wolny kanał (offline), który przejmie następny dodany kanał wirtualny **tego samego rodzaju**, już bez restartu i w stanie początkowym (wyłączony). Wolny kanał po przełączniku nie nadaje się dla żarówki, bo typu kanału SUPLA nie wolno zmieniać.
+- Usunięcie kanału wirtualnego kasuje akcje pilotów, reguły czujników, reguły progowe i powiadomienia, które go używały.
+- Kanałów wirtualnych może być łącznie do 16 (wszystkie rodzaje razem). Każdy zajmuje jeden z 64 kanałów bramki.
+- Zmianę stanu (włączono / wyłączono) można też zgłosić na telefon: [Powiadomienia](powiadomienia.md), reguła czujnika dwustanowego ze źródłem „kanał wirtualny”.
+- **Cofnięcie firmware** do wersji sprzed świateł wirtualnych, gdy takie kanały już istnieją: starsza wersja nie zna ich rodzaju i zgłosi w ich miejscu zwykły przekaźnik bez urządzenia, czego serwer SUPLA nie przyjmie (konflikt typu kanału), więc bramka nie połączy się z SUPLA do czasu powrotu do nowszej wersji. Wpisy i zapisany stan zostają nietknięte.

@@ -28,6 +28,16 @@ constexpr uint8_t kKindCover = 14;        // roleta Matter (WindowCovering 0x010
 constexpr uint8_t kKindCoverRelays = 15;  // roleta na dwóch przekaźnikach OnOff (endpoint wpisu = góra, reserved2 = endpoint dół);
                                           // pozycję liczy bramka z czasów przejazdu ustawionych w SUPLA Cloud
 constexpr uint8_t kKindVirtual = 16;      // przełącznik wirtualny: kanał-przekaźnik bez urządzenia (węzeł 0, endpoint = numer kolejny)
+// Światła wirtualne: kanały światła bez urządzenia (węzeł 0, endpoint = numer kolejny w swoim rodzaju). Osobne numery rodzaju, a nie
+// podtyp kKindVirtual: firmware sprzed tych rodzajów potraktuje wpis jak każdy nieznany rodzaj (kanał bez urządzenia), zamiast wziąć
+// go za przełącznik i oddać jego wolny kanał nowemu przełącznikowi.
+constexpr uint8_t kKindVirtualDimmer = 17;  // ściemniacz wirtualny: sama jasność
+constexpr uint8_t kKindVirtualLight = 18;   // żarówka wirtualna: jasność i temperatura bieli (kanał jak kKindLight)
+constexpr uint8_t kKindVirtualRgb = 19;     // żarówka wirtualna RGB: biel i kolor (kanał jak kKindRgbLight)
+// Kanał wirtualny dowolnego rodzaju (przełącznik albo światło).
+constexpr bool is_virtual_kind(uint8_t kind) {
+  return kind == kKindVirtual || kind == kKindVirtualDimmer || kind == kKindVirtualLight || kind == kKindVirtualRgb;
+}
 
 struct Entry {
   uint64_t node;
@@ -90,15 +100,17 @@ struct LooseBulb {
 };
 int loose_bulbs(LooseBulb* out, int max);
 
-// ---- przełączniki wirtualne ----
-// Kanał-przekaźnik bez urządzenia: stan ustawia SUPLA (aplikacja, harmonogram, scena), pilot albo reguła czujnika. Zmiana stanu może
-// uruchamiać reguły (m2s_rules.h), a stan może być warunkiem reguły. Stan przetrwa restart bramki (NVS).
-constexpr int kMaxVirtual = 16;
+// ---- kanały wirtualne ----
+// Kanał bez urządzenia: przełącznik (kanał-przekaźnik), ściemniacz, żarówka z regulacją bieli albo żarówka RGB (is_virtual_kind).
+// Stan ustawia SUPLA (aplikacja, harmonogram, scena), pilot albo reguła. Włączenie i wyłączenie może uruchamiać reguły (m2s_rules.h),
+// a stan włączony/wyłączony może być warunkiem reguły. Stan (także jasność, biel i kolor) przetrwa restart bramki (NVS).
+constexpr int kMaxVirtual = 16;  // łącznie, wszystkie rodzaje
 int virtual_count();  // nieusunięte
-// Tworzy przełącznik. Najpierw używa wolnego kanału po usuniętym przełączniku (działa od razu, *restart = false), inaczej dopisuje
-// kanał na końcu rejestru (działa po restarcie bramki, *restart = true). Zwraca numer kanału albo -1 (limit, brak miejsca).
-int virtual_create(const char* name, bool* restart);
-// Usuwa przełącznik: kanał zostaje w SUPLA jako wolny (offline), a akcje pilotów, reguły czujników, reguły progowe i powiadomienia,
+// Tworzy kanał wirtualny rodzaju kind. Najpierw używa wolnego kanału po usuniętym kanale wirtualnym tego samego rodzaju (działa od
+// razu, *restart = false), inaczej dopisuje kanał na końcu rejestru (działa po restarcie bramki, *restart = true).
+// Zwraca numer kanału albo -1 (zły rodzaj, limit, brak miejsca).
+int virtual_create(uint8_t kind, const char* name, bool* restart);
+// Usuwa kanał wirtualny: kanał zostaje w SUPLA jako wolny (offline), a akcje pilotów, reguły czujników, reguły progowe i powiadomienia,
 // które go używały, są usuwane. Działa od razu.
 bool virtual_remove(int index);
 // Zleca zmianę stanu z dowolnego zadania (panel): akcja kActOn / kActOff / kActToggle; wykonuje ją zadanie SUPLA.
@@ -112,13 +124,15 @@ bool channel_set_name(int index, const char* name);
 void clean_name(const char* name, char* out, size_t size);
 
 // ---- akcje lokalne (piloty; patrz m2s_remote.h) ----
-// Czy kanał przyjmuje daną akcję (LocalAction): przekaźnik tylko włącz/wyłącz/przełącz, światło i grupa świateł wszystkie.
+// Czy kanał przyjmuje daną akcję (LocalAction): przekaźnik tylko włącz/wyłącz/przełącz/lokalizuj, światło i grupa świateł wszystkie.
+// Kanały wirtualne bez „lokalizuj”: przełącznik włącz/wyłącz/przełącz, ściemniacz także jasność, żarówki także biel.
 // Kanały odłączone, liczniki i czujniki nie przyjmują żadnej.
 bool channel_action_allowed(int index, uint8_t action);
-// Rodzaj celu akcji: 0 = kanał nie może być celem, 1 = przekaźnik, 2 = światło albo grupa świateł, 3 = przełącznik wirtualny.
+// Rodzaj celu akcji: 0 = kanał nie może być celem, 1 = przekaźnik, 2 = światło albo grupa świateł, 3 = przełącznik wirtualny,
+// 4 = ściemniacz wirtualny, 5 = żarówka wirtualna (biel albo RGB).
 int channel_action_class(int index);
-// Stan czujnika dwustanowego (zalanie, ruch, otwarcie) albo przełącznika wirtualnego: 1 / 0 albo -1, gdy kanał nie jest takim
-// kanałem lub nie ma jeszcze danych.
+// Stan czujnika dwustanowego (zalanie, ruch, otwarcie) albo kanału wirtualnego (włączony / wyłączony): 1 / 0 albo -1, gdy kanał
+// nie jest takim kanałem lub nie ma jeszcze danych.
 int channel_binary_value(int index);
 // Pomiar kanału w setnych częściach jednostki; what = kod pomiaru z m2s_level.h: temperatura, wilgotność, CO2, PM2.5 (SensorValue)
 // albo moc czynna, napięcie, natężenie licznika energii (kMeasurePower, kMeasureVoltage, kMeasureCurrent).

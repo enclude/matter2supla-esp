@@ -538,7 +538,7 @@ static void send_channel_list(httpd_req_t* req) {
       const unsigned n = (unsigned)entry_member_count(i);
       snprintf(title, sizeof(title), "grupa świateł %u", (unsigned)e->endpoint + 1);
       snprintf(details, sizeof(details), "%s, %u %s", e->kind == kKindRgbLightGroup ? "RGB" : "biel", n, bulbs_word(n));
-    } else if (e->kind == kKindVirtual) {
+    } else if (is_virtual_kind(e->kind)) {
       snprintf(title, sizeof(title), "%s", kind_name(e->kind));
       snprintf(details, sizeof(details), "bez urządzenia; stan ustawia SUPLA, pilot albo reguła");
     } else {
@@ -934,45 +934,49 @@ static void send_groups_section(httpd_req_t* req) {
   send(req, "</table><button>Zapisz przypisanie do grup</button></form></div>");
 }
 
-// Przełączniki wirtualne: lista ze stanem, przełączanie na próbę, usuwanie i formularz nowego.
+// Kanały wirtualne (przełączniki i światła): lista z rodzajem i stanem, przełączanie na próbę, usuwanie i formularz nowego.
 static void send_virtual_section(httpd_req_t* req) {
-  send(req, "<div class=box id=wirt><h3>Przełączniki wirtualne</h3><p class=muted>Kanał-przekaźnik bez urządzenia, widoczny w SUPLA jak zwykły "
-            "przekaźnik. Służy jako tryb albo flaga (np. „tryb nocny”, „urlop”): stan ustawia aplikacja, harmonogram albo scena SUPLA, pilot albo "
-            "reguła czujnika, a w zakładce <a href=\"/akcje#cz\">Akcje</a> jego zmiana może uruchamiać akcje i być warunkiem reguł. Stan przetrwa "
-            "restart bramki. Nowy przełącznik dostaje kanał na końcu listy i bramka się restartuje; kanału SUPLA nie da się usunąć, więc "
-            "usunięty przełącznik zostawia wolny kanał (offline), który przejmie następny dodany przełącznik (bez restartu). Usunięcie kasuje "
-            "też akcje pilotów, reguły i powiadomienia, które go używały.</p>");
+  send(req, "<div class=box id=wirt><h3>Kanały wirtualne</h3><p class=muted>Kanał bez urządzenia, widoczny i sterowany w SUPLA jak prawdziwy: "
+            "przełącznik (zwykły przekaźnik), ściemniacz (sama jasność), żarówka (jasność i temperatura bieli) albo żarówka RGB. Niczego "
+            "fizycznie nie przełącza. Przełącznik służy jako tryb albo flaga (np. „tryb nocny”, „urlop”), światło wirtualne także jako "
+            "zapamiętana jasność, biel i kolor. Stan ustawia aplikacja, harmonogram albo scena SUPLA, pilot albo reguła, a w zakładce "
+            "<a href=\"/akcje#cz\">Akcje</a> włączenie i wyłączenie kanału może uruchamiać akcje i być warunkiem reguł. Stan przetrwa restart "
+            "bramki. Nowy kanał wirtualny trafia na koniec listy i bramka się restartuje; kanału SUPLA nie da się usunąć, więc usunięty "
+            "kanał wirtualny zostawia wolny kanał (offline), który przejmie następny dodany kanał tego samego rodzaju (bez restartu). "
+            "Usunięcie kasuje też akcje pilotów, reguły i powiadomienia, które go używały.</p>");
   static char b[700];
   bool any = false;
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
-    if (e->kind != kKindVirtual || (e->flags & kEntryDetached)) continue;
-    if (!any) send(req, "<table class=ch><tr class=h><th>Nr</th><th>Nazwa</th><th>Stan</th><th></th></tr>");
+    if (!is_virtual_kind(e->kind) || (e->flags & kEntryDetached)) continue;
+    if (!any) send(req, "<table class=ch><tr class=h><th>Nr</th><th>Nazwa</th><th>Rodzaj</th><th>Stan</th><th></th></tr>");
     any = true;
-    char desc[64], esc[150] = {};
+    char desc[96], esc[150] = {};
     entry_describe(i, desc, sizeof(desc));
     escape_to(esc, sizeof(esc), channel_name(i));
-    snprintf(b, sizeof(b), "<tr><td>%d</td><td>%s</td><td>%s</td><td><div class=act><form method=post style=\"margin:0\">", i, esc[0] ? esc : "<span class=muted>bez nazwy</span>", desc);
+    snprintf(b, sizeof(b), "<tr><td>%d</td><td>%s</td><td>%s</td><td>%s</td><td><div class=act><form method=post style=\"margin:0\">", i,
+             esc[0] ? esc : "<span class=muted>bez nazwy</span>", kind_name(e->kind), desc);
     send(req, b);
     send_csrf(req);
     snprintf(b, sizeof(b), "<input type=hidden name=action value=vtog><input type=hidden name=ch value=%d><button class=s>Przełącz</button></form>"
-             "<form method=post style=\"margin:0\" onsubmit=\"return confirm('Usunąć przełącznik wirtualny (kanał %d)? Kanał zostanie w SUPLA jako wolny, "
-             "a akcje pilotów, reguły i powiadomienia z tym przełącznikiem zostaną usunięte.')\">", i, i);
+             "<form method=post style=\"margin:0\" onsubmit=\"return confirm('Usunąć kanał wirtualny (kanał %d)? Kanał zostanie w SUPLA jako wolny, "
+             "a akcje pilotów, reguły i powiadomienia z tym kanałem zostaną usunięte.')\">", i, i);
     send(req, b);
     send_csrf(req);
     snprintf(b, sizeof(b), "<input type=hidden name=action value=vdel><input type=hidden name=ch value=%d><button class=\"s s2\">Usuń</button></form></div></td></tr>", i);
     send(req, b);
   }
-  send(req, any ? "</table>" : "<p>Brak przełączników wirtualnych.</p>");
+  send(req, any ? "</table>" : "<p>Brak kanałów wirtualnych.</p>");
   if (virtual_count() >= kMaxVirtual) {
-    send(req, "<p class=muted>Osiągnięto limit przełączników wirtualnych.</p></div>");
+    send(req, "<p class=muted>Osiągnięto limit kanałów wirtualnych.</p></div>");
     return;
   }
-  send(req, "<form method=post onsubmit=\"return confirm('Dodać przełącznik wirtualny? Jeśli nie ma wolnego kanału po usuniętym przełączniku, "
-            "powstanie nowy kanał SUPLA i bramka się zrestartuje.')\">");
+  send(req, "<form method=post onsubmit=\"return confirm('Dodać kanał wirtualny? Jeśli nie ma wolnego kanału po usuniętym kanale wirtualnym "
+            "tego samego rodzaju, powstanie nowy kanał SUPLA i bramka się zrestartuje.')\">");
   send_csrf(req);
-  send(req, "<input type=hidden name=action value=vadd><div class=row><input name=name maxlength=32 placeholder=\"nazwa, np. tryb nocny\">"
-            "<button>Dodaj przełącznik</button></div></form></div>");
+  send(req, "<input type=hidden name=action value=vadd><div class=row><select name=kind><option value=sw>przełącznik</option>"
+            "<option value=dim>ściemniacz</option><option value=cct>żarówka (biel)</option><option value=rgb>żarówka RGB</option></select>"
+            "<input name=name maxlength=32 placeholder=\"nazwa, np. tryb nocny\"><button>Dodaj kanał wirtualny</button></div></form></div>");
 }
 
 static void send_names_section(httpd_req_t* req) {
@@ -985,7 +989,7 @@ static void send_names_section(httpd_req_t* req) {
     char b[200];
     if (e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup)
       snprintf(b, sizeof(b), "<tr><td>%d</td><td>grupa świateł %u<br><small>%s</small></td>", i, (unsigned)e->endpoint + 1, e->kind == kKindRgbLightGroup ? "RGB" : "biel");
-    else if (e->kind == kKindVirtual)
+    else if (is_virtual_kind(e->kind))
       snprintf(b, sizeof(b), "<tr><td>%d</td><td>%s<br><small>bez urządzenia%s</small></td>", i, kind_name(e->kind), (e->flags & kEntryDetached) ? ", usunięty" : "");
     else
       snprintf(b, sizeof(b), "<tr><td>%d</td><td>%s<br><small>węzeł %llu, ep %u%s</small></td>", i, kind_name(e->kind), (unsigned long long)e->node,
@@ -1208,19 +1212,25 @@ static esp_err_t advanced_post(httpd_req_t* req, const Supla::EspIdfWebServer::C
     post.getValue("ch", ch, sizeof(ch));
     const int index = ch[0] ? atoi(ch) : -1;
     if (action[1] == 'a') {
+      // Pole kind: sw (albo brak pola, jak w starszym formularzu) = przełącznik, dim = ściemniacz, cct = żarówka z bielą, rgb = żarówka RGB.
+      char kind_s[8] = {};
+      post.getValue("kind", kind_s, sizeof(kind_s));
+      const uint8_t kind = strcmp(kind_s, "dim") == 0 ? kKindVirtualDimmer
+                           : (strcmp(kind_s, "cct") == 0 ? kKindVirtualLight
+                              : (strcmp(kind_s, "rgb") == 0 ? kKindVirtualRgb : ((kind_s[0] == 0 || strcmp(kind_s, "sw") == 0) ? kKindVirtual : 0)));
       post.getValue("name", name, sizeof(name));
       bool restart = false;
-      const int created = virtual_create(name, &restart);
+      const int created = virtual_create(kind, name, &restart);
       if (created < 0) {
-        snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano przełącznika wirtualnego (limit przełączników albo kanałów).");
+        snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano kanału wirtualnego (nieznany rodzaj, limit kanałów wirtualnych albo kanałów).");
       } else if (restart) {
-        snprintf(g_web_msg, sizeof(g_web_msg), "Dodano przełącznik wirtualny: kanał %d. Bramka restartuje się.", created);
+        snprintf(g_web_msg, sizeof(g_web_msg), "Dodano kanał wirtualny (%s): kanał %d. Bramka restartuje się.", kind_name(kind), created);
         schedule_restart(3000);
       } else {
-        snprintf(g_web_msg, sizeof(g_web_msg), "Dodano przełącznik wirtualny na wolnym kanale %d. Działa od razu.", created);
+        snprintf(g_web_msg, sizeof(g_web_msg), "Dodano kanał wirtualny (%s) na wolnym kanale %d. Działa od razu.", kind_name(kind), created);
       }
     } else if (action[1] == 'd') {
-      snprintf(g_web_msg, sizeof(g_web_msg), virtual_remove(index) ? "Usunięto przełącznik wirtualny; kanał %d jest wolny." : "Nie usunięto przełącznika (kanał %d).", index);
+      snprintf(g_web_msg, sizeof(g_web_msg), virtual_remove(index) ? "Usunięto kanał wirtualny; kanał %d jest wolny." : "Nie usunięto kanału wirtualnego (kanał %d).", index);
     } else if (!virtual_request(index, kActToggle)) {
       snprintf(g_web_msg, sizeof(g_web_msg), "Nie przełączono kanału %d.", index);
     }
@@ -1734,12 +1744,13 @@ static esp_err_t haslo_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cust
 // Akcje lokalne: gest pilota -> kanał bramki + akcja. Działają w bramce (bez serwera SUPLA) i od razu po zapisie.
 
 // Listy wyboru wypełnia skrypt: kanały z ukrytej listy wzorcowej (#chs), akcje według rodzaju wybranego kanału (przekaźnik: tylko
-// włącz/wyłącz/przełącz, przełącznik wirtualny bez „lokalizuj”). Wartości zapisane w regułach są w atrybutach data-v. Bramka i tak sprawdza reguły przy zapisie.
+// włącz/wyłącz/przełącz, przełącznik wirtualny bez „lokalizuj”, ściemniacz wirtualny do „jasność 100%”, żarówka wirtualna wszystko
+// oprócz „lokalizuj”). Wartości zapisane w regułach są w atrybutach data-v. Bramka i tak sprawdza reguły przy zapisie.
 static const char kActionsScript[] =
     "<script>(function(){var A=[[0,'brak',0],[1,'włącz',0],[2,'wyłącz',0],[3,'przełącz',0],[4,'jaśniej',1],[5,'ciemniej',1],[6,'jasność 100%',1],"
     "[7,'biel cieplej',1],[8,'biel zimniej',1],[9,'biel: następna',1],[10,'lokalizuj',0]],src=document.getElementById('chs');"
     "function acts(c,a,v){var o=c.options[c.selectedIndex],k=o?o.getAttribute('data-k'):'';a.innerHTML='';"
-    "A.forEach(function(x){if((!k&&x[0])||(k=='r'&&x[2])||(k=='v'&&(x[2]||x[0]==10)))return;var e=document.createElement('option');e.value=x[0];e.textContent=x[1];a.appendChild(e)});"
+    "A.forEach(function(x){if((!k&&x[0])||(k=='r'&&x[2])||(k=='v'&&(x[2]||x[0]==10))||(k=='d'&&x[0]>6)||(k=='b'&&x[0]==10))return;var e=document.createElement('option');e.value=x[0];e.textContent=x[1];a.appendChild(e)});"
     "a.value=v;if(a.selectedIndex<0)a.value=0;}"
     "document.querySelectorAll('select.cd').forEach(function(c){c.innerHTML=src.innerHTML});"
     "document.querySelectorAll('select.c').forEach(function(c){c.innerHTML=src.innerHTML;c.value=c.getAttribute('data-v');if(c.selectedIndex<0)c.value=-1;"
@@ -1764,7 +1775,7 @@ static void channel_label(int index, char* buf, size_t size) {
   snprintf(buf, size, "%d: %s%s%s%s", index, esc, esc[0] ? " - " : "", kind_name(e->kind), (e->flags & kEntryDetached) ? " (odłączony)" : "");
 }
 
-// Opcje listy „tylko gdy”: każdy czujnik dwustanowy i przełącznik wirtualny w obu stanach (wspólne dla reguł czujników i progowych).
+// Opcje listy „tylko gdy”: każdy czujnik dwustanowy i kanał wirtualny w obu stanach (wspólne dla reguł czujników i progowych).
 static void send_condition_options(httpd_req_t* req, char* b, size_t size) {
   send(req, "<option value=\"\">zawsze (bez warunku)</option>");
   for (int i = 0; i < registry_count(); i++) {
@@ -1791,11 +1802,12 @@ static bool parse_minutes(const char* s, int* out) {
 
 // Sekcja reguł czujników: lista reguł z przyciskami i formularz nowej reguły.
 static void send_sensor_rules(httpd_req_t* req) {
-  send(req, "<div class=box id=cz><h3>Czujniki i przełączniki wirtualne</h3><p class=muted>Zmiana stanu czujnika zalania, ruchu albo otwarcia, albo "
-            "przełącznika wirtualnego, może wykonać akcję na kanale bramki, np. wykryto wodę: wyłącz gniazdko. Akcję wykonuje sama bramka, bez "
-            "serwera SUPLA i bez internetu. Reguła działa w chwili zmiany stanu; restart bramki niczego nie przełącza. Reguła może mieć warunek: "
-            "zadziała tylko, gdy wskazany czujnik albo przełącznik wirtualny jest w wybranym stanie (np. ruch: włącz światło, tylko gdy „tryb "
-            "nocny” włączony). Przełączniki wirtualne dodaje się w zakładce <a href=\"/zaawansowane#wirt\">Zaawansowane</a>.</p>");
+  send(req, "<div class=box id=cz><h3>Czujniki i kanały wirtualne</h3><p class=muted>Zmiana stanu czujnika zalania, ruchu albo otwarcia, albo "
+            "włączenie lub wyłączenie kanału wirtualnego (przełącznika, ściemniacza, żarówki), może wykonać akcję na kanale bramki, np. wykryto "
+            "wodę: wyłącz gniazdko. Akcję wykonuje sama bramka, bez serwera SUPLA i bez internetu. Reguła działa w chwili zmiany stanu; restart "
+            "bramki niczego nie przełącza. Reguła może mieć warunek: zadziała tylko, gdy wskazany czujnik albo kanał wirtualny jest w wybranym "
+            "stanie (np. ruch: włącz światło, tylko gdy „tryb nocny” włączony). Kanały wirtualne dodaje się w zakładce "
+            "<a href=\"/zaawansowane#wirt\">Zaawansowane</a>.</p>");
   static char b[1300];  // statyczny: mały stos serwera WWW
   for (int i = 0; i < rule_count(); i++) {
     SensorRule r;
@@ -1836,8 +1848,8 @@ static void send_sensor_rules(httpd_req_t* req) {
   bool any = false;
   for (int i = 0; i < registry_count(); i++) any = any || rule_source_allowed(i);
   if (!any) {
-    send(req, "<p>Brak czujników zalania, ruchu ani otwarcia i brak przełączników wirtualnych. Sparuj czujnik w zakładce "
-              "<a href=\"/matter\">Urządzenia</a> albo dodaj przełącznik w zakładce <a href=\"/zaawansowane#wirt\">Zaawansowane</a>.</p></div>");
+    send(req, "<p>Brak czujników zalania, ruchu ani otwarcia i brak kanałów wirtualnych. Sparuj czujnik w zakładce "
+              "<a href=\"/matter\">Urządzenia</a> albo dodaj kanał wirtualny w zakładce <a href=\"/zaawansowane#wirt\">Zaawansowane</a>.</p></div>");
     return;
   }
   if (rule_count() >= kMaxSensorRules) {
@@ -1852,7 +1864,7 @@ static void send_sensor_rules(httpd_req_t* req) {
     const uint8_t kind = registry_get(i)->kind;
     char label[230];
     channel_label(i, label, sizeof(label));
-    snprintf(b, sizeof(b), "<option value=%d data-k=%s>%s</option>", i, kind == kKindLeak ? "l" : (kind == kKindMotion ? "m" : (kind == kKindVirtual ? "v" : "c")), label);
+    snprintf(b, sizeof(b), "<option value=%d data-k=%s>%s</option>", i, kind == kKindLeak ? "l" : (kind == kKindMotion ? "m" : (is_virtual_kind(kind) ? "v" : "c")), label);
     send(req, b);
   }
   send(req, "</select><select name=e></select></div><div class=row><select class=cd name=c></select><select name=a></select></div>"
@@ -1964,8 +1976,8 @@ static esp_err_t actions_get(httpd_req_t* req, void*) {
     send(req, "</p></div>");
     g_web_msg[0] = 0;
   }
-  send(req, "<div class=box><h3>Piloty</h3><p class=muted>Każdy gest pilota może sterować wybranym kanałem bramki: światłem, grupą świateł albo "
-            "przekaźnikiem. Akcje wykonuje sama bramka, bez serwera SUPLA i bez internetu, a zapisane ustawienia działają od razu. Pilot nie ma "
+  send(req, "<div class=box><h3>Piloty</h3><p class=muted>Każdy gest pilota może sterować wybranym kanałem bramki: światłem, grupą świateł, "
+            "przekaźnikiem albo kanałem wirtualnym. Akcje wykonuje sama bramka, bez serwera SUPLA i bez internetu, a zapisane ustawienia działają od razu. Pilot nie ma "
             "własnego kanału w SUPLA. Przytrzymanie z akcją „jaśniej”, „ciemniej”, „biel cieplej” albo „biel zimniej” powtarza krok, dopóki "
             "trzymasz przycisk. Gdy przycisk ma akcję także na podwójne naciśnięcie, pojedyncze działa z krótkim opóźnieniem (pilot czeka na "
             "drugie naciśnięcie).</p>");
@@ -1980,7 +1992,7 @@ static esp_err_t actions_get(httpd_req_t* req, void*) {
     if (cls == 0) continue;
     char b[320], esc[150] = {};
     escape_to(esc, sizeof(esc), channel_name(i));
-    snprintf(b, sizeof(b), "<option value=%d data-k=%s>%d: %s%s%s</option>", i, cls == 2 ? "l" : (cls == 3 ? "v" : "r"), i, esc, esc[0] ? " - " : "", kind_name(registry_get(i)->kind));
+    snprintf(b, sizeof(b), "<option value=%d data-k=%s>%d: %s%s%s</option>", i, cls == 2 ? "l" : (cls == 3 ? "v" : (cls == 4 ? "d" : (cls == 5 ? "b" : "r"))), i, esc, esc[0] ? " - " : "", kind_name(registry_get(i)->kind));
     send(req, b);
   }
   send(req, "</select>");

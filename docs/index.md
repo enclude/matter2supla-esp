@@ -7,7 +7,7 @@ Matter2Supla ESP to bramka między urządzeniami **Matter** (przez Thread i prze
 - Jest kontrolerem Matter i border routerem Thread: urządzenia parujesz z bramką, nie z hubem producenta.
 - Tworzy kanał SUPLA dla każdej funkcji urządzenia, więc gniazdko, żarówka albo czujnik wyglądają w aplikacji SUPLA jak każde inne urządzenie SUPLA.
 - Działa w obie strony: pomiary i stany idą do SUPLA, a włączanie, ściemnianie i sterowanie roletą wracają do urządzenia.
-- Ma własny panel WWW: kanały, parowanie z kodu QR, akcje lokalne pilotów, czujników i progów pomiarów (np. mocy gniazdka), przełączniki wirtualne, powiadomienia na telefon (Pushover), mapa sieci Thread, dziennik, kopia zapasowa.
+- Ma własny panel WWW: kanały, parowanie z kodu QR, akcje lokalne pilotów, czujników i progów pomiarów (np. mocy gniazdka), kanały wirtualne (przełącznik, ściemniacz, żarówka), powiadomienia na telefon (Pushover), mapa sieci Thread, dziennik, kopia zapasowa.
 - Sama sprawdza nowe wydania na GitHubie; aktualizację uruchamiasz jednym przyciskiem w panelu, bez kasowania ustawień.
 
 ![Panel: urządzenia Matter](img/panel-matter.png)

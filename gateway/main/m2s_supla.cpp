@@ -278,20 +278,21 @@ int groups_assign(const BulbAssign* list, int n, char* msg, size_t msg_size) {
   return changes;
 }
 
-// ---- przełączniki wirtualne (rejestr) -----------------------------------------------------------------------------------------
+// ---- kanały wirtualne (rejestr) -------------------------------------------------------------------------------------------
 
 int virtual_count() {
   int n = 0;
-  for (int i = 0; i < g_count; i++) n += g_entries[i].kind == kKindVirtual && !(g_entries[i].flags & kEntryDetached);
+  for (int i = 0; i < g_count; i++) n += is_virtual_kind(g_entries[i].kind) && !(g_entries[i].flags & kEntryDetached);
   return n;
 }
 
-int virtual_create(const char* name, bool* restart) {
+int virtual_create(uint8_t kind, const char* name, bool* restart) {
   *restart = false;
-  if (virtual_count() >= kMaxVirtual) return -1;
+  if (!is_virtual_kind(kind) || virtual_count() >= kMaxVirtual) return -1;
+  // Wolny kanał musi być tego samego rodzaju: typu kanału SUPLA nie wolno zmieniać. total = numer kolejny w tym rodzaju.
   int index = -1, total = 0;
   for (int i = 0; i < g_count; i++) {
-    if (g_entries[i].kind != kKindVirtual) continue;
+    if (g_entries[i].kind != kind) continue;
     total++;
     if (index < 0 && (g_entries[i].flags & kEntryDetached)) index = i;
   }
@@ -302,7 +303,7 @@ int virtual_create(const char* name, bool* restart) {
       return -1;
     }
   } else {
-    if (!registry_add(0, static_cast<uint16_t>(total), kKindVirtual)) return -1;
+    if (!registry_add(0, static_cast<uint16_t>(total), kind)) return -1;
     index = g_count - 1;
     *restart = true;
   }
@@ -311,13 +312,13 @@ int virtual_create(const char* name, bool* restart) {
 }
 
 bool virtual_remove(int index) {
-  if (index < 0 || index >= g_count || g_entries[index].kind != kKindVirtual || (g_entries[index].flags & kEntryDetached)) return false;
+  if (index < 0 || index >= g_count || !is_virtual_kind(g_entries[index].kind) || (g_entries[index].flags & kEntryDetached)) return false;
   g_entries[index].flags |= kEntryDetached;
   if (!registry_save()) {
     g_entries[index].flags &= ~kEntryDetached;
     return false;
   }
-  // Wolny kanał dostanie kiedyś nowy przełącznik: nic, co odnosiło się do starego, nie może przejść na nowy.
+  // Wolny kanał dostanie kiedyś nowy kanał wirtualny: nic, co odnosiło się do starego, nie może przejść na nowy.
   rules_forget_channel(index);
   for (int r = 0; r < remote_count(); r++) {
     RemoteRule rules[kMaxRemoteRules];
@@ -410,6 +411,9 @@ const char* kind_name(uint8_t kind) {
     case kKindCoverRelays: return "roleta (2 przekaźniki)";
     case kKindRelay: return "przekaźnik";
     case kKindVirtual: return "przełącznik wirtualny";
+    case kKindVirtualDimmer: return "ściemniacz wirtualny";
+    case kKindVirtualLight: return "żarówka wirtualna (biel)";
+    case kKindVirtualRgb: return "żarówka wirtualna RGB";
     default: return "nieznany rodzaj";
   }
 }
@@ -680,6 +684,26 @@ class MatterRelay : public Supla::Control::VirtualRelay {
   std::atomic<bool> online_{false};
 };
 
+// ---- kanały wirtualne --------------------------------------------------------------------------------------------------
+
+// Wspólna część kanałów wirtualnych (przełącznik i światła): stan dla reguł i panelu, akcje lokalne, zlecenia z innych zadań.
+class VirtualChannel {
+ public:
+  virtual ~VirtualChannel() = default;
+  // 1 / 0 (włączony / wyłączony), -1 przed pierwszym obiegiem pętli albo gdy kanał jest usunięty. Z dowolnego zadania.
+  int value() const { return value_.load(); }
+  // Zlecenie akcji z innego zadania (panel); wykonuje je zadanie SUPLA w iterateAlways.
+  void request(int8_t action) { request_.store(action); }
+  // Akcja lokalna; amount = krok w procentach dla akcji krokowych. Wołać tylko z zadania SUPLA.
+  virtual bool localAction(uint8_t action, int amount) = 0;
+  // Opis stanu do panelu i konsoli. Z dowolnego zadania.
+  virtual void describe(char* buf, size_t size) const = 0;
+
+ protected:
+  std::atomic<int8_t> value_{-1};
+  std::atomic<int8_t> request_{-1};
+};
+
 // ---- przełącznik wirtualny ---------------------------------------------------------------------------------------------
 
 // Stany wszystkich przełączników w jednym kluczu NVS (bit = numer kanału). Czyta i zapisuje tylko zadanie SUPLA.
@@ -705,12 +729,14 @@ static void virtual_state_save(int index, bool on) {
 // Kanał-przekaźnik bez urządzenia. Stan zmienia serwer SUPLA (także licznik czasu „włącz na...”), akcja lokalna albo panel.
 // Start supla-device ustawia przekaźnik w stan początkowy; właściwy stan (zapisany w NVS) wraca przy pierwszym obiegu pętli,
 // i dopiero od niego zmiany są zapamiętywane. Zapis do NVS jest odroczony o 2 s, żeby seria przełączeń dała jeden zapis.
-class VirtualSwitch : public Supla::Control::VirtualRelay {
+class VirtualSwitch : public Supla::Control::VirtualRelay, public VirtualChannel {
  public:
   explicit VirtualSwitch(int index) : index_(index) {}
 
-  int value() const { return value_.load(); }  // 1 / 0, -1 przed pierwszym obiegiem pętli albo gdy przełącznik jest usunięty
-  void request(int8_t action) { request_.store(action); }
+  void describe(char* buf, size_t size) const override {
+    const int v = value();
+    snprintf(buf, size, "%s", v < 0 ? "brak danych" : (v ? "włączony" : "wyłączony"));
+  }
 
   void turnOn(_supla_int_t duration = 0) override {
     Supla::Control::VirtualRelay::turnOn(duration);
@@ -720,9 +746,9 @@ class VirtualSwitch : public Supla::Control::VirtualRelay {
     Supla::Control::VirtualRelay::turnOff(duration);
     changed();
   }
-  // Akcja lokalna; wołać tylko z zadania SUPLA.
-  bool localAction(uint8_t action) {
+  bool localAction(uint8_t action, int) override {
     if (!ready_ || removed_) return false;
+    if (action != kActOn && action != kActOff && action != kActToggle) return false;
     if (action == kActToggle) action = state ? kActOff : kActOn;
     if (action == kActOn) turnOn(); else turnOff();
     return true;
@@ -742,7 +768,7 @@ class VirtualSwitch : public Supla::Control::VirtualRelay {
       value_.store(removed ? -1 : (state ? 1 : 0));
     }
     const int8_t req = request_.exchange(-1);
-    if (req >= 0) localAction(static_cast<uint8_t>(req));
+    if (req >= 0) localAction(static_cast<uint8_t>(req), 0);
     if (dirty_ && millis() - dirtyMs_ > 2000) {
       dirty_ = false;
       virtual_state_save(index_, state);
@@ -760,8 +786,6 @@ class VirtualSwitch : public Supla::Control::VirtualRelay {
   int index_;
   bool ready_ = false, removed_ = false, dirty_ = false;
   uint32_t dirtyMs_ = 0;
-  std::atomic<int8_t> value_{-1};
-  std::atomic<int8_t> request_{-1};
 };
 
 // Licznik jednofazowy: napięcie, prąd, moc czynna i energia pobrana z gniazdka. Wartości wpadają z wątku Matter do zmiennych
@@ -784,6 +808,21 @@ class MatterMeter : public Supla::Sensor::ElectricityMeter {
     }
     snprintf(buf, size, "%.1f V, %.3f A, %.1f W, %.3f kWh", voltage_mV_.load() / 1000.0, current_mA_.load() / 1000.0,
              power_mW_.load() / 1000.0, energy_mWh_.load() / 1000000.0);
+    describeMissing(buf, size);
+  }
+  // Dopisuje wielkości, których urządzenie nie przysłało (dane diagnostyczne: po tym widać, dlaczego kanał czeka albo pokazuje 0).
+  void describeMissing(char* buf, size_t size) const {
+    static const char* const kNames[] = {"napięcia", "natężenia", "mocy", "energii"};
+    static const int kIds[] = {kMeterVoltage, kMeterCurrent, kMeterPower, kMeterEnergy};
+    const uint32_t seen = seen_.load();
+    bool first = true;
+    for (int i = 0; i < 4; i++) {
+      if (seen & (1u << kIds[i])) continue;
+      const size_t len = strlen(buf);
+      if (len + 24 >= size) return;
+      snprintf(buf + len, size - len, "%s%s", first ? "; urządzenie nie podało: " : ", ", kNames[i]);
+      first = false;
+    }
   }
 
   void setValue(int what, int64_t value) {
@@ -794,7 +833,7 @@ class MatterMeter : public Supla::Sensor::ElectricityMeter {
       case kMeterEnergy: energy_mWh_.store(value); break;
       default: return;
     }
-    seen_.fetch_or(1u << what);
+    if (seen_.fetch_or(1u << what) == 0) firstSeenMs_.store(millis());
     lastUpdateMs_.store(millis());
   }
 
@@ -814,7 +853,11 @@ class MatterMeter : public Supla::Sensor::ElectricityMeter {
   void readValuesFromDevice() override {
     const uint32_t all = (1u << kMeterVoltage) | (1u << kMeterCurrent) | (1u << kMeterPower) | (1u << kMeterEnergy);
     // Gniazdko zgłasza tylko zmiany wartości, więc wieku danych nie wolno traktować jak utraty łączności; o offline decyduje subskrypcja.
-    const bool fresh = online_.load() && (seen_.load() & all) == all;
+    // Komplet wielkości przychodzi w pierwszym raporcie subskrypcji; czekamy na niego, żeby licznik energii nie zaczynał od zera.
+    // Urządzenie, które którejś wielkości nie podaje wcale (gniazdko SONOFF „Smart Plug” ma energię null, dopóki niczego nie zmierzy),
+    // po kMissingGraceMs i tak jest online, a brakująca wielkość ma wartość 0: wcześniej taki kanał zostawał offline na stałe.
+    const uint32_t seen = seen_.load() & all;
+    const bool fresh = online_.load() && seen != 0 && (seen == all || millis() - firstSeenMs_.load() >= kMissingGraceMs);
     if (!fresh) {
       getChannel()->setStateOffline();
       return;
@@ -841,6 +884,8 @@ class MatterMeter : public Supla::Sensor::ElectricityMeter {
   std::atomic<int64_t> voltage_mV_{0}, current_mA_{0}, power_mW_{0}, energy_mWh_{0};
   std::atomic<uint32_t> seen_{0};
   std::atomic<uint32_t> lastUpdateMs_{0};
+  std::atomic<uint32_t> firstSeenMs_{0};
+  static constexpr uint32_t kMissingGraceMs = 60000;
 };
 
 // Światło z regulacją bieli (KAJPLATS WS): kanał ściemniacza z temperaturą barwową (DIMMER_CCT). Do światła trafiają tylko polecenia
@@ -1271,6 +1316,235 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     ESP_LOGI(TAG, "kanał %d, akcje pilota: %s%s, poziom %d, biel %u", getChannelNumber(), on == 0 ? "zgaś" : (on == 1 ? "zapal" : "bez zmiany"),
              level > 0 ? " z jasnością" : "", level, (unsigned)mireds);
   }
+};
+
+// ---- światła wirtualne -------------------------------------------------------------------------------------------------
+
+// Stan światła wirtualnego w NVS: osobny klucz "vl<nr kanału>" (blob tej wielkości; inna długość = brak stanu). Czyta i zapisuje
+// tylko zadanie SUPLA. Układu pól nie wolno zmieniać.
+struct VirtualLightState {
+  uint8_t red = 0, green = 255, blue = 0;  // kolor pełnej jasności (jak stan początkowy supla-device)
+  uint8_t colorBrightness = 0;             // 0-100, 0 = kolor zgaszony
+  uint8_t whiteBrightness = 0;             // 0-100, 0 = biel zgaszona
+  uint8_t whiteTemperature = 0;            // 0 = ciepła, 100 = zimna
+  uint8_t lastColor = 100, lastWhite = 100;  // ostatnia niezerowa jasność: do niej wraca „włącz”
+  uint8_t parts = 1;                       // co świeciło ostatnio: bit 0 biel, bit 1 kolor („włącz” z akcji lokalnej zapala to samo)
+  uint8_t reserved[3] = {0, 0, 0};
+};
+static_assert(sizeof(VirtualLightState) == 12, "zapis w NVS");
+
+// Kanał światła bez urządzenia: ściemniacz (kanał DIMMER), żarówka z regulacją bieli albo żarówka RGB (kanały jak MatterLight).
+// Stan trzyma supla-device (requested); zmienia go serwer SUPLA, akcja lokalna albo panel. Start supla-device zostawia światło
+// zgaszone; właściwy stan (zapisany w NVS) wraca przy pierwszym obiegu pętli, zanim reguły zobaczą jakąkolwiek wartość, więc
+// restart niczego nie wyzwala. Zmiany wykrywa porównanie stanu w pętli (polecenia z serwera, ściemnianie przytrzymaniem i akcje
+// lokalne idą różnymi drogami), a zapis do NVS jest odroczony o 2 s od ostatniej zmiany, żeby ruch suwaka dał jeden zapis.
+class VirtualLight : public Supla::Control::LightingPwmBase, public VirtualChannel {
+ public:
+  VirtualLight(int index, uint8_t kind) : index_(index), kind_(kind) {
+    if (kind == kKindVirtualDimmer) {
+      // Jak Supla::Control::DimmerBase: kanał samego ściemniacza.
+      channel.setType(SUPLA_CHANNELTYPE_DIMMER);
+      channel.setDefaultFunction(SUPLA_CHANNELFNC_DIMMER);
+    } else if (kind == kKindVirtualRgb) {
+      channel.setFuncList(SUPLA_RGBW_BIT_FUNC_DIMMER | SUPLA_RGBW_BIT_FUNC_RGB_LIGHTING | SUPLA_RGBW_BIT_FUNC_DIMMER_AND_RGB_LIGHTING |
+                          SUPLA_RGBW_BIT_FUNC_DIMMER_CCT | SUPLA_RGBW_BIT_FUNC_DIMMER_CCT_AND_RGB);
+      channel.setDefault(SUPLA_CHANNELFNC_DIMMER_CCT_AND_RGB);
+    } else {
+      channel.setFuncList(SUPLA_RGBW_BIT_FUNC_DIMMER | SUPLA_RGBW_BIT_FUNC_DIMMER_CCT);
+      channel.setDefault(SUPLA_CHANNELFNC_DIMMER_CCT);
+    }
+    load();
+  }
+
+  void setRGBCCTValueOnDevice(uint32_t[5], int) override {}
+
+  // Części, których rodzaj nie ma, są zawsze zerowe (ściemniacz: bez bieli i koloru, żarówka z bielą: bez koloru).
+  void setRGBCCT(int red, int green, int blue, int colorBrightness, int whiteBrightness, int whiteTemperature, bool toggle = false,
+                 bool instant = false) override {
+    if (kind_ != kKindVirtualRgb) {
+      red = green = blue = 0;
+      colorBrightness = 0;
+    }
+    if (kind_ == kKindVirtualDimmer) whiteTemperature = 0;
+    LightingPwmBase::setRGBCCT(red, green, blue, colorBrightness, whiteBrightness, whiteTemperature, toggle, instant);
+  }
+
+  int32_t handleNewValueFromServer(TSD_SuplaChannelNewValue* newValue) override {
+    if (!ready_ || removed_) return 0;
+    return LightingPwmBase::handleNewValueFromServer(newValue);
+  }
+
+  void describe(char* buf, size_t size) const override {
+    if (value() < 0) {
+      snprintf(buf, size, "brak danych");
+      return;
+    }
+    const uint64_t v = shown_.load();
+    const int r = v & 0xFF, g = (v >> 8) & 0xFF, b = (v >> 16) & 0xFF, cb = (v >> 24) & 0xFF, wb = (v >> 32) & 0xFF, wt = (v >> 40) & 0xFF;
+    const bool dimmer = kind_ == kKindVirtualDimmer;
+    if (wb == 0 && cb == 0) {
+      snprintf(buf, size, dimmer ? "wyłączony" : "wyłączona");
+      return;
+    }
+    if (dimmer) {
+      snprintf(buf, size, "włączony, %d%%", wb);
+      return;
+    }
+    char white[48] = "", color[32] = "";
+    if (wb > 0)
+      snprintf(white, sizeof(white), ", %d%%, biel %d%% (%d K)", wb, wt,
+               1000000 / (MatterLight::kMiredsWarm - wt * (MatterLight::kMiredsWarm - MatterLight::kMiredsCold) / 100));
+    if (cb > 0) snprintf(color, sizeof(color), ", kolor #%02X%02X%02X %d%%", r, g, b, cb);
+    snprintf(buf, size, "włączona%s%s", white, color);
+  }
+
+  bool localAction(uint8_t action, int amount) override {
+    if (!ready_ || removed_) return false;
+    const bool rgb = kind_ == kKindVirtualRgb;
+    const int wb = requested.whiteBrightness, cb = rgb ? requested.colorBrightness : 0;
+    const bool on = wb > 0 || cb > 0;
+    // Części, których dotyczy akcja: świecące, a przy zgaszonym świetle te, które świeciły ostatnio (domyślnie biel).
+    const bool color = on ? cb > 0 : (rgb && (parts_ & 2));
+    const bool white = on ? wb > 0 : (!color || (parts_ & 1));
+    if (action == kActToggle) action = on ? kActOff : kActOn;
+    switch (action) {
+      case kActOn:
+        if (!on) setRGBCCT(-1, -1, -1, color ? lastNonZero.colorBrightness : -1, white ? lastNonZero.whiteBrightness : -1, -1);
+        return true;
+      case kActOff:
+        setRGBCCT(-1, -1, -1, 0, 0, -1);
+        return true;
+      case kActBrighter:
+      case kActDimmer:
+      case kActFull: {
+        // Jak w prawdziwym świetle: „ciemniej” nie gasi (minimum 1 %) i nie zapala zgaszonego, „jaśniej” i „100 %” zapalają.
+        if (action == kActDimmer && !on) return true;
+        auto step = [&](int base) {
+          const int t = action == kActFull ? 100 : base + (action == kActBrighter ? amount : -amount);
+          return t < 1 ? 1 : (t > 100 ? 100 : t);
+        };
+        setRGBCCT(-1, -1, -1, color ? step(cb) : -1, white ? step(wb) : -1, -1);
+        return true;
+      }
+      case kActWarmer:
+      case kActColder:
+      case kActWhiteNext: {
+        if (kind_ == kKindVirtualDimmer) return false;
+        // Skala SUPLA: 0 = ciepła, 100 = zimna; „następna” = kolejna z trzech (ciepła, neutralna, zimna). Nie zapala światła.
+        const int base = requested.whiteTemperature;
+        int t = action == kActWhiteNext ? (base < 25 ? 50 : (base < 75 ? 100 : 0)) : base + (action == kActColder ? amount : -amount);
+        t = t < 0 ? 0 : (t > 100 ? 100 : t);
+        if (t != base) setRGBCCT(-1, -1, -1, -1, -1, t);
+        return true;
+      }
+      default: return false;
+    }
+  }
+
+  void iterateAlways() override {
+    LightingPwmBase::iterateAlways();
+    const bool removed = (registry_get(index_)->flags & kEntryDetached) != 0;
+    if (!ready_ || removed != removed_) {
+      // Start: stan z NVS. Usunięcie i przejęcie kanału przez nowe światło (po usuniętym): stan początkowy, zapis skasowany.
+      if (ready_) {
+        saved_ = VirtualLightState{};
+        erase();
+      }
+      apply(removed ? VirtualLightState{} : saved_);
+      ready_ = true;
+      removed_ = removed;
+      dirty_ = false;
+      if (removed) channel.setStateOffline(); else channel.setStateOnline();
+      current_ = snapshot();
+      publish();
+    }
+    if (removed_) {
+      request_.store(-1);
+      return;
+    }
+    const int8_t req = request_.exchange(-1);
+    if (req >= 0) localAction(static_cast<uint8_t>(req), 0);
+    const VirtualLightState now = snapshot();
+    if (memcmp(&now, &current_, sizeof(now)) != 0) {
+      current_ = now;
+      parts_ = now.parts;
+      publish();
+      dirty_ = true;
+      dirtyMs_ = millis();
+    }
+    if (dirty_ && millis() - dirtyMs_ > 2000) {
+      dirty_ = false;
+      save();
+    }
+  }
+
+ private:
+  // Bieżący stan z supla-device. parts zmienia się tylko, gdy coś świeci (zgaszone światło pamięta, co świeciło ostatnio).
+  VirtualLightState snapshot() const {
+    VirtualLightState s;
+    s.red = requested.red;
+    s.green = requested.green;
+    s.blue = requested.blue;
+    s.colorBrightness = requested.colorBrightness;
+    s.whiteBrightness = requested.whiteBrightness;
+    s.whiteTemperature = requested.whiteTemperature;
+    s.lastColor = lastNonZero.colorBrightness;
+    s.lastWhite = lastNonZero.whiteBrightness;
+    s.parts = (s.whiteBrightness > 0 || s.colorBrightness > 0) ? static_cast<uint8_t>((s.whiteBrightness > 0 ? 1 : 0) | (s.colorBrightness > 0 ? 2 : 0)) : parts_;
+    return s;
+  }
+  void apply(const VirtualLightState& s) {
+    auto pct = [](uint8_t v) { return v > 100 ? 100 : v; };
+    setRGBCCT(s.red, s.green, s.blue, pct(s.colorBrightness), pct(s.whiteBrightness), pct(s.whiteTemperature), false, true);
+    // setRGBCCT zapamiętuje tylko niezerową jasność, więc ostatnie jasności zgaszonego światła wracają osobno.
+    if (s.lastColor >= 1 && s.lastColor <= 100) lastNonZero.colorBrightness = s.lastColor;
+    if (s.lastWhite >= 1 && s.lastWhite <= 100) lastNonZero.whiteBrightness = s.lastWhite;
+    parts_ = (s.parts & 3) ? (s.parts & 3) : 1;
+    channel.setNewValue(requested.red, requested.green, requested.blue, requested.colorBrightness, requested.whiteBrightness, requested.whiteTemperature);
+  }
+  void publish() {
+    const VirtualLightState& s = current_;
+    shown_.store(static_cast<uint64_t>(s.red) | (static_cast<uint64_t>(s.green) << 8) | (static_cast<uint64_t>(s.blue) << 16) |
+                 (static_cast<uint64_t>(s.colorBrightness) << 24) | (static_cast<uint64_t>(s.whiteBrightness) << 32) |
+                 (static_cast<uint64_t>(s.whiteTemperature) << 40));
+    value_.store(removed_ ? -1 : ((s.whiteBrightness > 0 || s.colorBrightness > 0) ? 1 : 0));
+  }
+  void key(char* buf, size_t size) const { snprintf(buf, size, "vl%d", index_); }
+  void load() {
+    nvs_handle_t h;
+    if (nvs_open(kNs, NVS_READONLY, &h) != ESP_OK) return;
+    char k[8];
+    key(k, sizeof(k));
+    VirtualLightState s;
+    size_t len = sizeof(s);
+    if (nvs_get_blob(h, k, &s, &len) == ESP_OK && len == sizeof(s)) saved_ = s;
+    nvs_close(h);
+  }
+  void save() {
+    if (memcmp(&current_, &saved_, sizeof(saved_)) == 0) return;
+    nvs_handle_t h;
+    if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return;
+    char k[8];
+    key(k, sizeof(k));
+    if (nvs_set_blob(h, k, &current_, sizeof(current_)) == ESP_OK && nvs_commit(h) == ESP_OK) saved_ = current_;
+    nvs_close(h);
+  }
+  void erase() {
+    nvs_handle_t h;
+    if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return;
+    char k[8];
+    key(k, sizeof(k));
+    if (nvs_erase_key(h, k) == ESP_OK) nvs_commit(h);
+    nvs_close(h);
+  }
+
+  const int index_;
+  const uint8_t kind_;
+  uint8_t parts_ = 1;
+  bool ready_ = false, removed_ = false, dirty_ = false;
+  uint32_t dirtyMs_ = 0;
+  VirtualLightState saved_, current_;  // saved_: to, co jest w NVS (albo stan początkowy, gdy klucza nie ma)
+  std::atomic<uint64_t> shown_{0};
 };
 
 // ---- rolety ----------------------------------------------------------------------------------------------------------------
@@ -1763,7 +2037,7 @@ class MatterBinary : public Supla::Sensor::BinaryBase, public SensorBase {
 static SensorBase* g_sensors[kMaxEntries] = {};
 
 static MatterRelay* g_relays[kMaxEntries] = {};
-static VirtualSwitch* g_virtuals[kMaxEntries] = {};
+static VirtualChannel* g_virtuals[kMaxEntries] = {};  // przełączniki i światła wirtualne
 static MatterLight* g_lights[kMaxEntries] = {};
 static MatterMeter* g_meters[kMaxEntries] = {};
 static MatterCover* g_covers[kMaxEntries] = {};
@@ -2078,10 +2352,18 @@ static void supla_task(void*) {
       snprintf(caption, sizeof(caption), "Matter %llu roleta", (unsigned long long)e.node);
       g_relay_covers[i]->setInitialCaption(caption);
     } else if (e.kind == kKindVirtual) {
-      g_virtuals[i] = new VirtualSwitch(i);
+      auto* sw = new VirtualSwitch(i);
+      g_virtuals[i] = sw;
       if (channel_name(i)[0]) snprintf(caption, sizeof(caption), "%.60s", channel_name(i));
       else snprintf(caption, sizeof(caption), "Przełącznik wirtualny %u", (unsigned)e.endpoint + 1);
-      g_virtuals[i]->setInitialCaption(caption);
+      sw->setInitialCaption(caption);
+    } else if (is_virtual_kind(e.kind)) {
+      auto* light = new VirtualLight(i, e.kind);
+      g_virtuals[i] = light;
+      if (channel_name(i)[0]) snprintf(caption, sizeof(caption), "%.60s", channel_name(i));
+      else snprintf(caption, sizeof(caption), e.kind == kKindVirtualDimmer ? "Ściemniacz wirtualny %u" : (e.kind == kKindVirtualRgb ? "Żarówka wirtualna RGB %u" : "Żarówka wirtualna %u"),
+                    (unsigned)e.endpoint + 1);
+      light->setInitialCaption(caption);
     } else {
       // kKindRelay. Rodzaj nieznany tej wersji (wpis z nowszego firmware): kanał musi powstać, żeby nie przesunąć numeracji kolejnych,
       // ale bez węzła, czyli bez subskrypcji i bez poleceń do urządzenia, które nie musi być przekaźnikiem.
@@ -2196,15 +2478,16 @@ void entry_describe(int index, char* buf, size_t size) {
     return;
   }
   if (g_entries[index].flags & kEntryDetached) {
-    snprintf(buf, size, g_entries[index].kind == kKindVirtual ? "przełącznik usunięty, kanał wolny (offline)" : "urządzenie odłączone, kanał wolny (offline)");
+    const uint8_t kind = g_entries[index].kind;
+    snprintf(buf, size, kind == kKindVirtual ? "przełącznik usunięty, kanał wolny (offline)"
+                                             : (is_virtual_kind(kind) ? "kanał wirtualny usunięty, kanał wolny (offline)" : "urządzenie odłączone, kanał wolny (offline)"));
     return;
   }
   if (g_relays[index]) {
     int v = g_relays[index]->lastReported();
     snprintf(buf, size, "%s%s", v < 0 ? "brak danych" : (v ? "włączone" : "wyłączone"), g_relays[index]->online() ? "" : " (offline)");
   } else if (g_virtuals[index]) {
-    const int v = g_virtuals[index]->value();
-    snprintf(buf, size, "%s", v < 0 ? "brak danych" : (v ? "włączony" : "wyłączony"));
+    g_virtuals[index]->describe(buf, size);
   } else if (g_lights[index]) {
     g_lights[index]->describe(buf, size);
   } else if (g_sensors[index]) {
@@ -2216,6 +2499,7 @@ void entry_describe(int index, char* buf, size_t size) {
   } else if (g_meters[index]) {
     if (!g_meters[index]->online()) {
       snprintf(buf, size, "offline");
+      g_meters[index]->describeMissing(buf, size);
     } else {
       g_meters[index]->describe(buf, size);
     }
@@ -2246,14 +2530,17 @@ bool entry_identify(int index, int member) {
 
 int channel_action_class(int index) {
   if (index < 0 || index >= g_count || (g_entries[index].flags & kEntryDetached)) return 0;
-  if (g_entries[index].kind == kKindVirtual) return 3;
+  const uint8_t kind = g_entries[index].kind;
+  if (kind == kKindVirtual) return 3;
+  if (kind == kKindVirtualDimmer) return 4;
+  if (kind == kKindVirtualLight || kind == kKindVirtualRgb) return 5;
   return g_lights[index] ? 2 : (g_relays[index] ? 1 : 0);
 }
 
 int channel_binary_value(int index) {
   if (index < 0 || index >= g_count) return -1;
   const uint8_t kind = g_entries[index].kind;
-  if (kind == kKindVirtual) return g_virtuals[index] ? g_virtuals[index]->value() : -1;
+  if (is_virtual_kind(kind)) return g_virtuals[index] ? g_virtuals[index]->value() : -1;
   if (kind != kKindLeak && kind != kKindMotion && kind != kKindContact) return -1;
   const SensorBase* s = g_sensors[index];
   if (!s) return -1;
@@ -2286,13 +2573,15 @@ bool channel_action_allowed(int index, uint8_t action) {
   const uint8_t kind = g_entries[index].kind;
   if (kind == kKindLight || kind == kKindRgbLight || kind == kKindLightGroup || kind == kKindRgbLightGroup) return true;
   if (kind == kKindVirtual) return action == kActOn || action == kActOff || action == kActToggle;
+  if (kind == kKindVirtualDimmer) return action <= kActFull;                              // włącz/wyłącz/przełącz i jasność
+  if (kind == kKindVirtualLight || kind == kKindVirtualRgb) return action <= kActWhiteNext;  // także biel; bez „lokalizuj”
   return kind == kKindRelay && (action == kActOn || action == kActOff || action == kActToggle || action == kActIdentify);
 }
 
 bool channel_run_action(int index, uint8_t action, int amount) {
   if (!channel_action_allowed(index, action)) return false;
   if (action == kActIdentify) return entry_identify(index, -1);
-  if (g_entries[index].kind == kKindVirtual) return g_virtuals[index] && g_virtuals[index]->localAction(action);
+  if (is_virtual_kind(g_entries[index].kind)) return g_virtuals[index] && g_virtuals[index]->localAction(action, amount);
   if (MatterRelay* relay = g_relays[index]) {
     return action == kActToggle ? relay->localToggle() : relay->localSet(action == kActOn);
   }

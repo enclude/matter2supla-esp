@@ -98,7 +98,7 @@ static esp_err_t cmd_list(int, char**) {
     const m2s::Entry* e = m2s::registry_get(i);
     char desc[96];
     m2s::entry_describe(i, desc, sizeof(desc));
-    printf("kanal %d: wezel %llu endpoint %u rodzaj %u%s%s%s: %s\n", i, (unsigned long long)e->node, e->endpoint, e->kind,
+    printf("kanal %d: wezel %llu endpoint %u rodzaj %u (%s)%s%s%s: %s\n", i, (unsigned long long)e->node, e->endpoint, e->kind, m2s::kind_name(e->kind),
            m2s::channel_name(i)[0] ? " \"" : "", m2s::channel_name(i), m2s::channel_name(i)[0] ? "\"" : "", desc);
   }
   printf("razem: %d\n", m2s::registry_count());
