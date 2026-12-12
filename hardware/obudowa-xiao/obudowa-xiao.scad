@@ -81,6 +81,8 @@ r_naroza = 3;
 wentylacja = true;
 // Napisy THREAD / WIFI na pokrywie nad gniazdami
 napisy = true;
+// Wysokość liter napisów
+napis_wys = 3;
 
 /* [Wkręty] */
 // Średnica wkrętu (3 = M3 albo wkręt do plastiku 3 mm)
@@ -270,9 +272,12 @@ module pokrywa() {
 }
 
 module napis(t, y) {
-    translate([dl - scianka - slupek_d - 3, y, wys_podstawy + pokrywa_gr - 0.4])
+    // Napis nad gniazdem, ale odsunięty od krawędzi pokrywy (szerokość szacowana z liczby znaków).
+    w = len(t) * napis_wys * 0.95;
+    yy = min(max(y, r_naroza + 1 + w / 2), szer - r_naroza - 1 - w / 2);
+    translate([dl - scianka - slupek_d - 3, yy, wys_podstawy + pokrywa_gr - 0.4])
         rotate([0, 0, 90]) linear_extrude(0.5)
-            text(t, size = 3, halign = "center", valign = "center",
+            text(t, size = napis_wys, halign = "center", valign = "center",
                  font = "Liberation Sans:style=Bold");
 }
 

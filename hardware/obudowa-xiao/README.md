@@ -41,6 +41,7 @@ Pozostałe parametry (grubości ścianek, luz pasowania, wkręty, wentylacja, na
 - Gotowe pliki dla ustawień domyślnych są w [`stl/`](stl/): podstawa i pokrywa dla każdego wariantu (pokrywy różnią się tylko napisem). Własne wymiary: zmień parametry w OpenSCAD i wyeksportuj `czesc = "podstawa"` oraz `czesc = "pokrywa"`, albo uruchom `./export.sh -D wys_kanapki=9` (parametry po `-D`).
 - Podstawa drukuje się dnem do stołu, pokrywa wierzchem do stołu. Podpory nie są potrzebne; otwory w ściankach (USB 11,6 mm, RP-SMA 6,6 mm) drukują się jako mostki.
 - Wkręty: 3 szt. M3 x 8-10 z łbem stożkowym albo wkręty do plastiku 3 mm; wkręcają się w otwory 2,5 mm w słupkach.
+
 ![Rysunek złożeniowy](img/rysunek-zlozeniowy.png)
 
 - Kolejność: gniazda RP-SMA przykręć do tylnej ścianki, antenę foliową naklej w zaznaczonym polu, przewody wepnij w gniazda u.FL płytek, kanapkę włóż skosem (gniazdo USB w otwór, potem tył w dół za ogranicznik), przykręć pokrywę. Dociski pokrywy mają 0,3 mm luzu nad pinami: nie ściskają płytek, tylko nie pozwalają im wyjść z gniazda.
