@@ -203,6 +203,12 @@
     [/(licznik bramek: wlaczony, identyfikator )([0-9a-f]+)(?=,)/, "[id]"], // m2s stats
     [/((?:^|\] |> )Network Name: )(.+)$/, "[sieć Thread]"], // polecenia OpenThread (dataset)
     [/(m2s_push: do wysłania \([^)]*\): )(.+)$/, "[treść powiadomienia]"], // nazwy kanałów i własne teksty
+    [/(parowanie dostawcy OTA jako węzeł \d+ \(sieć Wi-Fi )(.+)(?=\)$)/, "[sieć Wi-Fi]"],
+    [/(NetworkCommissioningDelegate: SSID: )(.+)$/, "[sieć Wi-Fi]"], // moduł aktualizacji przy parowaniu (sieć od bramki)
+    // Kod parowania modułu aktualizacji urządzeń (baner co 30 s i „otap code”): QR i ręczny; ten sam kod w innych wierszach też znika.
+    [/(kod parowania QR )(MT:[0-9A-Z.-]+)/, "[kod parowania]"],
+    [/(kod reczny )(\d{11}(?:\d{10})?)(?!\d)/, "[kod parowania]"],
+    [/(Manual pairing code: \[)(\d{11}(?:\d{10})?)(?=\])/, "[kod parowania]"], // connectedhomeip (PrintOnboardingCodes)
   ];
   // Echo wpisanych poleceń (konsola odsyła każdy wpisany znak) z hasłem, kodem parowania, danymi sieci albo nazwą.
   const SECRET_COMMANDS = [
@@ -255,6 +261,10 @@
     for (const [re, to] of SECRET_COMMANDS) text = text.replace(re, to);
     Array.from(learned).sort((a, b) => b.length - a.length).forEach((s) => { text = text.replace(new RegExp(escapeRe(s), "g"), "[ukryte]"); });
     return text
+      // kody parowania Matter w każdym wierszu (kod QR, także w adresie z „MT%3A”), dyskryminator i kod z dziennika connectedhomeip
+      .replace(/MT(?::|%3A)[0-9A-Z.-]{19,}/g, "[kod parowania]")
+      .replace(/\b(discriminator=)\d+(?:\/\d+)?/gi, "$1[ukryte]")
+      .replace(/(Setup (?:Discriminator|Pin Code) \([^)]*\): )\d+(?: \(0x[0-9a-f]+\))?/gi, "$1[ukryte]")
       .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[e-mail]")
       // adres MAC: zostają trzy pierwsze bajty (producent układu)
       .replace(/\b((?:[0-9a-f]{2}[:-]){3})(?:[0-9a-f]{2}[:-]){2}[0-9a-f]{2}\b/gi, "$1xx:xx:xx")
