@@ -1576,7 +1576,22 @@ static bool backup_chunk(void* ctx, const uint8_t* data, size_t len) {
 
 static esp_err_t backup_file_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "application/octet-stream");
-  httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"matter2supla-kopia.m2s\"");
+  // Data pobrania w nazwie pliku: z przeglądarki (?d=RRRR-MM-DD, czas lokalny użytkownika), a bez niej z zegara bramki (UTC), o ile jest ustawiony.
+  char date[12] = "", q[24] = "", disp[80];
+  if (httpd_req_get_url_query_str(req, q, sizeof(q)) == ESP_OK && httpd_query_key_value(q, "d", date, sizeof(date)) == ESP_OK) {
+    bool ok = strlen(date) == 10;
+    for (int i = 0; ok && i < 10; i++) ok = (i == 4 || i == 7) ? date[i] == '-' : (date[i] >= '0' && date[i] <= '9');
+    if (!ok) date[0] = 0;
+  } else {
+    date[0] = 0;
+  }
+  if (!date[0]) {
+    const time_t t = time(nullptr);
+    struct tm tm = {};
+    if (t >= 1700000000 && gmtime_r(&t, &tm)) strftime(date, sizeof(date), "%Y-%m-%d", &tm);
+  }
+  snprintf(disp, sizeof(disp), "attachment; filename=\"matter2supla-kopia%s%s.m2s\"", date[0] ? "-" : "", date);
+  httpd_resp_set_hdr(req, "Content-Disposition", disp);
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   // Przerwany eksport zamyka połączenie bez końcowej sumy, więc takiego pliku import nie przyjmie.
   if (!backup_export(backup_chunk, req)) return ESP_FAIL;
@@ -1597,7 +1612,7 @@ static esp_err_t backup_get(httpd_req_t* req, void*) {
   send(req, "<div class=box><h2>Pobierz kopię</h2><p>Plik zawiera całą konfigurację bramki: sparowane urządzenia Matter, sieć Thread, "
             "ustawienia SUPLA i Wi-Fi, kanały, grupy, piloty, reguły i hasło panelu. Pobieraj ją po każdym parowaniu: urządzeń "
             "dodanych później w starszej kopii nie będzie.</p>"
-            "<p><a class=b href=\"/kopia.m2s\" download=\"matter2supla-kopia.m2s\">Pobierz kopię</a></p>"
+            "<p><a class=b href=\"/kopia.m2s\" onclick=\"var d=new Date(),p=function(n){return (n<10?'0':'')+n};this.href='/kopia.m2s?d='+d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())\">Pobierz kopię</a></p>"
             "<p class=muted><b>Plik nie jest zaszyfrowany</b>: zawiera hasło Wi-Fi oraz klucze sieci Thread, Matter i SUPLA. "
             "Przechowuj go jak hasło.</p></div><div class=box><h2>Odtwórz z kopii</h2>");
   const char* blocked = import_blocked();
@@ -2988,7 +3003,7 @@ static esp_err_t map_json_get(httpd_req_t* req, void*) {
 static const char kMapScript[] =
     "<script>"
     "(function(){"
-    "var $=function(i){return document.getElementById(i)},T=$('mt'),S=$('ms'),B=$('mb'),G=$('mg'),CK=$('mrr'),D=null,SEL=null;"
+    "var $=function(i){return document.getElementById(i)},T=$('mt'),S=$('ms'),B=$('mb'),G=$('mg'),CK=$('mrr'),D=null,SEL=null,HOV=null,ONE=false;"
     "function hx(v){return '0x'+('000'+v.toString(16)).slice(-4)}"
     "function q(l){return l==3?'dobra':l==2?'średnia':l==1?'słaba':'brak'}"
     "function qc(l){return l==3?'#0a7a2f':l==2?'#d08000':'#c00000'}"
@@ -3008,35 +3023,40 @@ static const char kMapScript[] =
     "C.filter(function(c){return c.parent==r.rloc}).forEach(function(c){"
     "h+='<tr class=sub><td>↳ '+desc(c,c.sleepy?'na baterii':'podrzędne',c.rssi)+'</td><td>'+sh(r)+': <span class=q'+c.lq+'>'+q(c.lq)+'</span> <small>('+c.lq+')</small></td></tr>'})});"
     "T.innerHTML='<tr><th>Urządzenie</th><th>Łącza (jakość)</th></tr>'+h}"
-    "function graph(d){var R=d.routers,C=d.children,N=[],E=[],ix={};"
-    "R.forEach(function(r){ix['r'+r.rloc]=N.length;N.push({o:r,k:r.self?'g':(r.missing?'m':'r'),fix:r.self})});"
-    "C.forEach(function(c){ix['c'+c.rloc]=N.length;N.push({o:c,k:c.sleepy?'s':'c'})});"
+    "function graph(d){var R=d.routers,C=d.children,N=[],E=[],ix={},gw=null,Q=[];"
+    "R.forEach(function(r){var v={o:r,k:r.self?'g':(r.missing?'m':'r'),x:0,y:0,sd:0};ix['r'+r.rloc]=N.length;N.push(v);if(r.self)gw=v});"
+    "C.forEach(function(c){ix['c'+c.rloc]=N.length;N.push({o:c,k:c.sleepy?'s':'c',x:0,y:0,sd:0,ch:1})});"
     "for(var i=0;i<R.length;i++)for(var j=i+1;j<R.length;j++){var a=lq(R[i],R[j].id),b=lq(R[j],R[i].id);"
     "if(a||b)E.push({a:ix['r'+R[i].rloc],b:ix['r'+R[j].rloc],q:Math.min(a||b,b||a),rr:1,t:a+'/'+b})}"
     "C.forEach(function(c){if(ix['r'+c.parent]!==undefined)E.push({a:ix['c'+c.rloc],b:ix['r'+c.parent],q:c.lq,rr:0,t:''+c.lq})});"
-    "var n=N.length;N.forEach(function(v,i){var a=i*2.399,r=v.fix?0:60+8*i;v.x=v.fix?0:Math.cos(a)*r;v.y=v.fix?0:Math.sin(a)*r});"
-    "for(var it=0;it<500;it++){var t=1-it/500;"
-    "for(i=0;i<n;i++){N[i].fx=-N[i].x*.01;N[i].fy=-N[i].y*.01}"
-    "for(i=0;i<n;i++)for(j=i+1;j<n;j++){var dx=N[i].x-N[j].x,dy=N[i].y-N[j].y,d2=dx*dx+dy*dy+.01,f=4000/d2,dd=Math.sqrt(d2);"
-    "N[i].fx+=f*dx/dd;N[i].fy+=f*dy/dd;N[j].fx-=f*dx/dd;N[j].fy-=f*dy/dd}"
-    "E.forEach(function(e){var A=N[e.a],Bn=N[e.b],dx=Bn.x-A.x,dy=Bn.y-A.y,dd=Math.sqrt(dx*dx+dy*dy)+.01,L=e.rr?150:55,k=e.rr?.02:.08,f=(dd-L)*k;"
-    "A.fx+=f*dx/dd;A.fy+=f*dy/dd;Bn.fx-=f*dx/dd;Bn.fy-=f*dy/dd});"
-    "N.forEach(function(v){if(v.fix)return;var m=Math.sqrt(v.fx*v.fx+v.fy*v.fy),s=Math.min(m,20*t+1)/(m||1);v.x+=v.fx*s;v.y+=v.fy*s})}"
-    "var x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;N.forEach(function(v){x0=Math.min(x0,v.x);y0=Math.min(y0,v.y);x1=Math.max(x1,v.x);y1=Math.max(y1,v.y)});"
-    "var P=70,s='<svg viewBox=\"'+(x0-P)+' '+(y0-P/2)+' '+(x1-x0+2*P)+' '+(y1-y0+P)+'\" style=\"width:100%;height:70vh;min-height:480px;touch-action:manipulation\">';"
-    "E.forEach(function(e,i){s+='<line data-a='+e.a+' data-b='+e.b+(e.rr?' class=rr':'')+' x1='+N[e.a].x.toFixed(1)+' y1='+N[e.a].y.toFixed(1)+' x2='+N[e.b].x.toFixed(1)+' y2='+N[e.b].y.toFixed(1)+"
-    "' stroke=\"'+qc(e.q)+'\" stroke-width='+(e.rr?1.2:2)+(e.rr?' stroke-opacity=.55':'')+'><title>'+txt(sh(N[e.a].o))+' - '+txt(sh(N[e.b].o))+': '+q(e.q)+' ('+e.t+')</title></line>'});"
-    "N.forEach(function(v,i){var r=v.k=='g'?13:(v.k=='r'||v.k=='m')?9:6,f=v.k=='g'?'#000':v.k=='r'?'#1565c0':v.k=='m'?'#fff':'#777';"
+    "E.sort(function(x,y){return (y.rr-x.rr)||(y.q-x.q)});"
+    // Kolejność na obwodzie: router, zaraz po nim jego urządzenia podrzędne. Każdy węzeł ma własny wiersz, więc podpisy na siebie nie nachodzą.
+    "function kids(p){C.forEach(function(c){if(c.parent==p)Q.push(N[ix['c'+c.rloc]])})}"
+    "if(gw)kids(gw.o.rloc);R.forEach(function(r){if(r.self)return;Q.push(N[ix['r'+r.rloc]]);kids(r.rloc)});"
+    "C.forEach(function(c){if(ix['r'+c.parent]===undefined)Q.push(N[ix['c'+c.rloc]])});"
+    "ONE=G.clientWidth<620;var n=Q.length,m=ONE?n:Math.ceil(n/2),RH=ONE?24:30,H=Math.max(m*RH,ONE?220:300),W=ONE?Math.max(130,H*.3):Math.max(200,H*.5),LW=235,KO=36;"
+    "Q.forEach(function(v,i){var rt=ONE||i<m,cnt=rt?m:n-m,k=rt?i:cnt-1-(i-m);v.sd=rt?1:-1;v.y=(k+.5-cnt/2)*RH;var t=2*v.y/H;v.x=v.sd*(W*Math.sqrt(1-.81*t*t)+(v.ch?KO:0))});"
+    "var vx=ONE?-30:-(W+KO+LW),vw=ONE?30+W+KO+LW:2*(W+KO+LW);"
+    "var s='<svg viewBox=\"'+vx+' '+(-H/2-16)+' '+vw+' '+(H+32)+'\" style=\"display:block;width:100%;max-width:'+Math.round(vw*1.3)+'px;height:auto;margin:0 auto;touch-action:manipulation\">';"
+    // Łącza po tej samej stronie rysowane łukiem do środka, inaczej zlewałyby się wzdłuż obwodu.
+    "E.forEach(function(e){var A=N[e.a],Z=N[e.b],p='M'+A.x.toFixed(1)+' '+A.y.toFixed(1);"
+    "if(e.rr&&A.sd&&A.sd==Z.sd)p+='Q'+((A.x+Z.x)/2-A.sd*Math.min(Math.abs(A.y-Z.y)*.55+12,W*.85)).toFixed(1)+' '+((A.y+Z.y)/2).toFixed(1);"
+    "s+='<path fill=none data-a='+e.a+' data-b='+e.b+(e.rr?' class=rr':'')+' d=\"'+p+' '+Z.x.toFixed(1)+' '+Z.y.toFixed(1)+"
+    "'\" stroke=\"'+qc(e.q)+'\" stroke-width='+(e.rr?(e.q==3?1:1.6):2)+(e.rr?' stroke-opacity='+(e.q==3?.3:.75):'')+'><title>'+txt(sh(N[e.a].o))+' - '+txt(sh(N[e.b].o))+': '+q(e.q)+' ('+e.t+')</title></path>'});"
+    "N.forEach(function(v,i){var r=v.k=='g'?13:(v.k=='r'||v.k=='m')?8:5,f=v.k=='g'?'#000':v.k=='r'?'#1565c0':v.k=='m'?'#fff':'#777',l=txt(sh(v.o));if(l.length>36)l=l.slice(0,35)+'…';"
     "s+='<g data-i='+i+' style=\"cursor:pointer\"><circle cx='+v.x.toFixed(1)+' cy='+v.y.toFixed(1)+' r='+r+' fill=\"'+f+'\" stroke=\"'+(v.k=='m'?'#c00000':'#fff')+'\" stroke-width=2'+(v.k=='m'?' stroke-dasharray=\"3 2\"':'')+'>'+"
     "'<title>'+txt(v.o.self?'bramka':(v.o.label||sh(v.o)))+(v.o.rssi?' · sygnał od bramki '+v.o.rssi+' dBm':'')+(v.k=='m'?' · nie odpowiada':'')+'</title></circle>'+"
-    "'<text x='+v.x.toFixed(1)+' y='+(v.y+r+11).toFixed(1)+' text-anchor=middle font-size=10 paint-order=stroke stroke=\"#fff\" stroke-width=3>'+txt(sh(v.o)).replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</text></g>'});"
+    "'<text x='+(v.x+v.sd*(r+6)).toFixed(1)+' y='+(v.sd?v.y+4:v.y+r+14).toFixed(1)+' text-anchor='+(v.sd>0?'start':v.sd<0?'end':'middle')+' font-size=12'+(v.k=='g'?' font-weight=bold':'')+"
+    "' paint-order=stroke stroke=\"#fff\" stroke-width=3>'+l.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</text></g>'});"
     "G.innerHTML=s+'</svg>';rr();"
-    "G.querySelectorAll('g[data-i]').forEach(function(g){g.onclick=function(){var i=+g.getAttribute('data-i');SEL=SEL===i?null:i;hl()}});hl()}"
-    "function rr(){G.querySelectorAll('line.rr').forEach(function(l){l.style.display=CK.checked?'':'none'})}"
-    "function hl(){G.querySelectorAll('line').forEach(function(l){var on=SEL===null||+l.getAttribute('data-a')===SEL||+l.getAttribute('data-b')===SEL;"
-    "l.style.opacity=on?'':'.08';if(SEL!==null&&on&&l.classList.contains('rr'))l.style.display=''; else if(l.classList.contains('rr')&&!CK.checked)l.style.display='none'});"
-    "G.querySelectorAll('g[data-i]').forEach(function(g){g.style.opacity=SEL===null||+g.getAttribute('data-i')===SEL||"
-    "[].some.call(G.querySelectorAll('line'),function(l){var a=+l.getAttribute('data-a'),b=+l.getAttribute('data-b'),i=+g.getAttribute('data-i');return (a===SEL&&b===i)||(b===SEL&&a===i)})?'':'.25'})}"
+    "G.querySelectorAll('g[data-i]').forEach(function(g){var i=+g.getAttribute('data-i');g.onclick=function(){SEL=SEL===i?null:i;hl()};"
+    "g.onmouseenter=function(){HOV=i;hl()};g.onmouseleave=function(){HOV=null;hl()}});hl()}"
+    "function rr(){G.querySelectorAll('path.rr').forEach(function(l){l.style.display=CK.checked?'':'none'})}"
+    "function hl(){var A=SEL!==null?SEL:HOV,L=G.querySelectorAll('path'),nb={};"
+    "L.forEach(function(l){var a=+l.getAttribute('data-a'),b=+l.getAttribute('data-b'),on=A===null||a===A||b===A,c=l.classList.contains('rr');"
+    "if(A!==null&&on){nb[a]=nb[b]=1;l.style.opacity=1}else l.style.opacity=on?'':'.06';"
+    "l.style.display=c&&!CK.checked&&!(A!==null&&on)?'none':''});"
+    "G.querySelectorAll('g[data-i]').forEach(function(g){var i=+g.getAttribute('data-i');g.style.opacity=A===null||i===A||nb[i]?'':'.25'})}"
     "CK.onchange=function(){rr();hl()};"
     "function draw(d){D=d;var R=d.routers,C=d.children;"
     "R.sort(function(a,b){return (b.self-a.self)||(a.missing-b.missing)||txt(sh(a)).localeCompare(txt(sh(b)))});"
@@ -3048,6 +3068,7 @@ static const char kMapScript[] =
     "B.disabled=d.state=='running'}"
     "function get(start){fetch('/mapa.json'+(start?'?start':''),{cache:'no-store'}).then(function(r){return r.json()}).then(function(d){"
     "draw(d);if(d.state=='running')setTimeout(get,1000);else if(d.state=='none'&&!start)get(1)}).catch(function(){S.className='err';S.textContent='Błąd połączenia z bramką.'})}"
+    "window.addEventListener('resize',function(){if(D&&D.state!='none'&&D.routers.length&&(G.clientWidth<620)!=ONE)graph(D)});"
     "B.onclick=function(){B.disabled=true;get(1)};get(0);"
     "})();"
     "</script>";
@@ -3061,7 +3082,7 @@ static esp_err_t map_get_page(httpd_req_t* req, void*) {
             "bramki (poniżej ok. -80 dBm słaby). Mapa pokazuje stan z chwili zbierania; trasy w sieci Thread zmieniają się same.</p>"
             "<div class=row style=\"align-items:center\"><button type=button class=s id=mb>Odśwież mapę</button><span id=ms class=muted>wczytuję...</span></div>"
             "<div id=mg></div><p class=muted><label style=\"display:inline\"><input type=checkbox id=mrr checked style=\"width:auto\"> łącza między routerami</label> · "
-            "kliknięcie w urządzenie pokazuje tylko jego łącza · "
+            "najechanie albo kliknięcie w urządzenie pokazuje tylko jego łącza · "
             "<span style=\"color:#000\">●</span> bramka <span style=\"color:#1565c0\">●</span> router <span style=\"color:#777\">●</span> na baterii · "
             "łącze: <span class=q3>dobre</span>, <span class=q2>średnie</span>, <span class=q1>słabe</span></p></div>"
             "<div class=box><h3>Łącza</h3><table id=mt></table></div>");
