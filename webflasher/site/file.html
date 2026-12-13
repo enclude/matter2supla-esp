@@ -1,0 +1,112 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it> -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<!-- Przeglądarka i edytor pliku kopii zapasowej (.m2s), adres /file. Bez odnośnika z innych stron. Logika w file.js. -->
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Matter2Supla ESP - plik kopii zapasowej</title>
+<meta name="theme-color" content="#0d3b2e">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+<style>
+  .drop { display: block; border: 2px dashed var(--line); border-radius: var(--radius); padding: 26px 20px; text-align: center; background: var(--card); cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop.over, .drop:hover { border-color: var(--copper); background: var(--copper-soft); }
+  .drop input { display: block; margin: 12px auto 0; font: inherit; font-size: 14px; max-width: 100%; }
+  .drop b { font: 700 18px/1.3 var(--display); }
+  #result { display: grid; gap: 16px; margin-top: 20px; }
+  .fsec h4 { font: 700 15px/1.3 var(--display); margin: 18px 0 4px; }
+  .fsec .callout { margin-top: 10px; }
+  .ft th, .ft td { white-space: normal; padding: 7px 12px 7px 0; vertical-align: middle; }
+  .ft td, .ft td:first-child, .ft td:nth-child(2), .ft td:nth-child(n+3) { font: 14px/1.45 var(--body); color: var(--ink); }
+  .ft td:first-child { font-family: var(--mono); color: var(--muted); }
+  .ft tr.dim td { opacity: .6; }
+  .ft .field { margin: 2px 0; min-width: 160px; padding: 7px 9px; }
+  .ft select.field { min-width: 0; width: auto; }
+  .ft .acts { white-space: nowrap; }
+  .ft .acts .check { display: inline-flex; margin: 0 8px 0 0; }
+  .raw td { font-family: var(--mono) !important; font-size: 12.5px !important; }
+  .raw td.val { word-break: break-all; min-width: 220px; }
+  .raw td.desc { font-family: var(--body) !important; color: var(--muted) !important; }
+  .field.num { width: 7.5em; min-width: 0; display: inline-block; margin: 2px 6px; }
+  .inline { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 4px; }
+  .inline .field { flex: 1; }
+  .inline .field.num { flex: none; }
+  .grid2 { display: grid; grid-template-columns: minmax(150px, auto) minmax(0, 1fr); gap: 4px 16px; align-items: center; margin: 10px 0; }
+  .grid2 label, .grid2 .lbl { font-size: 14px; color: var(--muted); }
+  .grid2 .field { margin: 2px 0; }
+  .grid2 .check { margin: 2px 0; color: var(--ink); }
+  .kv { display: grid; grid-template-columns: minmax(150px, auto) 1fr; gap: 4px 16px; margin: 10px 0 12px; font-size: 15px; }
+  .kv dt { color: var(--muted); font-size: 14px; }
+  .kv dd { margin: 0; overflow-wrap: anywhere; }
+  .okc { color: var(--go); font-weight: 600; }
+  .badc { color: var(--bad); font-weight: 600; }
+  .sec { font-family: var(--mono); font-size: 13.5px; overflow-wrap: anywhere; }
+  .secwrap .btn.small, .inline .btn.small, td .btn.small { padding: 5px 9px; font-size: 12.5px; }
+  .remote { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+  .chg { margin: 0 0 8px; }
+  .chg li { margin-bottom: 2px; font-size: 14px; }
+  details summary { cursor: pointer; font: 600 14.5px/1.4 var(--display); color: var(--go); margin: 6px 0; }
+  details .row .field { flex: 1; min-width: 200px; margin: 0; }
+  @media (max-width: 640px) {
+    .grid2, .kv { grid-template-columns: 1fr; gap: 2px; }
+    .grid2 label, .grid2 .lbl, .kv dt { margin-top: 8px; }
+    .tablewrap .ft { min-width: 620px; }
+  }
+</style>
+</head>
+<body>
+<header class="board">
+    <svg class="traces" viewBox="0 0 620 420" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+      <path d="M620 60H470l-50 50H300"/><path d="M620 120H500l-70 70H250l-40 40"/><path d="M620 200H540l-60 60H360"/>
+      <path d="M620 290H450l-40-40H330l-50 50H190"/><path d="M620 360H520l-50-50H400"/>
+      <circle cx="300" cy="110" r="6"/><circle cx="210" cy="230" r="6"/><circle cx="360" cy="260" r="6"/><circle cx="190" cy="300" r="6"/><circle cx="400" cy="310" r="6"/>
+    </svg>
+  <div class="wrap wide">
+    <div class="topbar">
+      <a class="brand" href="index.html"><img src="favicon.svg" alt="" width="30" height="30">Matter2Supla ESP</a>
+      <nav class="tabs" aria-label="Zakładki"><a href="index.html">Instalacja</a><a href="debug.html">Debug</a><a href="https://github.com/enclude/matter2supla-esp" rel="noopener">GitHub</a></nav>
+    </div>
+    <div class="hero compact">
+      <p class="eyebrow">Kopia zapasowa · tylko w Twojej przeglądarce</p>
+      <h1>Plik kopii zapasowej bramki</h1>
+      <p class="lead">Podgląd i proste zmiany w pliku <strong>.m2s</strong> pobranym z panelu bramki (strona „Kopia zapasowa”): nazwy kanałów i pilotów, reguły, powiadomienia, Wi-Fi i konto SUPLA. Zmieniony plik odtwarzasz w panelu jak zwykłą kopię.</p>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="wrap wide">
+    <p class="callout"><strong>Plik nie opuszcza tej przeglądarki.</strong> Strona czyta go, sprawdza i składa na nowo lokalnie (JavaScript, suma SHA-256 z WebCrypto); niczego nie wysyła na serwer. Kopia zawiera hasło Wi-Fi, klucze sieci Thread, Matter i SUPLA oraz klucze Pushover: sekrety są zakryte do kliknięcia „pokaż”. Nie pokazuj ekranu z odkrytymi sekretami i przechowuj plik jak hasło.</p>
+
+    <label class="drop" id="drop" for="file-input">
+      <b>Wybierz plik kopii albo przeciągnij go tutaj</b>
+      <span class="muted">plik <code>matter2supla-kopia.m2s</code> z panelu bramki (<code>/kopia</code>)</span>
+      <input type="file" id="file-input" accept=".m2s,application/octet-stream">
+    </label>
+    <p class="muted status" id="load-status" role="status"></p>
+
+    <div id="result" hidden></div>
+
+    <section class="card hints" style="margin-top:20px">
+      <p class="kicker">Zasady</p>
+      <h3>Co można zmienić</h3>
+      <p>Nazwy kanałów i pilotów; włączenie, wyłączenie i usunięcie reguł czujników, reguł progowych i reguł powiadomień; próg i czas trwania reguł progowych; tekst i priorytet powiadomień; ustawienia powiadomień i licznika bramek; nazwę i hasło sieci Wi-Fi; serwer i e-mail SUPLA. Zakresy i długości są takie jak w panelu bramki.</p>
+      <p>Nie można: dodawać reguł i kanałów, usuwać kanałów ani zmieniać ich kolejności, zmieniać danych Matter i Thread (są tylko w widoku surowym). Wszystkie wpisy, których edytor nie zmienia, trafiają do nowego pliku bajt w bajt, w tej samej kolejności, a plik dostaje nową sumę SHA-256. Pobrany plik ma w nazwie dopisek <code>-zmieniony</code>, żeby nie nadpisać oryginału.</p>
+      <p class="muted">Odtworzenie kopii zastępuje całą konfigurację bramki i jest możliwe tylko na świeżo zainstalowanej bramce (instrukcja: „Kopia zapasowa” w dokumentacji). Plik z nowszego firmware niż znane tej stronie jest pokazywany tylko w widoku surowym.</p>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap wide">
+    <p>Kod źródłowy: <a href="https://github.com/enclude/matter2supla-esp" rel="noopener">github.com/enclude/matter2supla-esp</a> · © 2026 Zjawa.IT - Jarosław Zjawiński · strona na licencji GPL-2.0-or-later · kroje pisma Chakra Petch i IBM Plex (OFL 1.1)</p>
+  </div>
+</footer>
+<script src="file.js"></script>
+</body>
+</html>

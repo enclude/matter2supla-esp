@@ -30,6 +30,22 @@ Zasady:
 - Plik uszkodzony, ucięty albo pochodzący z nowszego firmware bramka odrzuca i nic nie zmienia.
 - Odtworzenie wymaga działającego radia: w trybie ratunkowym panel nie jest dostępny.
 
+## Podgląd i zmiana pliku w przeglądarce
+
+Pod adresem <https://matter2supla-esp.zjawa.tech/file> (bez odnośnika na stronie wgrywania) jest przeglądarka i prosty edytor pliku `.m2s`. Wybierz plik albo przeciągnij go na stronę: pokaże wersję firmware z nagłówka, wynik sprawdzenia sumy SHA-256 i czytelne sekcje (Wi-Fi, konto SUPLA, kanały, grupy świateł, piloty i ich akcje, reguły czujników, reguły progowe, powiadomienia, licznik bramek), a pod nimi wszystkie wpisy pliku z typem, długością i wartością.
+
+- **Plik nie opuszcza przeglądarki.** Strona czyta, sprawdza i składa go lokalnie (JavaScript, suma z WebCrypto); niczego nie wysyła na serwer.
+- **Sekrety są zakryte** (hasło Wi-Fi, GUID i AuthKey SUPLA, klucze Pushover, dane Matter i Thread) i pokazują się dopiero po kliknięciu „pokaż”. Nie pokazuj ekranu z odkrytymi sekretami.
+- **Co można zmienić:** nazwy kanałów i pilotów; włączenie, wyłączenie i usunięcie reguł czujników, reguł progowych i reguł powiadomień; próg i czas trwania reguł progowych; tekst i priorytet powiadomień; ustawienia powiadomień (włączenie, zdarzenia bramki, czas niedostępności, próg baterii); licznik bramek; nazwę i hasło sieci Wi-Fi; serwer i e-mail SUPLA. Zakresy i długości są takie jak w panelu (np. nazwa kanału do 32 znaków, czas trwania 0-240 min, próg mocy do 100 kW).
+- **Czego nie można:** dodawać reguł i kanałów, usuwać kanałów ani zmieniać ich kolejności, zmieniać danych Matter i Thread. Są tylko w widoku surowym.
+- „Pobierz zmieniony plik” zapisuje plik z dopiskiem `-zmieniony` w nazwie i nową sumą SHA-256. Wpisy, których edytor nie zmienia, trafiają do pliku bajt w bajt, w tej samej kolejności; plik pobrany bez zmian jest identyczny z wczytanym.
+- Plik uszkodzony (zła suma albo struktura) strona tylko pokazuje, bez edycji i zapisu. Plik z firmware nowszego niż znane edytorowi ma tylko widok surowy.
+- Zmieniony plik odtwarza się jak każdą kopię (wyżej), czyli tylko na świeżo zainstalowanej bramce.
+
+Kod: `webflasher/site/file.html` i `file.js` (stała `KNOWN_FIRMWARE` i opis, co sprawdzić po zmianie zapisu w NVS).
+
+Stan sprawdzenia (13.12.2026): logika pliku sprawdzona w Node na prawdziwej kopii z bramki testowej (suma, plik zapisany bez zmian identyczny z oryginałem, poprawna suma i struktura po zmianie nazwy kanału i progu reguły progowej, odrzucanie wartości spoza zakresu i plików uszkodzonych), a strona w Chromium (wczytanie, zmiana nazwy, pobranie; strona po wczytaniu pliku nie wysyła żadnych żądań poza plikami kroju pisma). **Niesprawdzone:** odtworzenie zmienionego pliku na bramce (bramka testowa ma sieć Thread, więc odtworzenie jest zablokowane), reguły progowe i reguły powiadomień z prawdziwej kopii (kopia testowa ich nie ma; sprawdzone na rekordach zbudowanych według układu z firmware).
+
 ## Jak to działa
 
 Plik to lista wpisów NVS (przestrzenie `chip-config`, `chip-counters`, `CHIP_KVS`, `openthread`, `nvs.net80211`, `supla`, `m2s`) z nagłówkiem (wersja formatu i firmware) i sumą SHA-256 na końcu. Pomijane są przestrzeń `phy` i klucze `bootlog`, `bootlog2`, `bootfail`, `rstlog`, `stat_id` z przestrzeni `m2s`.
