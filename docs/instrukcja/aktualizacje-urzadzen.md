@@ -30,6 +30,8 @@ Aktualizacja firmware samej bramki jest opisana w [Wydania i aktualizacje firmwa
 4. Zaloguj się, sprawdź kod i kliknij **„Sparuj dostawcę”**. Samo otwarcie odnośnika niczego nie paruje. Moduł musi być blisko bramki (Bluetooth); bramka przekazuje mu przy parowaniu swoją sieć Wi-Fi. Parowanie trwa do 2 minut. Bramka nie dostaje nowego kanału i nie restartuje się. Po sparowaniu ramka na stronie wgrywania pokazuje „Moduł już sparowany”.
 5. Po sparowaniu bramka sama zapisuje na module uprawnienia dla urządzeń (ACL) i od razu sprawdza dostępne wersje w DCL. Na stronie widać stan dostawcy: online lub offline i stan uprawnień.
 
+![Zakładka Debug: kod parowania modułu i przejście do panelu bramki (kod przykładowy)](../img/wgrywanie-kod-modulu.png)
+
 Kod można też przepisać ręcznie: moduł wypisuje go w wierszu `otap: kod parowania QR MT:...  kod reczny <11 cyfr>` (także po poleceniu `otap code`). Polecenia `otap ...` przyjmuje tylko port UART modułu (C5 i C6 DevKitC: gniazdo „UART”, mostek USB-UART); port USB (na XIAO jedyny) pokazuje sam dziennik, w tym kod parowania. Zakładka Debug działa tylko w Chrome albo Edge na komputerze (Web Serial). Panel bramki z kodem otwiera się zwykłym odnośnikiem: strona wgrywania nie łączy się z bramką w tle. Kod jest w adresie po znaku „#”, którego przeglądarka nie wysyła do bramki; panel wpisuje go do pola i usuwa z paska adresu.
 
 ### Gdy kod się nie pojawia
