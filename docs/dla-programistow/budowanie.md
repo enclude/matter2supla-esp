@@ -46,12 +46,12 @@ Dane OTA są od `0x29000`. Plik aplikacji (`gateway-esp32s3-app.bin`, także OTA
 
 Obrazy `ot_rcp` dla ESP32-C5 i ESP32-C6 buduje `webflasher/build-rcp.sh` w obrazie `espressif/idf:release-v5.5`. Skrypt jest częścią budowy strony wgrywania; opis w [webflasher/README.md](https://github.com/enclude/matter2supla-esp/blob/main/webflasher/README.md).
 
-## Dostawca OTA (ESP32-C6)
+## Dostawca OTA (ESP32-C6 i ESP32-C5)
 
 Firmware osobnego modułu do aktualizacji urządzeń Matter (`ota-provider/`, funkcja nowa, sprawdzona tylko częściowo, opis w [Plan: OTA urządzeń przez C6](ota-urzadzen.md)). Buduje go ten sam obraz Dockera co bramkę, w osobnym katalogu wolumenu cache:
 
 ```bash
-scripts/build-ota-provider.sh
+scripts/build-ota-provider.sh        # wszystkie warianty (all); tylko jeden: c6 albo c5
 ```
 
 Wynik w `out/ota-provider/`:
@@ -60,11 +60,12 @@ Wynik w `out/ota-provider/`:
 | --- | --- |
 | `ota-provider-esp32c6.bin` | scalony obraz dla ESP32-C6-DevKitC-1 N8 (8 MB), wgrywany od adresu 0 |
 | `ota-provider-esp32c6-xiao.bin` | to samo dla XIAO ESP32-C6 (4 MB) |
+| `ota-provider-esp32c5.bin` | scalony obraz dla płytek ESP32-C5 z flash od 8 MB (bootloader od `0x2000`), wgrywany od adresu 0 |
 | `ota-provider.elf`, `sdkconfig.used`, `size.txt` | jak przy bramce |
 
-Program jest jeden dla obu płytek (slot `ota_0` od `0x20000`, 2,25 MB). Różnią się tabele partycji (`partitions_otap.csv`, `partitions_otap_xiao.csv`) i rozmiar flash w nagłówku bootloadera. Skrypt kończy się błędem, gdy program nie mieści się w slocie albo obrazy scalone się nie zgadzają. Workflow **firmware** buduje dostawcę po bramce i dokłada oba obrazy do wydania; błąd budowy dostawcy zatrzymuje wydanie.
+Program C6 jest jeden dla obu płytek C6 (slot `ota_0` od `0x20000`, 2,25 MB). Różnią się tabele partycji (`partitions_otap.csv`, `partitions_otap_xiao.csv`) i rozmiar flash w nagłówku bootloadera. Skrypt kończy się błędem, gdy program nie mieści się w slocie albo obrazy scalone się nie zgadzają. Workflow **firmware** buduje dostawcę po bramce (`build-ota-provider.sh all`) i dokłada trzy obrazy do wydania; błąd budowy dostawcy albo brak któregoś obrazu zatrzymuje wydanie.
 
-Wariant testowy na ESP32-C5 ([opis](ota-urzadzen.md#wariant-testowy-esp32-c5)) buduje `scripts/build-ota-provider.sh c5` (oba warianty: `all`), w osobnym katalogu wolumenu (`/cache/otap-c5`). Wynik: `ota-provider-esp32c5.bin` (obraz scalony, flash 8 MB, wgrywany od adresu 0), `ota-provider-esp32c5.elf`, `sdkconfig-esp32c5.used`, `size-esp32c5.txt`. Tego obrazu nie ma w wydaniach ani na stronie wgrywania.
+Wariant ESP32-C5 ([opis](ota-urzadzen.md#wariant-esp32-c5)) powstaje w osobnym katalogu wolumenu (`/cache/otap-c5`); poza obrazem zostawia `ota-provider-esp32c5.elf`, `sdkconfig-esp32c5.used` i `size-esp32c5.txt`. Pierwsza budowa C5 w CI (nowy klucz cache) trwa dłużej, kolejne są przyrostowe.
 
 ## Strona wgrywania
 

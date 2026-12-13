@@ -2,7 +2,7 @@
 
 Plan funkcji w budowie. Opisuje, co trzeba zrobić, żeby bramka aktualizowała firmware sparowanych urządzeń Matter (żarówek, gniazdek, czujników, pilotów BILRESA). Dostawcą plików jest osobny moduł ESP32-C6.
 
-Stan (13.12.2026): **pierwsza aktualizacja przeszła do końca na sprzęcie.** Bramka testowa sparowała dostawcę (wariant testowy na ESP32-C5, [Wariant testowy ESP32-C5](#wariant-testowy-esp32-c5)), zapisała mu ACL, a dwie żarówki IKEA KAJPLATS E27 przeszły z 1.0.28 na 1.1.0 po kliknięciu w panelu (druga po automatycznym ponowieniu, gdy wróciła do sieci); bramka potwierdziła nową wersję odczytem `SoftwareVersion` ([Pierwsza aktualizacja na sprzęcie](#pierwsza-aktualizacja-na-sprzęcie)). Żarówki KAJPLATS 1.0.28 często przestają pobierać w połowie pliku (błąd po stronie urządzenia); obejście w dostawcy ma nieznaną skuteczność, a bramka ponawia nieudaną aktualizację (do 5 prób, sprawdzone tylko czekanie na urządzenie offline). **Na ESP32-C6 program dostawcy nie był jeszcze uruchamiany**, urządzenia na baterii (BILRESA, `StayActiveRequest`) i wgrywanie ze strony wgrywania też są niesprawdzone. Postęp: [Etapy](#etapy). Opis dla użytkownika: [Aktualizacje urządzeń](../instrukcja/aktualizacje-urzadzen.md).
+Stan (13.12.2026): **pierwsza aktualizacja przeszła do końca na sprzęcie.** Bramka testowa sparowała dostawcę (na ESP32-C5, [Wariant ESP32-C5](#wariant-esp32-c5)), zapisała mu ACL, a dwie żarówki IKEA KAJPLATS E27 przeszły z 1.0.28 na 1.1.0 po kliknięciu w panelu (druga po czekaniu zlecenia na jej powrót do sieci); bramka potwierdziła nową wersję odczytem `SoftwareVersion` ([Pierwsza aktualizacja na sprzęcie](#pierwsza-aktualizacja-na-sprzęcie)). Żarówki KAJPLATS 1.0.28 często przestają pobierać w połowie pliku (błąd po stronie urządzenia); obejście w dostawcy ma nieznaną skuteczność, a bramka ponawia nieudaną aktualizację (do 5 prób, sprawdzone tylko czekanie na urządzenie offline). Od wydania następnego po 0.1.28 wariant C5 jest oficjalny: w wydaniach i na stronie wgrywania obok C6. **Na ESP32-C6 program dostawcy nie był jeszcze uruchamiany** (tylko budowa), urządzenia na baterii (BILRESA, `StayActiveRequest`) i wgrywanie ze strony wgrywania też są niesprawdzone. Postęp: [Etapy](#etapy). Opis dla użytkownika: [Aktualizacje urządzeń](../instrukcja/aktualizacje-urzadzen.md).
 
 Strona `/ota` w panelu aktualizuje tylko firmware samej bramki i tego planu nie dotyczy.
 
@@ -76,15 +76,17 @@ Plik trzymamy w partycji danych we flash, bo C6 nie ma PSRAM. Naraz trzymamy jed
 
 **Antena XIAO ESP32-C6.** Wi-Fi i Bluetooth idą przez ten sam przełącznik antenowy co radio Thread. Działa dopiero po ustawieniu GPIO3 = 0 (GPIO14 = 0: antena na płytce, 1: gniazdo u.FL). Program rozpoznaje XIAO tak samo jak obraz radia (`webflasher/build-rcp.sh`, po rezystorach na GPIO3 i GPIO14) i włącza antenę na płytce. Gniazdo u.FL nie jest obsługiwane. Na DevKitC te piny zostają wejściami.
 
-### Wariant testowy ESP32-C5
+### Wariant ESP32-C5
 
-Do prób bez wolnej płytki C6 jest wariant na ESP32-C5: ten sam program, inny układ docelowy (nakładka `sdkconfig.overlay.c5`, budowa `scripts/build-ota-provider.sh c5`, wynik `out/ota-provider/ota-provider-esp32c5.bin`, [Budowanie](budowanie.md#dostawca-ota-esp32-c6)). **Nie trafia do wydań ani na stronę wgrywania.** ESP-Matter 1.6 obsługuje C5 z Wi-Fi (przykład `light` ma konfigurację dla `esp32c5`), budowa przechodzi bez zmian w kodzie poza wymienionymi niżej.
+Wariant na ESP32-C5: ten sam program, inny układ docelowy (nakładka `sdkconfig.overlay.c5`, budowa `scripts/build-ota-provider.sh c5` albo `all`, wynik `out/ota-provider/ota-provider-esp32c5.bin`, [Budowanie](budowanie.md#dostawca-ota-esp32-c6-i-esp32-c5)). Powstał do prób bez wolnej płytki C6 i jako jedyny działał na sprzęcie, więc od 13.12.2026 (decyzja właściciela) jest oficjalną opcją: workflow **firmware** buduje go razem z C6, `ota-provider-esp32c5.bin` trafia do wydania i `SHA256SUMS`, a strona wgrywania ma dla niego przycisk (`manifest-ota-provider-c5.json`, `chipFamily` ESP32-C5, obraz scalony od adresu 0 z bootloaderem od `0x2000` w środku, tak jak obraz radia C5; ESP Web Tools 10.5.2 obsługuje C5).
+
+Wspierana płytka: każda z układem ESP32-C5 i flash co najmniej 8 MB. Sprawdzona tylko płytka próbna (ESP32-C5 rev 1.0, flash 16 MB, PSRAM 8 MB, mostek USB-UART CH340 na UART0). Konsola z poleceniami jest na domyślnych pinach UART0 układu (TX = GPIO11, RX = GPIO12), na które płytki z mostkiem USB-UART zwykle go wyprowadzają (tak też ESP32-C5-DevKitC-1, gniazdo „UART”; tej płytki nie mieliśmy); dziennik idzie też na wbudowany port USB. Przycisk BOOT to pin rozruchowy GPIO28, wspólny dla płytek C5. O innych płytkach C5 nic nie wiemy. ESP-Matter 1.6 obsługuje C5 z Wi-Fi (przykład `light` ma konfigurację dla `esp32c5`), budowa przechodzi bez zmian w kodzie poza wymienionymi niżej.
 
 | Co | C5 | C6 |
 | --- | --- | --- |
 | Flash w nagłówku, tabela partycji | 8 MB, `partitions_otap.csv` (jak DevKitC C6), więc obraz pasuje do płytek z flash 8 MB i większym | jak wyżej |
 | Bootloader w obrazie scalonym | od `0x2000` | od `0x0` |
-| Konsola z poleceniami (UART0) | TX = GPIO11, RX = GPIO12 (ESP32-C5-DevKitC-1: gniazdo z mostkiem USB-UART) | TX = GPIO16, RX = GPIO17 |
+| Konsola z poleceniami (UART0) | TX = GPIO11, RX = GPIO12 (płytka próbna: mostek CH340) | TX = GPIO16, RX = GPIO17 |
 | Przycisk BOOT | GPIO28 | GPIO9 |
 | Rozpoznanie XIAO i antena | brak | jak wyżej |
 | PSRAM | używana, jeśli jest (`CONFIG_SPIRAM_IGNORE_NOTFOUND`), bloki od 4 KB idą do PSRAM | brak |
@@ -93,11 +95,11 @@ Do prób bez wolnej płytki C6 jest wariant na ESP32-C5: ten sam program, inny u
 
 C5 ma mniej pamięci wewnętrznej niż C6 (statycznie zajęte 214 KB z 313 KB wg `idf.py size`; program C5 ma 2 010 944 B). Dlatego wariant C5 używa PSRAM, jeśli płytka ją ma: bufor TLS przy pobieraniu pliku (ok. 16 KB) trafia wtedy do PSRAM. Bez PSRAM pobieranie przez TLS może nie zmieścić się w pamięci; niesprawdzone. Nawet z PSRAM pobieranie z `ota.matter.ikea.com` (TLS 1.3) zbija wolną pamięć wewnętrzną do ok. 15 KB (pomiar 13.12.2026): działa, ale z małym zapasem.
 
-Wgrywanie: `esptool --chip esp32c5 write-flash 0x0 out/ota-provider/ota-provider-esp32c5.bin` (gniazdo UART). Obraz scalony obejmuje też pusty obszar NVS, więc po wgraniu moduł jest niesparowany i ma nowy kod parowania.
+Wgrywanie: przycisk „Wgraj moduł na ESP32-C5” na stronie wgrywania (od wydania z obrazem C5) albo `esptool --chip esp32c5 write-flash 0x0 out/ota-provider/ota-provider-esp32c5.bin` (port mostka USB-UART). Obraz scalony obejmuje też pusty obszar NVS, więc po wgraniu moduł jest niesparowany i ma nowy kod parowania.
 
 ## Firmware dostawcy (`ota-provider/`)
 
-Katalog w repo obok `gateway/`. Budowa: `scripts/build-ota-provider.sh` (opis w [Budowanie](budowanie.md#dostawca-ota-esp32-c6)). Szkielet (węzeł Matter, parowanie, Wi-Fi, ogłaszanie w sieci, ACL, serwer klastra 0x0029, sesja BDX) jest gotowy z ESP-Matter i connectedhomeip. Własny kod to decyzja, co odpowiedzieć na `QueryImage`, rejestr DCL, pobieranie do partycji, wysyłka z partycji i kod parowania (szczegóły w [Rozpoznanie](#rozpoznanie-etap-0)).
+Katalog w repo obok `gateway/`. Budowa: `scripts/build-ota-provider.sh` (opis w [Budowanie](budowanie.md#dostawca-ota-esp32-c6-i-esp32-c5)). Szkielet (węzeł Matter, parowanie, Wi-Fi, ogłaszanie w sieci, ACL, serwer klastra 0x0029, sesja BDX) jest gotowy z ESP-Matter i connectedhomeip. Własny kod to decyzja, co odpowiedzieć na `QueryImage`, rejestr DCL, pobieranie do partycji, wysyłka z partycji i kod parowania (szczegóły w [Rozpoznanie](#rozpoznanie-etap-0)).
 
 | Plik | Zawartość |
 | --- | --- |
@@ -350,7 +352,7 @@ Stan na 13.12.2026. Źródła ESP-Matter z obrazu `espressif/esp-matter:release-
 | Co | Jak | Stan |
 | --- | --- | --- |
 | Budowa `ota-provider` dla obu płytek, obrazy scalone | `scripts/build-ota-provider.sh` | sprawdzone (lokalnie) |
-| Budowa wariantu testowego ESP32-C5 | `scripts/build-ota-provider.sh c5` | sprawdzone (lokalnie) |
+| Budowa wariantu ESP32-C5, pliki wydania i manifest strony wgrywania | `scripts/build-ota-provider.sh all`, `make-release-assets.sh` z `M2S_REQUIRE_OTA_PROVIDER=1`, `prepare-gateway-firmware.sh`, strona z atrapami manifestów w Chromium (komplet, bez C5, bez C6, bez żadnego) | sprawdzone lokalnie 13.12.2026; w CI jeszcze nie uruchomione |
 | Pola i ścieżki DCL, pliki IKEA, suma SHA-256 | zapytania `curl` | sprawdzone |
 | Brak testowego PAA w DCL MainNet | zapytanie `dcl/pki` | sprawdzone |
 | Pusta lista podmiotów w ACL | kod connectedhomeip, `QueryImage` od żarówki | sprawdzone 13.12.2026 (C5) |
@@ -377,7 +379,7 @@ Każdy etap kończy się sprawdzeniem na sprzęcie.
 | Etap | Zakres | Gotowe, gdy | Stan |
 | --- | --- | --- | --- |
 | 0. Rozpoznanie | przykład dostawcy w ESP-Matter 1.6, zapytanie do DCL o BILRESA i żarówkę IKEA, rozmiary plików | wiadomo, z czego budujemy i ile flash trzeba na C6 | zrobione 13.12.2026 ([Rozpoznanie](#rozpoznanie-etap-0)) |
-| 1. Dostawca na C6 | `ota-provider/` buduje się i startuje, Wi-Fi, ogłoszenie do parowania | C6 sparowany przez `chip-tool` albo bramkę | firmware napisany, budowa przechodzi lokalnie (krok w workflow `firmware` dodany, jeszcze nie uruchomiony); wariant testowy na ESP32-C5 sparowany przez bramkę i działa (13.12.2026); C6 **niesprawdzone na sprzęcie** |
+| 1. Dostawca na C6 | `ota-provider/` buduje się i startuje, Wi-Fi, ogłoszenie do parowania | C6 sparowany przez `chip-tool` albo bramkę | firmware napisany, budowa przechodzi lokalnie (krok w workflow `firmware` dodany, jeszcze nie uruchomiony); wariant ESP32-C5 sparowany przez bramkę i działa (13.12.2026), od tego dnia oficjalny (wydania, strona wgrywania); C6 **niesprawdzone na sprzęcie** |
 | 2. Ręczna aktualizacja | bramka: parowanie dostawcy, zapis ACL na C6, `m2s ota start` wysyła `AnnounceOTAProvider` | żarówka zasilana z sieci aktualizuje się, nowa wersja widoczna w `m2s info` | zrobione 13.12.2026 z dostawcą na ESP32-C5: KAJPLATS E27 1.0.28 -> 1.1.0; żarówki często przerywają pobieranie (błąd urządzenia; skuteczność obejścia w dostawcy nieznana, bramka ponawia próbę sama) |
 | 3. Postęp | subskrypcja `UpdateState` i zdarzeń, `m2s ota status`, kolejka | postęp i błędy widać na konsoli, druga aktualizacja czeka na pierwszą | zrobione 13.12.2026 (sprawdzone na bramce testowej: postęp co 1%, opisy błędów, kolejka, ponowienie przez urządzenie) |
 | 4. Urządzenia bateryjne | wykrycie LIT, start po naciśnięciu przycisku, `StayActiveRequest` | BILRESA aktualizuje się do końca | kod napisany 13.12.2026; wykrycie LIT sprawdzone (4 piloty BILRESA); budzenie i `StayActiveRequest` **niesprawdzone na sprzęcie** |

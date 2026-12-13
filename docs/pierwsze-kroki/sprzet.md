@@ -20,7 +20,7 @@ flowchart LR
 
 Płytka bramki musi mieć **PSRAM** (moduły z oznaczeniem R8). Wersja ESP32-S3 bez PSRAM nie uruchomi kontrolera Matter.
 
-Opcjonalnie trzecia płytka **ESP32-C6** (DevKitC-1 N8 albo XIAO ESP32-C6) służy jako moduł do aktualizacji firmware urządzeń Matter; bramka działa bez niej. Funkcja jest nowa i sprawdzona tylko częściowo: [Aktualizacje urządzeń](../instrukcja/aktualizacje-urzadzen.md).
+Opcjonalnie trzecia płytka służy jako moduł do aktualizacji firmware urządzeń Matter: **ESP32-C5** z flash od 8 MB (jedyny wariant sprawdzony na sprzęcie) albo **ESP32-C6** (DevKitC-1 N8 albo XIAO ESP32-C6, na razie tylko zbudowany). Bramka działa bez niej. Funkcja jest nowa i sprawdzona tylko częściowo: [Aktualizacje urządzeń](../instrukcja/aktualizacje-urzadzen.md).
 
 ## Bramka: ESP32-S3
 
