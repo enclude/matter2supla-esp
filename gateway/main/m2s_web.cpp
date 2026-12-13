@@ -1744,6 +1744,23 @@ struct OtadScratch {
 
 static void send_history(httpd_req_t* req, OtadScratch* x);
 
+// Kod parowania z adresu strony (/ota-urzadzenia#kod=...): strona wgrywania odczytuje kod z konsoli modułu i otwiera ten adres w nowej
+// karcie. Fragment po „#” przeglądarka zostawia u siebie (nie trafia do bramki ani do jej dzienników) i zachowuje go przy logowaniu
+// (odpowiedź 401 i okno hasła nie zmieniają adresu). Skrypt usuwa fragment z paska adresu, a kod wpisuje do pola formularza tylko wtedy,
+// gdy modułu jeszcze nie ma i kod ma format kodu ręcznego (11 albo 21 cyfr, z myślnikami albo spacjami) lub kodu QR (MT:...).
+// Niczego nie paruje: nadal trzeba kliknąć „Sparuj dostawcę” (formularz z tokenem CSRF).
+static const char kOtadCodeScript[] =
+    "<script>(function(){var h=location.hash;if(h.indexOf('#kod=')!==0)return;"
+    "try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}"
+    "var c='';try{c=decodeURIComponent(h.slice(5,100)).trim()}catch(e){}"
+    "var d=c.replace(/[ -]/g,''),ok=c.length<=40&&(/^[0-9][0-9 -]*$/.test(c)&&(d.length==11||d.length==21)||/^MT:[0-9A-Z.-]{19,37}$/.test(c)),"
+    "f=document.getElementById('pcode'),m=document.getElementById('pcodemsg');if(!m)return;"
+    "if(!f){m.textContent='Moduł aktualizacji jest już sparowany z tą bramką: kod z adresu strony wgrywania pominięty.';}"
+    "else if(!ok){m.className='err';m.textContent='Kod z adresu strony ma niepoprawny format: przepisz go ręcznie z konsoli modułu.';}"
+    "else{if(!f.value)f.value=c;f.focus();m.className='ok';"
+    "m.textContent='Kod wpisany z adresu strony wgrywania. Sprawdź, czy zgadza się z kodem na konsoli modułu, i kliknij „Sparuj dostawcę”.';}"
+    "m.hidden=false;})()</script>";
+
 static esp_err_t otad_get(httpd_req_t* req, void*) {
   auto* x = static_cast<OtadScratch*>(heap_caps_malloc(sizeof(OtadScratch), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (!x) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "brak pamieci");
@@ -1776,11 +1793,13 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
               "Matter2Supla (wgrywany ze strony instalatora). Bramka tylko wskazuje go urządzeniu i pokazuje postęp.</p>"
               "<p>Dopiero po sparowaniu modułu bramka sprawdza dostępne wersje firmware urządzeń w rejestrze DCL (CSA) i pokazuje "
               "listę urządzeń z przyciskiem „Aktualizuj”. Bez modułu nie wysyła w tej sprawie żadnych zapytań poza sieć domową.</p>"
-              "<p>Kod parowania dostawcy (11 cyfr) wypisuje konsola modułu po starcie; moduł łączy się z tą samą siecią Wi-Fi co bramka.</p>"
+              "<p>Kod parowania dostawcy (11 cyfr) moduł wypisuje na konsoli co 30 s, dopóki nie jest sparowany. Najprościej odczytać go na "
+              "stronie wgrywania (zakładka Debug): pokaże kod i otworzy tę stronę z kodem wpisanym w pole. Bramka przekaże modułowi przy "
+              "parowaniu swoją sieć Wi-Fi.</p>"
               "<form method=post>");
     send_csrf(req);
-    send(req, "<input type=hidden name=action value=pairprov><p>Kod parowania dostawcy<input name=code maxlength=40 inputmode=numeric "
-              "autocomplete=off></p><button>Sparuj dostawcę</button></form>"
+    send(req, "<input type=hidden name=action value=pairprov><p>Kod parowania dostawcy<input id=pcode name=code maxlength=40 inputmode=numeric "
+              "autocomplete=off></p><p id=pcodemsg hidden></p><button>Sparuj dostawcę</button></form>"
               "<p class=muted>Dostawca ma testowy certyfikat urządzenia, którego nie ma w rejestrze DCL. Tylko przy tym przycisku bramka przyjmuje "
               "taki certyfikat, i to wyłącznie od urządzenia, które podaje się jako dostawca Matter2Supla (VID 0xFFF1, PID 0x8000). "
               "Zwykłe parowanie na stronie Urządzenia nadal go odrzuci.</p>");
@@ -1811,8 +1830,9 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
               "<form method=post onsubmit=\"return confirm('Odłączyć dostawcę? Bramka usunie z modułu swoją sieć Matter; ponowne użycie wymaga "
               "parowania.')\">");
     send_csrf(req);
-    send(req, "<input type=hidden name=action value=unprov><button class=s2>Odłącz dostawcę</button></form>");
+    send(req, "<input type=hidden name=action value=unprov><button class=s2>Odłącz dostawcę</button></form><p id=pcodemsg class=muted hidden></p>");
   }
+  send(req, kOtadCodeScript);
   send(req, "</div>");
 
   // --- bieżąca aktualizacja
