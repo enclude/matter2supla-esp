@@ -39,13 +39,59 @@ Pod adresem <https://matter2supla-esp.zjawa.tech/file> (bez odnośnika na stroni
 
 - **Plik nie opuszcza przeglądarki.** Strona czyta, sprawdza i składa go lokalnie (JavaScript, suma z WebCrypto); niczego nie wysyła na serwer.
 - **Sekrety są zakryte** (hasło Wi-Fi, GUID i AuthKey SUPLA, klucze Pushover, dane Matter i Thread) i pokazują się dopiero po kliknięciu „pokaż”. Nie pokazuj ekranu z odkrytymi sekretami.
-- **Co można zmienić:** nazwy kanałów i pilotów; włączenie, wyłączenie i usunięcie reguł czujników, reguł progowych i reguł powiadomień; próg i czas trwania reguł progowych; tekst i priorytet powiadomień; ustawienia powiadomień (włączenie, zdarzenia bramki, czas niedostępności, próg baterii); licznik bramek; nazwę i hasło sieci Wi-Fi; serwer i e-mail SUPLA. Zakresy i długości są takie jak w panelu (np. nazwa kanału do 32 znaków, czas trwania 0-240 min, próg mocy do 100 kW).
-- **Czego nie można:** dodawać reguł i kanałów, usuwać kanałów ani zmieniać ich kolejności, zmieniać danych Matter i Thread. Są tylko w widoku surowym.
+- **Co można zmienić:** nazwy kanałów i pilotów; odłączenie kanału, usunięcie kanałów i nową tożsamość SUPLA ([niżej](#odłączanie-i-usuwanie-kanałów)); włączenie, wyłączenie i usunięcie reguł czujników, reguł progowych i reguł powiadomień; próg i czas trwania reguł progowych; tekst i priorytet powiadomień; ustawienia powiadomień (włączenie, zdarzenia bramki, czas niedostępności, próg baterii); licznik bramek; nazwę i hasło sieci Wi-Fi; serwer i e-mail SUPLA. Zakresy i długości są takie jak w panelu (np. nazwa kanału do 32 znaków, czas trwania 0-240 min, próg mocy do 100 kW).
+- **Czego nie można:** dodawać reguł i kanałów, zmieniać kolejności kanałów, zmieniać danych Matter i Thread. Są tylko w widoku surowym.
 - „Pobierz zmieniony plik” zapisuje plik z dopiskiem `-zmieniony` w nazwie i nową sumą SHA-256. Wpisy, których edytor nie zmienia, trafiają do pliku bajt w bajt, w tej samej kolejności; plik pobrany bez zmian jest identyczny z wczytanym.
 - Plik uszkodzony (zła suma albo struktura) strona tylko pokazuje, bez edycji i zapisu. Plik z firmware nowszego niż znane edytorowi ma tylko widok surowy.
 - Zmieniony plik odtwarza się jak każdą kopię (wyżej), czyli tylko na świeżo zainstalowanej bramce. Po odtworzeniu sprawdź w panelu, czy zmiany są widoczne.
 
 Kod: `webflasher/site/file.html` i `file.js` (stała `KNOWN_FIRMWARE` i opis, co sprawdzić po zmianie zapisu w NVS).
+
+### Odłączanie i usuwanie kanałów
+
+![Edytor kopii: kanały z przyciskami „Odłącz” i podgląd usuwania (plik przykładowy)](../img/wgrywanie-edytor-kanaly.png)
+
+Tabela „Kanały SUPLA” ma kolumnę „Działania”. Są w niej dwie różne operacje:
+
+**„Odłącz”** działa dokładnie jak w panelu bramki ([Zamiana i odłączanie urządzeń](kanaly.md#zamiana-i-odłączanie-urządzeń)). Numery kanałów się nie zmieniają, tożsamość SUPLA też nie:
+
+- urządzenie odłącza się w całości: wszystkie jego kanały zostają w SUPLA jako wolne (offline), węzeł znika z grup świateł, a usunięte z grup żarówki trafiają na listę do ponownego dodania; nazwy kanałów, reguły i opisy urządzenia zostają,
+- kanał wirtualny jest usuwany jak przyciskiem „Usuń” w panelu: kanał zostaje wolny, znikają jego nazwa, stan oraz reguły czujników i progowe, akcje pilotów i reguły powiadomień, które go dotyczą; nowy kanał wirtualny tego rodzaju może go później przejąć.
+
+Przed zmianą okno pokazuje, co dokładnie zniknie.
+
+**„Usuń”** (pole przy kanale) naprawdę usuwa kanały z pliku, a pozostałe dostają kolejne numery. Pod tabelą pojawia się podgląd: kanały do usunięcia, nowe numery pozostałych kanałów, reguły i reguły powiadomień do usunięcia (te, które wskazują usuwany kanał jako źródło, cel albo warunek), akcje pilotów zmieniane na „brak”, usuwane grupy świateł i urządzenia, które zostaną sparowane bez kanału. Edytor przenumerowuje wszystkie miejsca, w których bramka zapisuje numer kanału:
+
+- kolejność kanałów (`m2s/devs`), numery grup świateł i kanałów wirtualnych w ich wpisach,
+- nazwy kanałów (`cn<nr>`), stan żarówek wirtualnych (`vl<nr>`), pozycję i czasy przejazdu rolet na przekaźnikach (`rc<nr>`), stan przełączników wirtualnych (`vstate`, bit = numer kanału),
+- akcje pilotów (`remotes`), reguły czujników (`rules`: źródło, cel i warunek), reguły progowe (`lrules`: źródło, cel i warunek), reguły powiadomień o czujnikach i progach (`pushr`).
+
+Urządzenie, które traci wszystkie kanały, zostaje sparowane i trafia na listę „sparowane bez kanału” w Zaawansowanych (`spare`), skąd można mu później dodać kanały albo użyć go do zamiany.
+
+**Usunięcie kanałów zawsze nadaje bramce nową tożsamość SUPLA** (nowy losowy GUID i AuthKey z `crypto.getRandomValues`). Serwer SUPLA nie przyjmuje urządzenia o tym samym GUID z innym zestawem kanałów (sprawdzone niżej, „Konflikt kanałów”). Dlatego:
+
+- w SUPLA Cloud powstaje **nowe urządzenie**; na koncie musi być włączona rejestracja nowych urządzeń,
+- stare urządzenie zostaje na koncie jako niepołączone: **usuń je ręcznie** w SUPLA Cloud,
+- przepadają nazwy, lokalizacje, ikony, sceny, harmonogramy, linki bezpośrednie, powiązania w aplikacji i historia pomiarów wszystkich kanałów oraz ustawienia kanałów z SUPLA Cloud (np. czasy przejazdu rolet); edytor usuwa też z pliku ustawienia kanałów zapisane przez supla-device (przestrzeń `supla`, klucze z numerem kanału),
+- urządzenia Matter zostają sparowane z bramką i nie trzeba ich parować ponownie; nazwy kanałów z panelu zostają i firmware nowsze niż 0.1.28 wysyła je do SUPLA jako [nazwy początkowe](kanaly.md#nazwy-początkowe-w-supla) nowych kanałów.
+
+Przycisk „Usuń kanały i utwórz nowe urządzenie w SUPLA” działa dopiero po zaznaczeniu „Rozumiem skutki”. W sekcji „Konto SUPLA” jest też osobna operacja **„Nadaj nowy GUID i AuthKey”** bez zmiany kanałów (np. żeby zacząć w SUPLA od czystego urządzenia); skutki w SUPLA Cloud są te same.
+
+Plik z nową tożsamością odtwarza się jak każdą kopię, na wymazanej bramce. Oryginalnego pliku nie odtwarzaj potem na innej bramce działającej równocześnie: dwie bramki z tymi samymi urządzeniami Matter przeszkadzałyby sobie.
+
+Usuwania kanałów z końca listy bez nowej tożsamości edytor nie oferuje: serwer SUPLA odrzucił taką bramkę (niżej, próba B).
+
+#### Stan sprawdzenia usuwania kanałów
+
+Logika (13.12.2026): sprawdzona w Node na pliku przykładowym (18 kanałów: grupy, przekaźnik z licznikiem, czujniki, roleta na przekaźnikach, wszystkie rodzaje kanałów wirtualnych, kanał odłączony, piloty, reguły czujników i progowe, reguły powiadomień) i na prawdziwej kopii z bramki testowej. Po każdym odłączeniu i usunięciu (pojedyncze kanały, grupy, kanały z początku, środka i końca, 200 losowych zestawów) niezależny sprawdzacz potwierdził poprawną sumę i strukturę, to, że każda reguła, akcja pilota i reguła powiadomienia wskazuje ten sam kanał co przed zmianą (po nowym numerze) albo została usunięta razem z kanałem, kolejne numery grup i kanałów wirtualnych oraz to, że wpisy bez związku ze zmianą są bajt w bajt takie same. Strona sprawdzona w Chromium (odłączenie, zaznaczenie, podgląd, potwierdzenie, pobranie; po wczytaniu pliku bez żadnych żądań sieciowych).
+
+Na bramce testowej (XIAO ESP32-S3, 16 kanałów, 15 urządzeń Matter, 4 piloty, moduł aktualizacji urządzeń), za każdym razem wymazanie flash, wgranie firmware i odtworzenie pliku z edytora:
+
+- **Próba A, odłączenie kanału wirtualnego 15** (żarówka RGB): bramka zarejestrowała się w SUPLA z 16 kanałami jak przed próbą (ten sam GUID), kanał 15 był „kanał wirtualny usunięty, kanał wolny (offline)”, reszta kanałów, urządzeń, pilotów i moduł aktualizacji bez zmian.
+- **Próba B, usunięcie ostatniego kanału (15) bez zmiany GUID:** serwer SUPLA odpowiadał przy każdej próbie rejestracji (15 kanałów) statusem **„Konflikt kanałów”** (kod 27), więc bramka nie łączyła się z SUPLA. Dlatego edytor nie ma usuwania bez nowej tożsamości.
+- **Próba C, usunięcie kanału 13 ze środka (ściemniacz wirtualny) z nowym GUID i AuthKey:** w pliku były dodatkowo wyłączona reguła czujnika z kanałem 14, akcja pilota na kanał 15 i wyłączona reguła powiadomienia o kanale 15. Po odtworzeniu bramka miała 15 kanałów, dawne kanały 14 i 15 jako 13 i 14 (z nazwami i stanem), regułę z kanałem 13, akcję pilota na kanał 14 i regułę powiadomienia o kanale 14; urządzenia Matter, grupy świateł i piloty działały bez ponownego parowania, moduł aktualizacji był online z zapisanymi uprawnieniami. Serwer SUPLA odpowiadał jednak statusem **„Rejestracja urządzeń wyłączona”** (kod 31): na koncie testowym rejestracja nowych urządzeń była wyłączona, więc nowe urządzenie nie powstało. To potwierdza, że serwer traktuje bramkę z nowym GUID jako nowe urządzenie (bez konfliktu kanałów), ale **sama rejestracja nowego urządzenia, nazwy początkowe kanałów w SUPLA Cloud i usunięcie starego urządzenia nie były sprawdzone**.
+
+Po próbach bramkę wymazano i odtworzono oryginalny plik (stary GUID).
 
 Stan sprawdzenia (13.12.2026): logika pliku sprawdzona w Node na prawdziwej kopii z bramki testowej (suma, plik zapisany bez zmian identyczny z oryginałem, poprawna suma i struktura po zmianie nazwy kanału i progu reguły progowej, odrzucanie wartości spoza zakresu i plików uszkodzonych), a strona w Chromium (wczytanie, zmiana nazwy, pobranie; strona po wczytaniu pliku nie wysyła żadnych żądań poza plikami kroju pisma).
 

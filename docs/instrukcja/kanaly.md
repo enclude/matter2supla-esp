@@ -30,4 +30,16 @@ Kanałów SUPLA nie wolno usuwać ani zmieniać ich typu (patrz [Zasady](../info
 
 ## Nazwy kanałów
 
-W Zaawansowanych (sekcja „Nazwy kanałów”) każdy kanał może dostać nazwę do 32 znaków, np. „Salon - sufit”. Nazwa jest **widoczna tylko w panelu bramki** (lista kanałów, Zaawansowane, wybór grupy przy parowaniu): nie trafia do SUPLA, a nazwy nadane w aplikacji SUPLA nie wracają do bramki. Zapis działa od razu, bez restartu; pusta nazwa usuwa nazwę. Nazwa należy do kanału, więc zostaje po zamianie urządzenia. Konsola: `m2s name <kanał> [nazwa]`.
+W Zaawansowanych (sekcja „Nazwy kanałów”) każdy kanał może dostać nazwę do 32 znaków, np. „Salon - sufit”. Nazwę widać w panelu bramki (lista kanałów, Zaawansowane, wybór grupy przy parowaniu). Nazwy nadane w aplikacji SUPLA nie wracają do bramki. Zapis działa od razu, bez restartu; pusta nazwa usuwa nazwę. Nazwa należy do kanału, więc zostaje po zamianie urządzenia. Konsola: `m2s name <kanał> [nazwa]`. Nazwę można też podać od razu przy parowaniu (pole „Nazwa”, [Parowanie](../pierwsze-kroki/parowanie.md)).
+
+### Nazwy początkowe w SUPLA
+
+Od wydania następnego po 0.1.28 bramka wysyła do SUPLA **nazwę początkową** każdego kanału. Serwer SUPLA ustawia ją tylko kanałowi, który nie ma jeszcze nazwy, czyli w praktyce przy pierwszej rejestracji kanału (nowy kanał po sparowaniu, nowe urządzenie w SUPLA Cloud po [nowym GUID w edytorze kopii](kopia-zapasowa.md#odłączanie-i-usuwanie-kanałów)). Nazwy nadanej w aplikacji albo w SUPLA Cloud bramka nie zmienia; zmiana nazwy w panelu nie zmienia też nazwy kanału, który już jest w SUPLA. Nazwa początkowa to, w tej kolejności:
+
+1. nazwa kanału z panelu bramki,
+2. model urządzenia z rodzajem kanału, np. „KAJPLATS E27 WS G60 clear 470lm światło” albo „IKEA of Sweden GRILLPLATS Plug licznik” (nazwa producenta na początku tylko wtedy, gdy całość ma najwyżej 40 bajtów); model to nazwa produktu z klastra BasicInformation (Zaawansowane, „Marka i model”),
+3. gdy modelu nie znamy, dotychczasowa nazwa domyślna, np. „Matter 1238 przekaźnik”, „Grupa świateł 1”, „Przełącznik wirtualny 2”.
+
+Nazwa jest skracana do 71 bajtów (limit nazw w panelu) na granicy znaku, więc polskie litery się nie psują. Model nowo sparowanego urządzenia bramka odczytuje zaraz po parowaniu i czeka na niego najwyżej 20 s przed restartem, żeby nowe kanały dostały nazwę z modelu już przy pierwszej rejestracji; urządzenie, które w tym czasie nie odpowie (np. uśpiony czujnik), dostaje nazwę domyślną. Nazwy wysłane w bieżącym starcie są w danych diagnostycznych (`/dev/diag.txt`, sekcja „Kanały SUPLA”, „nazwa początkowa SUPLA”) i w dzienniku (`kanał N: nazwa początkowa w SUPLA ...`).
+
+**Stan sprawdzenia (13.12.2026):** wybór nazwy sprawdzony na bramce testowej w dzienniku i danych diagnostycznych: kanały z nazwą w panelu dostały tę nazwę, kanały bez nazwy model urządzenia z rodzajem (np. „IKEA of Sweden GRILLPLATS Plug licznik”, „TIMMERFLOTTE temp/hmd sensor klimat”, „KLIPPBOK water leak sensor zalanie”), a urządzenia, których modelu bramka nie znała, nazwę domyślną (np. „Matter 1263 otwarcie”). **Niesprawdzone:** przyjęcie nazw przez serwer SUPLA przy rejestracji nowego urządzenia (w próbie z nowym GUID konto miało wyłączoną rejestrację nowych urządzeń, [Stan sprawdzenia usuwania kanałów](kopia-zapasowa.md#stan-sprawdzenia-usuwania-kanałów)) i odczyt modelu przed restartem po parowaniu nowego urządzenia (w próbie nie parowano nowego urządzenia).
