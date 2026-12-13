@@ -51,6 +51,7 @@
 
   function addLine(text) {
     const line = stamp() + text;
+    learnLine(line);
     lines.push(line);
     if (lines.length > MAX_LINES) {
       firstIndex += lines.length - MAX_LINES;
@@ -167,6 +168,7 @@
 
   async function sendCommand(text) {
     if (!port || !port.writable) return;
+    learnCommand(text);
     const w = port.writable.getWriter();
     try {
       await w.write(new TextEncoder().encode(text + "\r\n"));
@@ -177,12 +179,92 @@
     }
   }
 
-  // Dane, które pozwalają rozpoznać sieć albo konto: adresy e-mail w całości, końcówki adresów MAC i IPv4.
+  // ---- Anonimizacja (pole „console-anon”): zapis do wysłania, do pliku i do podglądu na żywo ----
+  // Strona nie zna danych bramki (rozmawia tylko przez port szeregowy), więc prywatne wartości wycina ze znanych wierszy dziennika
+  // i odpowiedzi poleceń (formaty z kodu bramki, supla-device i ESP-IDF) oraz z poleceń wpisanych w polu konsoli. Każda tak rozpoznana
+  // wartość jest też zastępowana w całym zapisie, także tam, gdzie pojawi się w innym wierszu. Potem wzorce jak w panelu bramki (/dev).
+  // Wiersze z wartością: [wzorzec: grupa 1 = to, co zostaje przed wartością, grupa 2 = wartość; zastępnik].
+  const VALUE_LINES = [
+    [/(wifi:connected with )(.+?)(?=, aid = \d)/, "[sieć Wi-Fi]"], // ESP-IDF po połączeniu z siecią
+    [/(with SSID: ")(.*)(?="$)/, "[sieć Wi-Fi]"], // supla-device
+    [/(zapisano dane sieci Wi-Fi z panelu: )(.+)$/, "[sieć Wi-Fi]"],
+    [/(nie przyjął danych sieci )(.+)(?= z panelu \()/, "[sieć Wi-Fi]"],
+    [/(\(dla urządzeń Wi-Fi: sieć )(.+)(?=\)$)/, "[sieć Wi-Fi]"],
+    [/(przepisano dane Wi-Fi do konfiguracji supla-device \()(.+)(?=\)$)/, "[sieć Wi-Fi]"],
+    [/(Connecting to )(.+)(?=:\d+ \((?:TLS|plain TCP)\))/, "[serwer]"], // supla-device przy łączeniu z serwerem SUPLA
+    [/(Connection fail \(-?\d+\)\. Server: )(.+)$/, "[serwer]"],
+    [/((?:^|\] )serwer: )(?!\(brak\))(.+)$/, "[serwer]"], // m2s supla status
+    [/((?:^|\] )e-mail: )(?!\(brak\))(.+)$/, "[e-mail]"],
+    [/(kanal \d+: wezel \d+ endpoint \d+ rodzaj \d+ \(.*?\) ")(.*?)(?=": )/, "[nazwa]"], // m2s list
+    [/(pilot \d+: wezel \d+, .*, bateria -?\d+%, ")(.*)(?="$)/, "[nazwa]"], // m2s remote
+    [/(licznik bramek: wlaczony, identyfikator )([0-9a-f]+)(?=,)/, "[id]"], // m2s stats
+    [/((?:^|\] |> )Network Name: )(.+)$/, "[sieć Thread]"], // polecenia OpenThread (dataset)
+    [/(m2s_push: do wysłania \([^)]*\): )(.+)$/, "[treść powiadomienia]"], // nazwy kanałów i własne teksty
+  ];
+  // Echo wpisanych poleceń (konsola odsyła każdy wpisany znak) z hasłem, kodem parowania, danymi sieci albo nazwą.
+  const SECRET_COMMANDS = [
+    [/(m2s\s+passwd\s+)(?!<)[^\n]+/g, "$1[ukryte]"],
+    [/(m2s\s+pair\s+)(?!<)\S+/g, "$1[ukryte]"],
+    [/(m2s\s+supla\s+(?:server|email)\s+)\S+/g, "$1[ukryte]"],
+    [/(m2s\s+(?:remote\s+)?name\s+\d+\s+)[^\n]+/g, "$1[ukryte]"],
+    [/(matter\s+esp\s+wifi\s+connect\s+)[^\n]+/g, "$1[ukryte]"],
+    [/(matter\s+esp\s+controller\s+pairing\s+\S+\s+\S+\s+)[^\n]+/g, "$1[ukryte]"],
+  ];
+  const learned = new Set(); // wartości rozpoznane od otwarcia strony (zostają po „Wyczyść”)
+
+  function learn(s) {
+    s = (s || "").trim();
+    if (s.length >= 3 && s.charAt(0) !== "[") learned.add(s);
+  }
+
+  // Nowy wiersz konsoli: zapamiętuje wartości ze znanych wierszy.
+  function learnLine(line) {
+    for (const [re] of VALUE_LINES) {
+      const m = re.exec(line);
+      if (m) learn(m[2]);
+    }
+  }
+
+  // Polecenie wpisane w polu konsoli: argumenty, które trafią do zapisu przez echo i odpowiedzi bramki.
+  function learnCommand(cmd) {
+    const a = cmd.trim().split(/\s+/);
+    const rest = (n) => a.slice(n).join(" ");
+    if (a[0] === "m2s") {
+      if (a[1] === "passwd" || a[1] === "pair") learn(a[2]);
+      else if (a[1] === "supla" && (a[2] === "server" || a[2] === "email")) learn(a[3]);
+      else if (a[1] === "name") learn(rest(3));
+      else if (a[1] === "remote" && a[2] === "name") learn(rest(4));
+    } else if (a[0] === "matter" && a[1] === "esp") {
+      if (a[2] === "wifi" && a[3] === "connect") a.slice(4).forEach(learn);
+      else if (a[2] === "controller" && a[3] === "pairing") a.slice(6).forEach(learn);
+    }
+  }
+
+  function escapeRe(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
   function anonymize(text) {
+    text = text.split("\n").map((line) => {
+      for (const [re, tag] of VALUE_LINES) line = line.replace(re, (m, pre, val) => (val ? pre + tag : m));
+      return line;
+    }).join("\n");
+    for (const [re, to] of SECRET_COMMANDS) text = text.replace(re, to);
+    Array.from(learned).sort((a, b) => b.length - a.length).forEach((s) => { text = text.replace(new RegExp(escapeRe(s), "g"), "[ukryte]"); });
     return text
-      .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "<e-mail>")
+      .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[e-mail]")
+      // adres MAC: zostają trzy pierwsze bajty (producent układu)
       .replace(/\b((?:[0-9a-f]{2}[:-]){3})(?:[0-9a-f]{2}[:-]){2}[0-9a-f]{2}\b/gi, "$1xx:xx:xx")
-      .replace(/\b(\d{1,3}\.\d{1,3})\.\d{1,3}\.\d{1,3}\b/g, "$1.x.x");
+      // adresy IPv6 (pełne i skrócone z „::”), jak w panelu bramki
+      .replace(/\b(?:[0-9a-f]{0,4}:){3,7}[0-9a-f]{1,4}(?:%\w+)?/gi, "[adres]")
+      .replace(/(?<![\w])[0-9a-f]{0,4}(?::[0-9a-f]{1,4})*::(?:[0-9a-f]{1,4}:)*[0-9a-f]{0,4}/gi, (m) => (m.length > 2 && /\d/.test(m) ? "[adres]" : m))
+      // adres IPv4: zostają dwie pierwsze liczby (sieć domowa czy publiczna)
+      .replace(/\b(\d{1,3}\.\d{1,3})\.\d{1,3}\.\d{1,3}\b/g, "$1.x.x")
+      // GUID i AuthKey SUPLA, klucze sieci Thread (32 znaki), dłuższe ciągi (np. zestaw danych sieci Thread); skrót pliku ELF zostaje
+      .replace(/(?<!(?:SHA256:|ELF) *)\b[0-9a-f]{32,}\b/gi, (m) => (m.length === 32 ? "[id]" : "[dane]"))
+      // 16 znaków: adresy rozszerzone Thread, identyfikatory fabric, licznik bramek; numery węzłów (8 zer na początku) zostają
+      .replace(/(?<!(?:SHA256:|ELF) *)\b(0x)?(?!00000000)[0-9a-f]{16}\b/gi, "[id]")
+      .replace(/OpenThread-[0-9a-f]{4}/gi, "[sieć Thread]");
   }
 
   function logText() {

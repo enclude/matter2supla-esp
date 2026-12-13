@@ -88,7 +88,7 @@ Przy każdej regule są przyciski „Wyślij próbę” (wysyła tekst reguły z
 ## Bezpieczeństwo kluczy
 
 - Klucze są zapisane w pamięci bramki bez szyfrowania i trafiają do [kopii zapasowej](kopia-zapasowa.md) `.m2s`. Kopię trzymaj tak jak hasło.
-- Kluczy nie ma w dzienniku (`/logi`) ani w danych diagnostycznych (`/dev`).
+- Kluczy nie ma w dzienniku (`/logi`) ani na stronie danych diagnostycznych (`/dev`, także w pliku `/dev/diag.txt` i liście tekstów do ukrycia `/dev/prywatne.json`). Strona `/powiadomienia` pokazuje tylko ich ostatnie 4 znaki; w całości bramka oddaje je wyłącznie w kopii zapasowej.
 - Kto zna oba klucze, może wysyłać powiadomienia na Twój telefon, ale nie może ich czytać. Po wycieku wygeneruj nowy klucz aplikacji na stronie Pushover.
 
 ## Konsola

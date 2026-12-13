@@ -48,8 +48,9 @@ DumpStatus g_st = {};
 uint32_t g_start_ms = 0, g_done_ms = 0;
 volatile int g_result = 0;  // 1 = koniec odczytu, 2 = błąd
 
-// Klastry z danymi sieci i poświadczeniami (jak w matter2supla-linux-device, diagnostics.py).
-bool redacted_cluster(uint32_t c) { return c == 31 || c == 49 || c == 51 || c == 53 || c == 54 || c == 55 || c == 62 || c == 63; }
+// Klastry z danymi sieci i poświadczeniami (jak w matter2supla-linux-device, diagnostics.py) oraz UserLabel (65): etykiety nadane
+// przez użytkownika w innych aplikacjach. FixedLabel (64) zostaje: to etykiety producenta (np. strona przycisku), przydatne w opisie.
+bool redacted_cluster(uint32_t c) { return c == 31 || c == 49 || c == 51 || c == 53 || c == 54 || c == 55 || c == 62 || c == 63 || c == 65; }
 // Pola identyfikujące egzemplarz albo nadane przez użytkownika: NodeLabel, Location, SerialNumber, UniqueID
 // (BasicInformation i BridgedDeviceBasicInformation).
 bool redacted_attr(uint32_t c, uint32_t a) { return (c == 40 || c == 57) && (a == 5 || a == 6 || a == 15 || a == 18); }

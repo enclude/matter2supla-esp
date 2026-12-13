@@ -2951,7 +2951,9 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
   return httpd_resp_send_chunk(req, nullptr, 0);
 }
 
-// Teksty do ukrycia przed wysłaniem: sieć Wi-Fi, konto SUPLA, nazwy kanałów i pilotów.
+// Teksty do ukrycia przed wysłaniem: sieć Wi-Fi, konto SUPLA, nazwy kanałów i pilotów. Bez kluczy Pushover: diag.txt ich nie zawiera
+// (sekcja powiadomień kasuje je przed wypisaniem, dziennik ich nie wypisuje), więc nie ma czego zastępować, a lista trafia do przeglądarki.
+// E-mail SUPLA zostaje mimo wzorca e-mail w skrypcie: lista łapie też adres, którego wzorzec nie obejmie w całości (np. z apostrofem).
 static esp_err_t dev_private_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "application/json; charset=utf-8");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -2971,8 +2973,8 @@ static esp_err_t dev_private_get(httpd_req_t* req, void*) {
   for (int r = 0; r < remote_count(); r++) item(remote_get(r) ? remote_get(r)->name : nullptr);
   NotifyConfig push;
   notify_get_config(&push);
-  item(push.token);
-  item(push.user);
+  memset(push.token, 0, sizeof(push.token));
+  memset(push.user, 0, sizeof(push.user));
   item(push.device);
   {
     StatsStatus st;  // identyfikator licznika bramek (nie jest sekretem, ale w zgłoszeniu nie jest potrzebny)
@@ -3001,7 +3003,7 @@ static const char kDevScript[] =
     ".replace(/(?<![\\w])[0-9a-f]{0,4}(?::[0-9a-f]{1,4})*::(?:[0-9a-f]{1,4}:)*[0-9a-f]{0,4}/gi,function(m){return m.length>2&&/\\d/.test(m)?'[adres]':m})"
     ".replace(/\\b(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:\\.(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}\\b/g,'[IPv4]')"
     ".replace(/\\b[0-9a-f]{32}\\b/gi,'[id]')"
-    ".replace(/\\b(0x)?(?!00000000)[0-9a-f]{16}\\b/gi,'[id]')"
+    ".replace(/(?<!ELF )\\b(0x)?(?!00000000)[0-9a-f]{16}\\b/gi,'[id]')"
     ".replace(/OpenThread-[0-9a-f]{4}/gi,'[sieć Thread]')}"
     "function prep(){msg('muted','Przygotowuję...');A.disabled=W.disabled=true;"
     "Promise.all([fetch('/dev/diag.txt',{cache:'no-store'}).then(function(r){return r.text()}),fetch('/dev/prywatne.json',{cache:'no-store'}).then(function(r){return r.json()})])"
@@ -3141,7 +3143,7 @@ static esp_err_t dev_get(httpd_req_t* req, void*) {
   send_page_start(req, "diagnostyka", nullptr);
   send(req, "<div class=box><h3>Zrzut urządzenia</h3><p class=muted>Wszystkie atrybuty wybranego urządzenia Matter (endpointy, typy, klastry, "
             "obsługiwane funkcje i komendy, wartości): materiał do dopisania obsługi nowego typu urządzenia. Urządzenie na baterii wybudź "
-            "przyciskiem tuż przed odczytem. Zrzut trafia do danych diagnostycznych niżej. Numer seryjny, unikalny identyfikator, nazwa i miejsce "
+            "przyciskiem tuż przed odczytem. Zrzut trafia do danych diagnostycznych niżej. Numer seryjny, unikalny identyfikator, nazwa, miejsce i etykiety "
             "nadane w innych aplikacjach oraz klastry z danymi sieci i poświadczeniami są pomijane już w bramce.</p>"
             "<div class=row><select id=zn>");
   send_dump_nodes(req);
@@ -3157,7 +3159,7 @@ static esp_err_t dev_get(httpd_req_t* req, void*) {
             "<button type=button class=s id=dg>Przygotuj zanonimizowane</button></div>"
             "<p id=dm class=muted></p>"
             "<textarea id=dp readonly style=\"display:none;width:100%;height:50vh;font:11px monospace;white-space:pre\"></textarea>"
-            "<label for=dc>Opis problemu (opcjonalnie, trafi na początek zgłoszenia)</label><textarea id=dc maxlength=2000 style=\"width:100%;height:5em\"></textarea>"
+            "<label for=dc>Opis problemu (opcjonalnie, trafi na początek zgłoszenia bez anonimizacji: nie wpisuj w nim haseł ani danych, których nie chcesz przekazać)</label><textarea id=dc maxlength=2000 style=\"width:100%;height:5em\"></textarea>"
             "<div class=row><button type=button class=\"s s2\" id=da disabled>Pobierz zanonimizowane</button>"
             "<button type=button class=s id=dw disabled>Wyślij na matter2supla-esp.zjawa.tech</button></div></div>");
   send(req, kDevScript);

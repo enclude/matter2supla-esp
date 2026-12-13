@@ -3,7 +3,8 @@
 #
 # Przyjmowanie zgłoszeń diagnostycznych z ukrytej strony /dev bramki (POST /api/diag, tekst zanonimizowany w przeglądarce).
 # Tylko biblioteka standardowa. Nie zapisuje adresów IP ani nagłówków, tylko treść zgłoszenia.
-# Ograniczenia: rozmiar zgłoszenia, liczba zgłoszeń na godzinę (łącznie), łączny rozmiar katalogu i czas przechowywania.
+# Ograniczenia: rozmiar zgłoszenia, liczba zgłoszeń na godzinę (łącznie), łączny rozmiar katalogu i czas przechowywania
+# (stare zgłoszenia usuwa przy starcie, co DIAG_PRUNE_HOURS godzin i przy każdym nowym zgłoszeniu).
 #
 # Podgląd konsoli na żywo (strona wgrywania -> strona podglądu): sesje tylko w pamięci, nic nie trafia na dysk.
 #   POST /api/live/send  (nagłówek X-Live-Key: klucz nadawcy, treść: kolejny fragment tekstu) -> {"id": identyfikator podglądu}
@@ -27,6 +28,7 @@ MAX_PER_HOUR = int(os.environ.get("DIAG_MAX_PER_HOUR", "30"))
 MAX_FILES = int(os.environ.get("DIAG_MAX_FILES", "1000"))
 MAX_TOTAL = int(os.environ.get("DIAG_MAX_TOTAL_MB", "200")) * 1024 * 1024
 KEEP_DAYS = int(os.environ.get("DIAG_KEEP_DAYS", "90"))
+PRUNE_HOURS = float(os.environ.get("DIAG_PRUNE_HOURS", "6"))
 MARKER = "=== Matter2Supla: dane diagnostyczne ==="
 
 _lock = threading.Lock()
@@ -64,9 +66,10 @@ def _live_prune(now):
 
 
 def _prune():
-    """Usuwa zgłoszenia starsze niż KEEP_DAYS; zwraca (liczba plików, łączny rozmiar) po usunięciu."""
+    """Usuwa zgłoszenia starsze niż KEEP_DAYS (i resztki .tmp); zwraca (liczba plików, łączny rozmiar, usunięte) po usunięciu.
+    Wywoływać pod _lock: zapis zgłoszenia (plik .tmp) też trwa pod nim."""
     limit = time.time() - KEEP_DAYS * 86400
-    count = total = 0
+    count = total = removed = 0
     for name in os.listdir(DATA):
         path = os.path.join(DATA, name)
         try:
@@ -76,20 +79,42 @@ def _prune():
         if name.endswith(".tmp") or st.st_mtime < limit:
             try:
                 os.unlink(path)
+                removed += 1
             except FileNotFoundError:
                 pass
             continue
         count += 1
         total += st.st_size
-    return count, total
+    return count, total, removed
+
+
+def _prune_loop():
+    """Sprzątanie niezależne od nowych zgłoszeń: przy starcie usługi i potem co PRUNE_HOURS godzin."""
+    while True:
+        try:
+            with _lock:
+                count, _, removed = _prune()
+            if removed:
+                _log("sprzątanie: usunięte pliki starsze niż %d dni: %d, zostało: %d" % (KEEP_DAYS, removed, count))
+        except OSError as e:
+            _log("sprzątanie zgłoszeń: %s" % e)
+        time.sleep(max(PRUNE_HOURS, 0.01) * 3600)
+
+
+# Identyfikator podglądu na żywo działa jak hasło (kto go zna, widzi konsolę), więc nie trafia do logu usługi.
+_LIVE_PATH_RE = re.compile(r"/api/live/view/[^\s\"'?]*(\?[^\s\"']*)?")
+
+
+def _log(msg):
+    sys.stderr.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), _LIVE_PATH_RE.sub("/api/live/view/<id>", msg)))
 
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "m2s-diag"
     sys_version = ""
 
-    def log_message(self, fmt, *args):  # bez adresu klienta
-        sys.stderr.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), fmt % args))
+    def log_message(self, fmt, *args):  # bez adresu klienta i bez identyfikatora podglądu
+        _log(fmt % args)
 
     def _reply(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False).encode()
@@ -204,7 +229,7 @@ class Handler(BaseHTTPRequestHandler):
                 _recent.popleft()
             if len(_recent) >= MAX_PER_HOUR:
                 return self._reply(429, {"error": "za dużo zgłoszeń, spróbuj za godzinę"})
-            count, total = _prune()
+            count, total, _ = _prune()
             if count >= MAX_FILES or total + length > MAX_TOTAL:
                 return self._reply(507, {"error": "brak miejsca na zgłoszenia, spróbuj później"})
             _recent.append(now)
@@ -224,6 +249,7 @@ def main():
     srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     srv.daemon_threads = True
     sys.stderr.write("m2s-diag: port %d, katalog %s\n" % (port, DATA))
+    threading.Thread(target=_prune_loop, name="prune", daemon=True).start()
     srv.serve_forever()
 
 

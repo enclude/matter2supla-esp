@@ -8,7 +8,7 @@ Strona opisuje, jakie dane mogą trafić od Ciebie na serwer projektu `matter2su
 | --- | --- | --- | --- | --- |
 | „Wyślij na matter2supla-esp.zjawa.tech” | panel bramki, strona `/dev` | tekst z podglądu: dane diagnostyczne bramki po anonimizacji i opcjonalny opis problemu | zawsze, w przeglądarce, z podglądem przed wysłaniem | autor projektu; plik na serwerze, usuwany po 90 dniach |
 | „Wyślij sam zrzut” | panel bramki, strona `/dev` | zrzut atrybutów jednego urządzenia Matter i opcjonalny opis problemu | zawsze, w przeglądarce, bez podglądu | jak wyżej |
-| „Wyślij do nas” | strona wgrywania, zakładka Debug | zapis konsoli szeregowej płytki i opcjonalny opis | opcjonalna (pole domyślnie zaznaczone), tylko e-mail oraz końcówki adresów MAC i IPv4 | jak wyżej |
+| „Wyślij do nas” | strona wgrywania, zakładka Debug | zapis konsoli szeregowej płytki i opcjonalny opis | opcjonalna (pole domyślnie zaznaczone), w przeglądarce: wartości rozpoznane w znanych wierszach (sieć Wi-Fi, serwer i e-mail SUPLA, nazwy, identyfikatory, hasła i kody z wpisanych poleceń) i wzorce adresów jak w panelu; bez podglądu | jak wyżej |
 | „Udostępnij podgląd na żywo” | strona wgrywania, zakładka Debug | zapis konsoli szeregowej, na bieżąco | ta sama opcja co wyżej | każdy, kto ma link; tylko w pamięci serwera, najwyżej 2 godziny i 10 minut |
 
 Plików pobieranych na dysk (`/dev/diag.txt`, „Pobierz zanonimizowane”, `/dev/zrzut.json`, `/dev/coredump.bin`, `/logi.txt`, „Pobierz plik” w zakładce Debug) nikt nie wysyła: zostają u Ciebie, dopóki sam ich komuś nie przekażesz.
@@ -27,7 +27,7 @@ Obsługa strony: [Panel WWW, Dane diagnostyczne](../instrukcja/panel.md#dane-dia
 
 Żądanie to `POST https://matter2supla-esp.zjawa.tech/api/diag` z treścią `text/plain`. Strona nie dodaje do niego ciasteczek, identyfikatorów ani własnych nagłówków. Przeglądarka dopisuje nagłówki standardowe, w tym `Origin` i `Referer` z adresem, pod którym masz otwarty panel (np. `http://192.168.1.20/`), oraz `User-Agent`; jak każde połączenie, żądanie przychodzi z Twojego publicznego adresu IP. Co z tego zostaje na serwerze: [Serwer](#serwer-co-jest-zapisywane).
 
-Lista `/dev/prywatne.json` zawiera: nazwę sieci Wi-Fi, serwer i e-mail SUPLA, lokalne nazwy kanałów, nazwy pilotów, klucz aplikacji i klucz użytkownika Pushover, nazwę urządzenia Pushover, identyfikator licznika bramek i własne teksty reguł powiadomień. Bramka podaje ją tylko przeglądarce zalogowanej do panelu; lista nie jest wysyłana na serwer projektu.
+Lista `/dev/prywatne.json` zawiera: nazwę sieci Wi-Fi, serwer i e-mail SUPLA, lokalne nazwy kanałów, nazwy pilotów, nazwę urządzenia Pushover, identyfikator licznika bramek i własne teksty reguł powiadomień. Kluczy Pushover na niej nie ma: nie ma ich też w `diag.txt`, więc nie ma czego zastępować. Bramka podaje listę tylko przeglądarce zalogowanej do panelu; lista nie jest wysyłana na serwer projektu.
 
 ### Co zawiera pełny plik
 
@@ -57,17 +57,17 @@ Anonimizację robi skrypt strony `/dev` w przeglądarce, nie bramka. Kolejność
 
 | Co | Zastąpione przez | Uwagi |
 | --- | --- | --- |
-| teksty z listy `/dev/prywatne.json` (nazwa Wi-Fi, serwer i e-mail SUPLA, nazwy kanałów i pilotów, klucze i nazwa urządzenia Pushover, identyfikator licznika, własne teksty powiadomień) | `[ukryte]` | każde wystąpienie w całym pliku, także w dziennikach; tylko teksty o długości co najmniej 3 znaków, wielkość liter musi się zgadzać |
+| teksty z listy `/dev/prywatne.json` (nazwa Wi-Fi, serwer i e-mail SUPLA, nazwy kanałów i pilotów, nazwa urządzenia Pushover, identyfikator licznika, własne teksty powiadomień) | `[ukryte]` | każde wystąpienie w całym pliku, także w dziennikach; tylko teksty o długości co najmniej 3 znaków, wielkość liter musi się zgadzać |
 | adresy e-mail | `[e-mail]` | |
 | adresy IPv6 i adresy MAC zapisane z dwukropkami | `[adres]` | |
 | adresy IPv4 | `[IPv4]` | także inne napisy z czterech liczb rozdzielonych kropkami, np. czteroczłonowa wersja firmware urządzenia |
 | ciągi 32 znaków szesnastkowych | `[id]` | np. GUID SUPLA w dzienniku |
-| ciągi 16 znaków szesnastkowych, także z `0x` | `[id]` | np. adresy rozszerzone Thread, identyfikatory fabric; ciągi zaczynające się od ośmiu zer zostają (tak wyglądają numery węzłów) |
+| ciągi 16 znaków szesnastkowych, także z `0x` | `[id]` | np. adresy rozszerzone Thread, identyfikatory fabric, numer części (PartNumber) w zrzucie; ciągi zaczynające się od ośmiu zer zostają (tak wyglądają numery węzłów), początek skrótu pliku ELF w sekcji ostatniej awarii też |
 | nazwa sieci Thread w domyślnej postaci `OpenThread-xxxx` | `[sieć Thread]` | |
 
 ### Co zostaje i może wskazywać na Ciebie
 
-- **Opis problemu** (do 2000 znaków) idzie bez zmian. Nie wpisuj w nim niczego, czego nie chcesz przekazać.
+- **Opis problemu** (do 2000 znaków) idzie bez zmian. Nie wpisuj w nim niczego, czego nie chcesz przekazać (przypomina o tym podpis pola).
 - Nazwy krótsze niż 3 znaki (kanału, pilota, sieci Wi-Fi) nie są zastępowane.
 - Numery węzłów i endpointy, rodzaje kanałów, producent, model i wersja firmware każdego urządzenia: razem opisują, co masz w domu.
 - Reguły czujników, progów i pilotów (który kanał co przełącza, progi, czasy) oraz ustawienia powiadomień, bez nazw i własnych tekstów.
@@ -84,9 +84,10 @@ Jeśli coś z tej listy Ci przeszkadza, użyj „Pobierz zanonimizowane”, popr
 Zrzut (`/dev/zrzut.json`, do 128 KB) to wszystkie atrybuty wybranego urządzenia Matter: endpointy, typy, klastry, listy atrybutów i komend oraz bieżące wartości. Już w bramce pomijane są:
 
 - klastry AccessControl (31), NetworkCommissioning (49), GeneralDiagnostics (51), diagnostyka Thread, Wi-Fi i Ethernet (53, 54, 55), OperationalCredentials (62) i GroupKeyManagement (63), w całości;
+- UserLabel (65), w całości: etykiety nadane urządzeniu przez użytkownika w innych aplikacjach;
 - w klastrach BasicInformation (40) i BridgedDeviceBasicInformation (57): nazwa (NodeLabel), miejsce (Location), numer seryjny (SerialNumber) i unikalny identyfikator (UniqueID).
 
-Ścieżki pominiętych atrybutów (same numery, bez wartości) są wypisane w polu `redacted_paths`. Zostają: numer węzła, producent, model, VID, PID, wersje sprzętu i firmware, data produkcji i pozostałe pola BasicInformation, wartości wszystkich innych klastrów (stany, pomiary, ustawienia, tryby), w tym klastry producenta oraz etykiety z klastrów FixedLabel i UserLabel, jeśli urządzenie je ma. Ciągi bajtów są zapisane w base64, więc wzorce anonimizacji ich nie rozpoznają.
+Ścieżki pominiętych atrybutów (same numery, bez wartości) są wypisane w polu `redacted_paths`. Zostają: numer węzła, producent, model, VID, PID, wersje sprzętu i firmware, data produkcji i pozostałe pola BasicInformation, wartości wszystkich innych klastrów (stany, pomiary, ustawienia, tryby), w tym klastry producenta oraz etykiety producenta z klastra FixedLabel (64), jeśli urządzenie je ma. Ciągi bajtów są zapisane w base64, więc wzorce anonimizacji ich nie rozpoznają.
 
 Na końcu zrzutu bramka dopisuje własne dane o tym węźle: rodzaj płytki bramki, kanały utworzone dla urządzenia (numer, rodzaj, endpoint, znacznik „odłączony”, bieżący stan z wartościami; bez nazw) oraz ścieżki atrybutów, których urządzenie nie podało, z kodem błędu.
 
@@ -119,21 +120,34 @@ Konsola bramki zawiera więcej niż dziennik w panelu, bo nie pomija żadnych wp
 | `m2s info` | producent, model i wersja firmware urządzeń |
 | `m2s push` | stan powiadomień, bez kluczy |
 
-Żadne polecenie `m2s` nie wypisuje hasła Wi-Fi, hasła panelu, klucza AuthKey SUPLA ani kluczy Pushover. Jeśli wpisywałeś polecenie z hasłem albo kodem parowania (`m2s passwd <hasło>`, `m2s pair <kod>`) albo polecenia OpenThread pokazujące dane sieci Thread, sprawdź przed wysłaniem, czy nie ma ich w zapisie; przycisk „Wyczyść” usuwa zapis z pamięci strony.
+Żadne polecenie `m2s` nie wypisuje hasła Wi-Fi, hasła panelu, klucza AuthKey SUPLA ani kluczy Pushover. Konsola bramki odsyła jednak każdy wpisany znak (echo), więc w zapisie jest też treść wpisanych poleceń, razem z argumentami: hasłem z `m2s passwd <hasło>`, kodem z `m2s pair <kod>`, nazwą sieci i hasłem z `matter esp wifi connect`. Przy włączonej anonimizacji strona je wycina ([niżej](#opcja-ukrywania-danych)); polecenia OpenThread pokazujące dane sieci Thread warto i tak sprawdzić w pobranym pliku przed wysłaniem. Przycisk „Wyczyść” usuwa zapis z pamięci strony.
 
 Konsola radia (C5 albo C6) zawiera baner z wersją ESP-IDF, układem i pinami oraz logi ESP-IDF tej płytki.
 
-### Opcja ukrywania adresów
+### Opcja ukrywania danych
 
-Pole „ukryj adresy e-mail oraz końcówki adresów MAC i IP” jest domyślnie zaznaczone i dotyczy wysyłki, pobranego pliku i podglądu na żywo. Działa w przeglądarce i robi tylko trzy rzeczy:
+Pole „ukryj dane prywatne” jest domyślnie zaznaczone i dotyczy wysyłki, pobranego pliku i podglądu na żywo. Działa w przeglądarce. Strona nie ma dostępu do ustawień bramki (rozmawia z nią tylko przez port szeregowy), więc nie korzysta z listy `/dev/prywatne.json`. Zamiast tego rozpoznaje wartości w znanych wierszach dziennika i w odpowiedziach poleceń oraz w poleceniach wpisanych w polu konsoli. Każdą tak rozpoznaną wartość (od 3 znaków) zastępuje też w całym zapisie, jako `[ukryte]`, także tam, gdzie pojawi się w innym wierszu. Wartości są zapamiętywane od otwarcia strony, także po „Wyczyść”. Potem stosuje wzorce adresów i identyfikatorów jak panel bramki. Kolejność jak w tabeli.
 
-| Co | Wynik |
-| --- | --- |
-| adres e-mail | `<e-mail>` |
-| adres MAC zapisany z dwukropkami albo myślnikami | zostają trzy pierwsze bajty (producent), reszta to `xx:xx:xx` |
-| adres IPv4 | zostają dwie pierwsze liczby, reszta to `.x.x` |
+| Co | Skąd | Wynik |
+| --- | --- | --- |
+| nazwa sieci Wi-Fi | wpis ESP-IDF `wifi:connected with ...`, wpisy supla-device `... with SSID: "..."`, wpisy bramki o zapisie danych Wi-Fi i o parowaniu urządzeń Wi-Fi | `[sieć Wi-Fi]` |
+| serwer SUPLA | wpis supla-device `Connecting to <serwer>:<port>`, odpowiedź `m2s supla status` | `[serwer]` |
+| e-mail konta SUPLA | odpowiedź `m2s supla status` | `[e-mail]` |
+| lokalne nazwy kanałów i pilotów | odpowiedzi `m2s list` i `m2s remote` | `[nazwa]` |
+| identyfikator licznika bramek | odpowiedź `m2s stats` | `[id]` |
+| nazwa sieci Thread | wiersz `Network Name: ...` (polecenia OpenThread) | `[sieć Thread]` |
+| treść powiadomienia | wpis `m2s_push: do wysłania (...)` (zawiera nazwy kanałów i własne teksty) | `[treść powiadomienia]` |
+| argumenty wpisanych poleceń: hasło (`m2s passwd`), kod parowania (`m2s pair`), serwer i e-mail (`m2s supla server`, `m2s supla email`), nazwa (`m2s name`, `m2s remote name`), sieć i hasło (`matter esp wifi connect`), dane parowania (`matter esp controller pairing`) | echo polecenia w zapisie i wpis w polu konsoli | `[ukryte]` |
+| adres e-mail | wzorzec | `[e-mail]` |
+| adres MAC zapisany z dwukropkami albo myślnikami | wzorzec | zostają trzy pierwsze bajty (producent), reszta to `xx:xx:xx` |
+| adres IPv6 | wzorzec jak w panelu | `[adres]` |
+| adres IPv4 | wzorzec | zostają dwie pierwsze liczby, reszta to `.x.x` |
+| ciąg 32 znaków szesnastkowych (np. GUID SUPLA, klucz sieci Thread) | wzorzec | `[id]` |
+| dłuższy ciąg szesnastkowy (np. zestaw danych sieci Thread) | wzorzec | `[dane]` |
+| ciąg 16 znaków szesnastkowych, także z `0x` | wzorzec jak w panelu: zostają ciągi zaczynające się od ośmiu zer (numery węzłów) i skrót pliku ELF z banera startowego | `[id]` |
+| nazwa sieci Thread w domyślnej postaci `OpenThread-xxxx` | wzorzec | `[sieć Thread]` |
 
-Nie są ukrywane: nazwa sieci Wi-Fi, nazwa serwera SUPLA, GUID, adresy IPv6, nazwa hosta, nazwy kanałów i pilotów, identyfikator licznika, numery węzłów ani nic z tego, co sam wpisałeś. Po odznaczeniu pola zapis idzie bez zmian (strona ostrzega o tym w oknie potwierdzenia).
+Co zostaje: nazwa hosta `Matter2Supla-XXXX`, numery węzłów i endpointy, producent, model i wersje urządzeń, adresy `0x...` z błędów i śladów stosu, wersje firmware oraz wszystko, co nie pasuje do wierszy i wzorców z tabeli. Bramka wypisuje nazwy kanałów i pilotów tylko w odpowiedziach `m2s list` i `m2s remote` oraz w treści powiadomień (ukrywanej w całości); inną nazwę, np. sieci Wi-Fi w wierszu, którego strona nie zna, zastąpi tylko wtedy, gdy rozpozna ją wcześniej w znanym wierszu. Wysyłka nie pokazuje podglądu: treść możesz obejrzeć w pliku z „Pobierz plik”, który przechodzi tę samą anonimizację. Po odznaczeniu pola zapis idzie bez zmian (strona ostrzega o tym w oknie potwierdzenia).
 
 ### „Wyślij do nas”
 
@@ -144,7 +158,7 @@ Po potwierdzeniu przeglądarka wysyła `POST https://matter2supla-esp.zjawa.tech
 
 ### „Udostępnij podgląd na żywo”
 
-- Strona losuje klucz sesji (zostaje w karcie przeglądarki) i co 1,5 s dosyła na serwer nowe wiersze konsoli, **razem z tym, co było na ekranie przed kliknięciem**. Opcja ukrywania adresów jest stosowana do każdej wysyłanej porcji według bieżącego stanu pola.
+- Strona losuje klucz sesji (zostaje w karcie przeglądarki) i co 1,5 s dosyła na serwer nowe wiersze konsoli, **razem z tym, co było na ekranie przed kliknięciem**. Opcja ukrywania danych jest stosowana do każdej wysyłanej porcji według bieżącego stanu pola. Wartość rozpoznana dopiero w późniejszym wierszu (np. po wpisaniu `m2s list`) jest zastępowana w kolejnych porcjach; to, co już zostało wysłane, zostaje na serwerze do końca podglądu.
 - Dostajesz link `.../podglad.html#<identyfikator>`. **Kto ma link, widzi zapis**: nie ma logowania ani hasła. Oglądający nie może niczego wysłać do płytki, może pobrać zapis do pliku.
 - Serwer trzyma zapis tylko w pamięci (ostatnie 512 tys. znaków na sesję), nie zapisuje go na dysk.
 - Koniec: przycisk „Zakończ udostępnianie”, zamknięcie karty albo limit 2 godzin. Zapis znika z serwera 10 minut po zakończeniu albo po ostatniej porcji danych. Restart usługi kasuje wszystkie podglądy.
@@ -157,13 +171,13 @@ Usługa zgłoszeń (`webflasher/diag/diag_server.py`) działa za serwerem nginx 
 | Miejsce | Co zapisuje |
 | --- | --- |
 | usługa zgłoszeń, plik zgłoszenia | wyłącznie treść żądania, bez zmian, jako plik `<data>-<godzina UTC>-<6 losowych znaków>.txt`; nazwa jest numerem zgłoszenia, który widzisz po wysłaniu. Bez adresu IP i bez nagłówków |
-| usługa zgłoszeń, dziennik | godzina, numer zgłoszenia i rozmiar; wiersz żądania (metoda i ścieżka) z kodem odpowiedzi, bez adresu klienta. Przy podglądzie na żywo ścieżka zawiera identyfikator podglądu |
-| nginx strony | nie przekazuje usłudze adresu klienta (czyści `X-Forwarded-For`). Dla podglądu na żywo i licznika bramek dziennik dostępu jest wyłączony; **dla `/api/diag` nie jest**, więc zostaje zwykły wpis dziennika dostępu nginx (w domyślnym formacie obrazu: czas, wiersz żądania, kod, rozmiar, nagłówki `Referer` i `User-Agent` oraz `X-Forwarded-For`, czyli adres klienta, jeśli podaje go serwer pośredniczący). Treści zgłoszenia w nim nie ma |
+| usługa zgłoszeń, dziennik | godzina, numer zgłoszenia i rozmiar; wiersz żądania (metoda i ścieżka) z kodem odpowiedzi, bez adresu klienta. Identyfikator podglądu na żywo jest w ścieżce zastępowany przez `<id>`; liczba usuniętych starych zgłoszeń |
+| nginx strony | nie przekazuje usłudze adresu klienta (czyści `X-Forwarded-For`). Dla zgłoszeń (`/api/diag`), podglądu na żywo i licznika bramek dziennik dostępu jest wyłączony. Dziennik błędów nginx zapisuje wiersz żądania (ze ścieżką, przy podglądzie także z identyfikatorem) i adres połączenia, gdy zgłoszenie albo żądanie podglądu odrzuci limit albo usługa nie odpowie; za serwerem pośredniczącym to jego adres, nie Twój |
 | serwer pośredniczący | poza repozytorium; jak przy każdej stronie może odnotować adres IP i czas połączenia |
 
 Dzienniki kontenerów są ograniczone do dwóch plików po 5 MB (starsze wpisy są nadpisywane).
 
-**Jak długo.** Zgłoszenia starsze niż 90 dni usługa usuwa przy przyjmowaniu kolejnego zgłoszenia (nie ma osobnego zegara sprzątania), więc stare pliki znikają przy pierwszym zgłoszeniu po upływie terminu. Podgląd na żywo: [wyżej](#udostępnij-podgląd-na-żywo).
+**Jak długo.** Zgłoszenia starsze niż 90 dni usługa usuwa przy starcie, potem co 6 godzin i dodatkowo przy przyjmowaniu każdego zgłoszenia, więc plik znika najpóźniej kilka godzin po upływie terminu. Podgląd na żywo: [wyżej](#udostępnij-podgląd-na-żywo).
 
 **Kto ma dostęp.** Zgłoszenia czyta autor projektu: z konsoli serwera albo przez listę plików na osobnym porcie, który nginx udostępnia tylko adresom z sieci lokalnej serwera (bez logowania, tylko do odczytu) i który nie jest podpięty pod publiczną domenę. Publicznie dostępne są wyłącznie strona wgrywania, przyjmowanie zgłoszeń (`/api/diag`), podgląd na żywo (`/api/live/`) i licznik (`/api/ping`, `/api/stats`); zgłoszenia nie da się pobrać przez publiczny adres.
 
