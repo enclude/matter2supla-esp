@@ -189,6 +189,9 @@ static const char kHead[] =
     "tr.sub td{background:#fafafa;font-size:13px}tr.sub td:nth-child(2){padding-left:22px}"
     "td form{margin:0}button.s{display:inline-block;width:auto;margin:0;padding:4px 8px;font-size:12px;border-radius:6px}"
     ".row{display:flex;gap:8px}.row button,.row a.b{margin:6px 0}"
+    // Wiersz pól zawijany: pole nie jest węższe niż 280 px, więc podpowiedź (placeholder) mieści się w całości; na wąskim
+    // ekranie pola stają jedno pod drugim.
+    ".row.w{flex-wrap:wrap}.row.w>*{flex:1 1 280px}"
     // Nawigacja: te same pozycje w tej samej kolejności na każdej stronie, bieżąca strona wyróżniona (biała).
     "nav.row{flex-wrap:wrap;gap:6px}nav.row a.b{flex:1 1 auto;width:auto;margin:0;font-size:14px;padding:8px 12px;background:rgba(0,0,0,.4);white-space:nowrap}"
     "nav.row a.b:hover{background:rgba(0,0,0,.6)}nav.row a.b.cur{background:#fff;color:#00571f;font-weight:bold}"
@@ -2019,12 +2022,12 @@ static esp_err_t haslo_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cust
 // ------------------------------------------------------------------------------------------------------------ /akcje
 // Akcje lokalne: gest pilota -> kanał bramki + akcja. Działają w bramce (bez serwera SUPLA) i od razu po zapisie.
 
-// Listy wyboru wypełnia skrypt: kanały z ukrytej listy wzorcowej (#chs), akcje według rodzaju wybranego kanału (przekaźnik: tylko
+// Listy wyboru wypełnia skrypt: kanały z ukrytej listy wzorcowej (#chl), akcje według rodzaju wybranego kanału (przekaźnik: tylko
 // włącz/wyłącz/przełącz, przełącznik wirtualny bez „lokalizuj”, ściemniacz wirtualny do „jasność 100%”, żarówka wirtualna wszystko
 // oprócz „lokalizuj”). Wartości zapisane w regułach są w atrybutach data-v. Bramka i tak sprawdza reguły przy zapisie.
 static const char kActionsScript[] =
     "<script>(function(){var A=[[0,'brak',0],[1,'włącz',0],[2,'wyłącz',0],[3,'przełącz',0],[4,'jaśniej',1],[5,'ciemniej',1],[6,'jasność 100%',1],"
-    "[7,'biel cieplej',1],[8,'biel zimniej',1],[9,'biel: następna',1],[10,'lokalizuj',0]],src=document.getElementById('chs');"
+    "[7,'biel cieplej',1],[8,'biel zimniej',1],[9,'biel: następna',1],[10,'lokalizuj',0]],src=document.getElementById('chl');"
     "function acts(c,a,v){var o=c.options[c.selectedIndex],k=o?o.getAttribute('data-k'):'';a.innerHTML='';"
     "A.forEach(function(x){if((!k&&x[0])||(k=='r'&&x[2])||(k=='v'&&(x[2]||x[0]==10))||(k=='d'&&x[0]>6)||(k=='b'&&x[0]==10))return;var e=document.createElement('option');e.value=x[0];e.textContent=x[1];a.appendChild(e)});"
     "a.value=v;if(a.selectedIndex<0)a.value=0;}"
@@ -2234,8 +2237,8 @@ static void send_level_rules(httpd_req_t* req) {
       }
     }
     send(req, "</select><select name=d><option value=1>powyżej</option><option value=2>poniżej</option></select></div>"
-              "<div class=row><input name=lv inputmode=decimal required placeholder=\"próg, np. 5 albo 2000,5\">"
-              "<input name=m inputmode=numeric placeholder=\"przez ile minut (puste = od razu)\"></div>"
+              "<div class=\"row w\"><input name=lv inputmode=decimal required placeholder=\"próg, np. 5 albo 2000,5\">"
+              "<input name=m inputmode=numeric placeholder=\"przez ile minut (puste = od razu)\" title=\"przez ile minut (puste = od razu)\"></div>"
               "<div class=row><select class=cd name=c></select><select name=a></select></div><div class=row><select name=w>");
     send_condition_options(req, b, kB);
     send(req, "</select></div><button>Dodaj regułę</button></form></div>");
@@ -2261,8 +2264,9 @@ static esp_err_t actions_get(httpd_req_t* req, void*) {
     send(req, "<p>Brak pilotów. Sparuj pilota w zakładce <a href=\"/matter\">Urządzenia</a> (typ: rozpoznaj automatycznie).</p>");
   send(req, "</div>");
 
-  // Lista wzorcowa kanałów, które mogą być celem akcji (kopiowana przez skrypt do każdej listy wyboru).
-  send(req, "<select id=chs hidden><option value=-1>- brak -</option>");
+  // Lista wzorcowa kanałów, które mogą być celem akcji (kopiowana przez skrypt do każdej listy wyboru). Identyfikator inny niż #chs:
+  // kMatterScript (też na tej stronie) co 10 s podmienia element #chs na tabelę kanałów z /matter.
+  send(req, "<select id=chl hidden><option value=-1>- brak -</option>");
   for (int i = 0; i < registry_count(); i++) {
     const int cls = channel_action_class(i);
     if (cls == 0) continue;
@@ -2510,9 +2514,9 @@ static void key_tail(const char* key, char* out, size_t size) {
 }
 
 static void send_notify_form_end(httpd_req_t* req) {
-  send(req, "</div><div class=row>");
+  send(req, "</div><div class=\"row w\">");
   send_priority_select(req);
-  send(req, "<input name=text maxlength=64 placeholder=\"własny tekst (puste = opis zdarzenia)\"></div><button>Dodaj regułę</button></form>");
+  send(req, "<input name=text maxlength=64 placeholder=\"własny tekst (puste = opis zdarzenia)\" title=\"własny tekst (puste = opis zdarzenia)\"></div><button>Dodaj regułę</button></form>");
 }
 
 // Bufory strony w PSRAM: zadanie serwera WWW ma mały stos (6 KB), a strona składa długie fragmenty.
@@ -2615,9 +2619,9 @@ static void send_notify_rules(httpd_req_t* req, NotifyScratch* x) {
         send(req, b);
       }
     }
-    send(req, "</select><select name=d><option value=1>powyżej</option><option value=2>poniżej</option></select>"
-              "<input name=lv inputmode=decimal required placeholder=\"próg, np. 28,5\" style=\"max-width:140px\">"
-              "<input name=m inputmode=numeric placeholder=\"przez ile minut (puste = od razu)\" style=\"max-width:230px\">");
+    send(req, "</select><select name=d><option value=1>powyżej</option><option value=2>poniżej</option></select></div>"
+              "<div class=\"row w\"><input name=lv inputmode=decimal required placeholder=\"próg, np. 28,5\">"
+              "<input name=m inputmode=numeric placeholder=\"przez ile minut (puste = od razu)\" title=\"przez ile minut (puste = od razu)\">");
     send_notify_form_end(req);
   }
   if (!any && remote_count() == 0 && !rules_available())
