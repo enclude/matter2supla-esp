@@ -366,6 +366,9 @@ Stan na 13.12.2026. Źródła ESP-Matter z obrazu `espressif/esp-matter:release-
 | Bramka: strona `/ota-urzadzenia` bez dostawcy, odmowy z powodem, dane diagnostyczne | bramka testowa | sprawdzone 13.12.2026 |
 | Bramka: parowanie dostawcy z delegatem atestacji (błąd atestacji 101 `kPaaNotFound` przyjęty), stan online, odczyt i zapis ACL | bramka testowa, dostawca C5 | sprawdzone 13.12.2026 |
 | Bramka: `AnnounceOTAProvider`, subskrypcja postępu, stany i zdarzenia, kolejka (druga żarówka czekała na pierwszą), przerwanie, potwierdzenie wersji odczytem `SoftwareVersion`, odświeżenie opisu, historia, panel i konsola w trakcie | bramka testowa, KAJPLATS E27 | sprawdzone 13.12.2026 |
+| Bramka, ponawianie: urządzenie offline ponad 5 min w trakcie pobierania uznane za próbę przejściową (próba 1 z 3, wpis „ponowienie, próba 2 z 3, czeka, aż urządzenie będzie online” w panelu, `m2s ota status` i diagnostyce, bez wpisu historii); zlecenie dla urządzenia offline czeka w kolejce i rusza samo po jego powrocie (1258: 6 min czekania, potem pobieranie bez przestoju, 1.0.28 → 1.1.0); historia z liczbą prób | bramka testowa, KAJPLATS E27 | sprawdzone 13.12.2026 |
+| Bramka, ponawianie: druga i trzecia próba wykonana do końca, ponowienie po `DownloadError`/`TimeOut`, przerwa 60 s, kolejność z innymi zleceniami, limit 30 min offline, czekanie po braku połączenia przy `AnnounceOTAProvider`, jedno powiadomienie na zlecenie | | niesprawdzone na sprzęcie (restart bramki po zmianie programu skasował kolejkę z próbą 2) |
+| Dostawca: blok bez prośby po 40 s przestoju | dostawca C5, KAJPLATS E27 | wysłany, ale żarówka już nie odpowiadała (zawieszona, potem offline); skuteczność nieznana. Teraz jeden na przestój |
 | Bramka: `StayActiveRequest` i budzenie urządzeń LIT, powiadomienie Pushover o wyniku | | niesprawdzone na sprzęcie |
 
 ## Etapy
