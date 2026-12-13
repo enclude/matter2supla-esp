@@ -52,6 +52,19 @@ Na tej samej stronie `/akcje`, w sekcji „Czujniki i kanały wirtualne”, zmia
 - Reguły działają bez internetu i wykonują tylko akcje na kanałach. Powiadomienie na telefon (także o progu pomiaru oraz o urządzeniu niedostępnym) wysyła osobna funkcja: [Powiadomienia (Pushover)](powiadomienia.md). Akcje wyzwalane progiem pomiaru, także z czasem trwania, opisuje rozdział [Akcje z progów pomiarów](#akcje-z-progów-pomiarów).
 - **Warunek.** Nowa reguła może mieć warunek „tylko gdy”: wskazany czujnik albo kanał wirtualny musi być w wybranym stanie w chwili zdarzenia, np. „wykryto ruch -> włącz światło, tylko gdy tryb nocny: włączony”. Kanał warunku musi być inny niż źródło i cel. Gdy kanał warunku nie ma jeszcze danych (czujnik tuż po starcie bramki), warunek jest niespełniony. Przycisk „Wykonaj” pomija warunek. Akcje pilotów warunków nie mają.
 
+### Akcja tylko w wybranych godzinach
+
+Reguły bramki nie znają godziny: nie ma w nich harmonogramu ani okna czasowego. Okno czasowe daje [przełącznik wirtualny](#kanały-wirtualne) włączany i wyłączany harmonogramem SUPLA i użyty jako warunek reguły. Przykład „ruch -> światło tylko w nocy”:
+
+1. W zakładce „Zaawansowane”, w sekcji „Kanały wirtualne”, dodaj przełącznik, np. „noc”. Bramka się zrestartuje, a w SUPLA pojawi się nowy kanał (przekaźnik).
+2. W SUPLA Cloud dodaj dla tego kanału harmonogram: włącz o 22:00, wyłącz o 6:00.
+3. Na stronie `/akcje`, w sekcji „Czujniki i kanały wirtualne”, dodaj regułę: czujnik ruchu „wykryto ruch” -> żarówka „włącz”, tylko gdy „noc: włączony”.
+4. Do gaszenia dodaj drugą regułę „ruch ustał” -> żarówka „wyłącz”. Z tym samym warunkiem nie zgasi światła, które świeciło w chwili końca okna (o 6:00 warunek jest już niespełniony); bez warunku zgasi światło po każdym ruchu, także włączone ręcznie w dzień.
+
+- Godzin pilnuje serwer SUPLA, nie bramka. Gdy w chwili przełączenia z harmonogramu bramka nie ma połączenia z SUPLA, przełącznik zostaje w poprzednim stanie do następnego przełączenia. Same reguły działają bez internetu.
+- Ten sam warunek działa w [regułach progowych](#akcje-z-progów-pomiarów).
+- Stan sprawdzenia: sterowanie przełącznikiem wirtualnym z SUPLA (także harmonogramem) i reguły z czujnika ruchu nie są jeszcze sprawdzone na sprzęcie (zob. [Kanały wirtualne](#kanały-wirtualne)).
+
 ## Akcje z progów pomiarów
 
 Na stronie `/akcje`, w sekcji „Progi pomiarów”, pomiarowi kanału można przypisać próg, kanał docelowy i akcję: gdy wartość przejdzie powyżej albo poniżej progu, bramka wykonuje akcję. Przykłady: „moc powyżej 2000 W -> wyłącz gniazdko”, „moc poniżej 5 W przez 3 min -> włącz przełącznik wirtualny »pranie skończone«”, „wilgotność powyżej 70 % -> włącz wentylator”.
