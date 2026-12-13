@@ -16,7 +16,7 @@
 
 (function () {
   // ---- zgodność z firmware ---------------------------------------------------------------------------------------------------
-  // Najnowsza wersja firmware, której układy rekordów zna ten edytor (sprawdzone na kodzie wydania v0.1.29). Plik z nowszej wersji
+  // Najnowsza wersja firmware, której układy rekordów zna ten edytor (sprawdzone na kodzie wydania v0.1.30). Plik z nowszej wersji
   // (X.Y.Z z nagłówka większe) jest pokazywany tylko w widoku surowym, bez rozpoznanych sekcji i bez edycji.
   // Po zmianie firmware, która dotyka zapisu w NVS, sprawdź i popraw poniżej:
   //  - rozmiary rekordów w REC (Entry, Group, Remote, SensorRule, LevelRule, NotifyRule, NotifyConfig, DevInfo; static_assert
