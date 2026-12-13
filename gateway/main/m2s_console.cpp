@@ -34,19 +34,28 @@ using namespace esp_matter;
 
 static esp_err_t cmd_pair(int argc, char** argv) {
   if (argc < 2) {
-    printf("uzycie: m2s pair <MT:kod|11 cyfr> [auto|cover2|grillplats|relay|light|rgb|none|otaprovider] [group <numer>] [replace <wezel>]   (cover2 = dwa przekazniki jako roleta gora/dol; none = bez kanalu, na zapas; otaprovider = dostawca aktualizacji ESP32-C5/C6; group = do grupy swiatel; replace = zamiana urzadzenia)\n");
+    printf("uzycie: m2s pair <MT:kod|11 cyfr> [auto|cover2|grillplats|relay|light|rgb|none|otaprovider] [group <numer>] [replace <wezel>] [name <nazwa...>]   (cover2 = dwa przekazniki jako roleta gora/dol; none = bez kanalu, na zapas; otaprovider = dostawca aktualizacji ESP32-C5/C6; group = do grupy swiatel; replace = zamiana urzadzenia; name = nazwa nowych kanalow lub pilota, zawsze na koncu, reszta wiersza)\n");
     return ESP_ERR_INVALID_ARG;
   }
-  // m2s pair <kod> [profil] [group <numer grupy>] [replace <węzeł>]
+  // m2s pair <kod> [profil] [group <numer grupy>] [replace <węzeł>] [name <nazwa...>]
+  // „name” zawsze na końcu: nazwą jest cała reszta wiersza (także ze spacjami, bez cudzysłowów), więc słowa profilu w nazwie nie przeszkadzają.
   int group = -1;
   uint64_t replace = 0;
   const char* profile = "auto";
+  char name[2 * m2s::kChannelNameMax] = {};
   for (int i = 2; i < argc; i++) {
     if (strcmp(argv[i], "group") == 0 && i + 1 < argc) { group = atoi(argv[++i]); continue; }
     if (strcmp(argv[i], "replace") == 0 && i + 1 < argc) { replace = strtoull(argv[++i], nullptr, 10); continue; }
+    if (strcmp(argv[i], "name") == 0 && i + 1 < argc) {
+      for (int k = i + 1; k < argc; k++) {
+        const size_t n = strlen(name);
+        snprintf(name + n, sizeof(name) - n, "%s%s", n ? " " : "", argv[k]);
+      }
+      break;
+    }
     profile = argv[i];
   }
-  esp_err_t err = m2s::pair_start(argv[1], profile, group, replace);
+  esp_err_t err = m2s::pair_start(argv[1], profile, group, replace, name);
   m2s::PairStatus st = m2s::pair_status();
   printf("m2s: %s (wezel %llu)\n", st.message, (unsigned long long)st.node);
   return err;
@@ -414,7 +423,7 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     m2s::supla_request_config_mode();
     return ESP_OK;
   }
-  printf("m2s pair <MT:kod> [auto|cover2|grillplats|relay|light|rgb|none|otaprovider] | ota list|check|start <wezel>|status|stop|forget | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover|<ep gora> cover2 <ep dol> | detect <wezel> [dry] [cover2] | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | info | mem | push [test|on|off] | stats [on|off] | passwd | list | supla server|email|status|restart\n");
+  printf("m2s pair <MT:kod> [auto|cover2|grillplats|relay|light|rgb|none|otaprovider] [group <n>] [replace <wezel>] [name <nazwa...>] | ota list|check|start <wezel>|status|stop|forget | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover|<ep gora> cover2 <ep dol> | detect <wezel> [dry] [cover2] | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | info | mem | push [test|on|off] | stats [on|off] | passwd | list | supla server|email|status|restart\n");
   return ESP_OK;
 }
 

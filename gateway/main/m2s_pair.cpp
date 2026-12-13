@@ -150,6 +150,33 @@ bool g_group_mismatch = false;  // żarówka nie pasuje rodzajem (biel/RGB) do w
 // Dwa przekaźniki jako jedna roleta (góra/dół) zamiast dwóch kanałów przekaźnika: wybór przy parowaniu (profil "cover2") albo przy
 // dodawaniu kanałów urządzeniu sparowanemu bez kanału; przy zamianie wynika z kanałów zastępowanego węzła.
 bool g_cover_relays = false;
+// Nazwa z formularza parowania albo z konsoli (pusta: bez nazwy). Nadawana nowym kanałom (a przez to nazwa początkowa w SUPLA, bo kanał
+// rejestruje się dopiero po restarcie) albo nowemu pilotowi. Nie dotyczy dostawcy OTA, urządzenia bez kanału, zamiany i żarówki do grupy.
+char g_pair_name[kChannelNameMax] = {};
+
+// Nazwy nowych kanałów first..registry_count()-1: pierwszy dostaje samą nazwę, kolejne nazwę z rodzajem („Lampa salon licznik”),
+// a drugi i dalszy kanał tego samego rodzaju także numer („Lampa salon przekaźnik 2”). Nazwa skracana na granicy znaku UTF-8.
+void apply_pair_name(int first) {
+  if (g_pair_name[0] == 0 || g_detect_dry || g_replace_node != 0) return;
+  for (int i = first; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (e == nullptr || (e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup)) continue;
+    char name[kChannelNameMax];
+    if (i == first) {
+      snprintf(name, sizeof(name), "%s", g_pair_name);
+    } else {
+      int same = 0;
+      for (int k = first; k <= i; k++) same += registry_get(k) && registry_get(k)->kind == e->kind;
+      char suffix[40];
+      if (same > 1) snprintf(suffix, sizeof(suffix), "%s %d", kind_short_name(e->kind), same);
+      else snprintf(suffix, sizeof(suffix), "%s", kind_short_name(e->kind));
+      name_with_suffix(g_pair_name, suffix, name, sizeof(name));
+    }
+    if (!channel_set_name(i, name)) ESP_LOGW(TAG, "kanał %d: nie zapisano nazwy z parowania", i);
+    else ESP_LOGI(TAG, "kanał %d: nazwa z parowania „%s”", i, name);
+  }
+  g_pair_name[0] = 0;
+}
 
 // Dodaje żarówkę: jako osobny kanał albo, gdy wybrano grupę, jako jej członka (rodzaj musi pasować do grupy).
 int add_light(uint64_t node, uint16_t endpoint, uint8_t kind);
@@ -204,6 +231,7 @@ int add_light(uint64_t node, uint16_t endpoint, uint8_t kind) {
 
 void detect_finish(bool ok) {
   const uint64_t node = g_detect_node;
+  const int first = registry_count();  // nowe kanały dopisują się na końcu rejestru
   int added = 0;
   g_found_count = 0;
   bool color_only = false;
@@ -333,12 +361,15 @@ void detect_finish(bool ok) {
     if (n > 0) {
       g_pair_group = -1;
       char msg[120];
-      if (remote_add(node, eps, n) < 0) {
+      const int index = remote_add(node, eps, n);
+      if (index < 0) {
         spare_add(node);
         snprintf(msg, sizeof(msg), "Sparowano pilota (węzeł %llu), ale ten model nie jest obsługiwany (przycisków: %d).", (unsigned long long)node, n);
         set_status(PairState::Failed, node, msg);
         return;
       }
+      if (g_pair_name[0] && remote_set_name(index, g_pair_name)) ESP_LOGI(TAG, "pilot %d: nazwa z parowania „%s”", index, g_pair_name);
+      g_pair_name[0] = 0;
       snprintf(msg, sizeof(msg), "Sparowano pilota (węzeł %llu). Przypisz akcje w zakładce Akcje.", (unsigned long long)node);
       set_status(PairState::Success, node, msg);
       return;
@@ -350,6 +381,7 @@ void detect_finish(bool ok) {
     return;
   }
   ESP_LOGI(TAG, "rozpoznano węzeł %llu: dodano kanałów: %d", (unsigned long long)node, added);
+  if (g_pair_group < 0) apply_pair_name(first);
   set_status(PairState::Success, node,
              color_only ? "Sparowano (światło kolorowe tylko w trybie XY: na razie sterowanie bielą i jasnością). Bramka restartuje się, żeby zarejestrować kanały w SUPLA."
              : cover_down >= 0 ? "Sparowano: roleta na dwóch przekaźnikach. Bramka restartuje się; potem ustaw w SUPLA Cloud czasy otwierania i zamykania rolety."
@@ -513,6 +545,7 @@ static void on_success(chip::ScopedNodeId peer) {
   g_last_payload[0] = 0;  // urządzenie sparowane: ponowienie tym samym kodem nie ma sensu
   const uint64_t node = peer.GetNodeId();
   bool added = false;
+  const int first = registry_count();
   // Dostawca OTA: bez kanałów i bez restartu; uprawnienia (ACL) zapisuje na nim m2s_ota, gdy będzie online.
   if (provider_profile()) {
     char msg[200];
@@ -548,6 +581,7 @@ static void on_success(chip::ScopedNodeId peer) {
     xTaskCreate(detect_task, "m2s_detect", 6144, nullptr, 5, nullptr);
     return;
   }
+  const bool to_group = g_pair_group >= 0;
   if (strcmp(g_profile, "rgb") == 0 || strcmp(g_profile, "light") == 0) {
     g_detect_dry = false;
     const uint8_t kind = strcmp(g_profile, "rgb") == 0 ? kKindRgbLight : kKindLight;
@@ -566,6 +600,8 @@ static void on_success(chip::ScopedNodeId peer) {
     added |= registry_add(node, 1, kKindRelay);
   }
   ESP_LOGI(TAG, "sparowano węzeł %llu (kanały dodane: %d)", (unsigned long long)node, added);
+  if (!to_group) apply_pair_name(first);
+  g_pair_name[0] = 0;
   set_status(PairState::Success, node, "Sparowano. Bramka restartuje się, żeby zarejestrować kanały w SUPLA.");
   restart_after_devinfo(node);
 }
@@ -577,6 +613,7 @@ esp_err_t detect_start(uint64_t node, bool dry, int group, uint64_t replace_node
   g_pair_group = group;
   g_replace_node = replace_node;
   g_detect_node = node;
+  g_pair_name[0] = 0;  // nazwa tylko z formularza parowania
   if (!dry) devinfo_request(node);  // nazwy początkowe nowych kanałów z modelu (zwykle już znany: odczyt po połączeniu węzła)
   set_status(PairState::Running, node, "Rozpoznaję typ urządzenia...");
   return xTaskCreate(detect_task, "m2s_detect", 6144, nullptr, 5, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
@@ -650,6 +687,7 @@ static void on_pase(CHIP_ERROR err) {
 static char g_last_profile[16];
 static int g_last_group = -1;
 static uint64_t g_last_replace = 0;
+static char g_last_name[kChannelNameMax];
 
 bool pair_can_retry() { return g_last_payload[0] != 0; }
 
@@ -657,8 +695,10 @@ esp_err_t pair_retry() {
   if (!pair_can_retry()) return ESP_ERR_INVALID_STATE;
   char payload[sizeof(g_last_payload)], profile[sizeof(g_last_profile)];
   memcpy(payload, g_last_payload, sizeof(payload));
+  char name[sizeof(g_last_name)];
   memcpy(profile, g_last_profile, sizeof(profile));
-  return pair_start(payload, profile, g_last_group, g_last_replace);
+  memcpy(name, g_last_name, sizeof(name));
+  return pair_start(payload, profile, g_last_group, g_last_replace, name);
 }
 
 void pair_cancel() {
@@ -732,7 +772,7 @@ static void pair_work(intptr_t) {
   if (result != ESP_OK) set_status(PairState::Failed, node, "Nie udało się rozpocząć parowania.");
 }
 
-esp_err_t pair_start(const char* payload, const char* profile, int group, uint64_t replace_node) {
+esp_err_t pair_start(const char* payload, const char* profile, int group, uint64_t replace_node, const char* name) {
   if (pair_status().state == PairState::Running) return ESP_ERR_INVALID_STATE;
   if (profile && strcmp(profile, "otaprovider") == 0) {
     if (ota_provider_node() != 0) {
@@ -758,6 +798,11 @@ esp_err_t pair_start(const char* payload, const char* profile, int group, uint64
   snprintf(g_last_profile, sizeof(g_last_profile), "%s", profile ? profile : "auto");
   g_last_group = group;
   g_last_replace = replace_node;
+  // Nazwa: jak w panelu (clean_name: znaki sterujące usunięte, skrócenie na granicy znaku UTF-8). Pomijana tam, gdzie nie powstaje
+  // nowy kanał ani pilot: dostawca OTA, „none”, zamiana węzła, żarówka do grupy.
+  const bool named = name && name[0] && !(profile && (strcmp(profile, "otaprovider") == 0 || strcmp(profile, "none") == 0)) &&
+                     replace_node == 0 && group < 0;
+  clean_name(named ? name : "", g_last_name, sizeof(g_last_name));
   memset(&g_job, 0, sizeof(g_job));
   esp_openthread_lock_acquire(portMAX_DELAY);
   otError err = otDatasetGetActiveTlvs(esp_openthread_get_instance(), &g_job.tlvs);
@@ -776,6 +821,7 @@ esp_err_t pair_start(const char* payload, const char* profile, int group, uint64
   }
   snprintf(g_job.payload, sizeof(g_job.payload), "%s", payload);
   snprintf(g_profile, sizeof(g_profile), "%s", profile ? profile : "auto");
+  memcpy(g_pair_name, g_last_name, sizeof(g_pair_name));
   // Numer zapisany od razu: urządzenie może skończyć sparowane, ale bez kanału, a jego numer w fabric jest już zajęty.
   const uint64_t node = node_id_next();
   node_id_commit(node);

@@ -424,7 +424,9 @@ static const char kPairScript[] =
     "<script>(function(){function $(i){return document.getElementById(i)}var f=$('pf'),p=$('prof'),g=$('grp'),c=$('code'),m=$('qrmsg');"
     "function upd(){if(!g)return;var v=p.value,ok=v=='auto'||v=='light'||v=='rgb';$('gp').style.display=ok?'':'none';if(!ok)g.value='-1';"
     "for(var i=0;i<g.options.length;i++){var o=g.options[i],k=o.getAttribute('data-k');o.hidden=o.disabled=!!k&&((v=='light'&&k!='w')||(v=='rgb'&&k!='c'));}"
-    "if(g.options[g.selectedIndex].disabled)g.value='-1';}p.onchange=upd;upd();"
+    "if(g.options[g.selectedIndex].disabled)g.value='-1';}"
+    "function nm(){var n=$('np');if(n)n.style.display=p.value=='none'||(g&&g.value!='-1')?'none':''}"
+    "p.onchange=function(){upd();nm()};if(g)g.onchange=nm;upd();nm();"
     "f.onsubmit=function(e){var v=c.value.trim();if(/^mt:/i.test(v))v=v.replace(/\\s/g,'').toUpperCase();else v=v.replace(/[\\s-]/g,'');c.value=v;"
     "if(!/^MT:/.test(v)&&!/^(\\d{11}|\\d{21})$/.test(v)){e.preventDefault();m.className='err';"
     "m.textContent='Kod musi zaczynać się od MT: albo mieć 11 cyfr (myślniki i spacje można wpisać, zostaną pominięte).';c.focus();return;}"
@@ -696,6 +698,11 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
       }
       send(req, "</select></p>");
     }
+    // Nazwa (opcjonalna): nowe kanały albo nowy pilot. Przy zamianie, profilu „bez kanału” i żarówce do grupy pole jest ukryte (i pomijane).
+    if (!replacing)
+      send(req, "<div id=np><p>Nazwa (opcjonalnie)<input name=name id=pname maxlength=32 placeholder=\"np. Lampa salon\" autocomplete=off></p>"
+                "<p class=muted>Nazwa kanału w panelu i jego nazwa początkowa w SUPLA (bez nazwy: model urządzenia z rodzajem kanału). Przy kilku "
+                "kanałach kolejne dostają dopisek z rodzajem, np. „Lampa salon licznik”. Pilot dostaje tę nazwę w zakładce Akcje.</p></div>");
     if (replacing) {
       send(req, "<button id=pb>Paruj i zamień</button></form></div><script src=\"/jsqr.js\"></script>");
     } else {
@@ -737,9 +744,10 @@ static esp_err_t matter_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
     }
     *w = 0;
     post.getValue("group", groupv, sizeof(groupv));
-    char rep[24] = {};
+    char rep[24] = {}, name[2 * kChannelNameMax] = {};
     post.getValue("replace", rep, sizeof(rep));
-    pair_start(code, profile, groupv[0] ? atoi(groupv) : -1, rep[0] ? strtoull(rep, nullptr, 10) : 0);
+    post.getValue("name", name, sizeof(name));  // pair_start czyści i skraca nazwę jak nazwę kanału w panelu
+    pair_start(code, profile, groupv[0] ? atoi(groupv) : -1, rep[0] ? strtoull(rep, nullptr, 10) : 0, name);
   } else if (strcmp(action, "paircancel") == 0) {
     pair_cancel();
   } else if (strcmp(action, "pairretry") == 0) {

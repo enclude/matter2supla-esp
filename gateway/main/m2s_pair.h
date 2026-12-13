@@ -29,7 +29,10 @@ const char* pair_profile();
 // zarejestrować w SUPLA.
 // group >= 0: nowa żarówka trafia do tej grupy świateł zamiast dostawać własny kanał.
 // replace_node != 0: nowe urządzenie zastępuje ten węzeł (przejmuje jego kanały i miejsca w grupach; typ zawsze rozpoznawany).
-esp_err_t pair_start(const char* payload, const char* profile, int group = -1, uint64_t replace_node = 0);
+// name (opcjonalna, do 71 bajtów UTF-8 jak nazwa kanału w panelu): nazwa nowych kanałów, a więc też ich nazwa początkowa w SUPLA
+// (pierwszy kanał: sama nazwa, kolejne: nazwa z rodzajem, np. „Lampa salon licznik”), albo nazwa nowego pilota. Pomijana przy
+// dostawcy OTA, profilu „none”, zamianie i żarówce do grupy.
+esp_err_t pair_start(const char* payload, const char* profile, int group = -1, uint64_t replace_node = 0, const char* name = nullptr);
 // Przerywa bieżącą próbę parowania (stan „w toku”); stos Matter zwalnia ją przy następnej próbie.
 void pair_cancel();
 // Ponawia ostatnią próbę parowania z tym samym kodem i ustawieniami (kod tylko w RAM, ginie po restarcie).
