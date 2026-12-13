@@ -221,3 +221,11 @@ footer p { margin-bottom: 8px; }
 .optional { margin: 8px 0 22px; border-style: dashed; border-color: var(--warn-line); }
 .confirm { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 0; font-size: 15px; cursor: pointer; }
 .confirm input { margin-top: 5px; accent-color: var(--go); flex: none; }
+
+/* --- kod parowania modułu aktualizacji urządzeń (zakładka Debug) --- */
+.otap { margin-top: 20px; border-color: var(--copper); }
+.otap-manual { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 4px; font: 600 clamp(24px, 6.5vw, 46px)/1.1 var(--mono); letter-spacing: .06em; color: var(--ink); overflow-wrap: anywhere; }
+.otap-manual span { padding: 6px 12px; border-radius: 10px; background: var(--sunk); border: 1px solid var(--line); }
+.otap-howto { margin-top: 14px; font-size: 15px; }
+.otap-hints { margin: 6px 0 0; font-size: 14.5px; }
+.otap .row .muted { font: 13px/1.3 var(--mono); }

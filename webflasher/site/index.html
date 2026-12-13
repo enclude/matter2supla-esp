@@ -218,7 +218,14 @@
         </esp-web-install-button>
         <span class="muted" id="ota-status"></span>
       </div>
-      <p class="muted"><strong>ESP32-C5</strong> (jedyny wariant sprawdzony na sprzęcie): płytka z układem ESP32-C5 i flash co najmniej 8 MB (plik aktualizacji do 3,3 MB); PSRAM zalecana (używana, jeśli jest). Płytka próbna: ESP32-C5 rev 1.0, flash 16 MB, PSRAM 8 MB, mostek USB-UART CH340. Konsola z poleceniami jest na UART0 układu (TX = GPIO11, RX = GPIO12, tam zwykle podłączony jest mostek USB-UART płytki), przycisk BOOT na GPIO28 (pin rozruchowy C5). Innych płytek C5 nie sprawdzaliśmy. <strong>ESP32-C6</strong> (tylko zbudowany): ESP32-C6-DevKitC-1 N8 (8 MB flash, plik do 3,3 MB) albo Seeed Studio XIAO ESP32-C6 (4 MB flash, plik do 1,5 MB; antena na płytce włącza się sama). Przy C6 wybierz przycisk zgodny z płytką: strona rozpoznaje tylko układ, nie płytkę. Po wgraniu moduł co 30 s wypisuje na konsoli (zakładka Debug, 115200 bodów) swój kod parowania; przycisk BOOT przytrzymany 10 s przywraca ustawienia fabryczne modułu (na sprzęcie jeszcze niesprawdzone).</p>
+      <h3 id="modul-kod">Po wgraniu: kod parowania</h3>
+      <ol class="firstrun">
+        <li>Zamknij okno wgrywania (zwalnia port płytki) i nie odłączaj płytki modułu.</li>
+        <li>Kliknij „Odczytaj kod parowania”, a na zakładce Debug „Połącz” i port modułu. Strona rozpozna kod w konsoli i pokaże go dużymi cyframi z przyciskiem „Kopiuj kod”.</li>
+        <li>W panelu bramki otwórz Aktualizacja &rarr; Aktualizacje urządzeń, wpisz kod w pole „Kod parowania dostawcy” i kliknij „Sparuj dostawcę”.</li>
+      </ol>
+      <div class="row"><a class="btn" href="debug.html#modul">Odczytaj kod parowania</a></div>
+      <p class="muted"><strong>ESP32-C5</strong> (jedyny wariant sprawdzony na sprzęcie): płytka z układem ESP32-C5 i flash co najmniej 8 MB (plik aktualizacji do 3,3 MB); PSRAM zalecana (używana, jeśli jest). Płytka próbna: ESP32-C5 rev 1.0, flash 16 MB, PSRAM 8 MB, mostek USB-UART CH340. Konsola z poleceniami jest na UART0 układu (TX = GPIO11, RX = GPIO12, tam zwykle podłączony jest mostek USB-UART płytki), przycisk BOOT na GPIO28 (pin rozruchowy C5). Innych płytek C5 nie sprawdzaliśmy. <strong>ESP32-C6</strong> (tylko zbudowany): ESP32-C6-DevKitC-1 N8 (8 MB flash, plik do 3,3 MB) albo Seeed Studio XIAO ESP32-C6 (4 MB flash, plik do 1,5 MB; antena na płytce włącza się sama). Przy C6 wybierz przycisk zgodny z płytką: strona rozpoznaje tylko układ, nie płytkę. Po wgraniu moduł co 30 s wypisuje na konsoli (zakładka Debug, 115200 bodów) swój kod parowania, dopóki nie jest sparowany; przycisk BOOT przytrzymany 10 s przywraca ustawienia fabryczne modułu (na sprzęcie jeszcze niesprawdzone).</p>
     </section>
 
     <div class="card help">

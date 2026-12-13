@@ -55,6 +55,30 @@
     </div>
     <p class="muted status" id="console-status" role="status"></p>
 
+    <section class="card otap" id="otap-panel" hidden aria-live="polite">
+      <p class="kicker">Moduł aktualizacji urządzeń</p>
+      <h3 id="otap-title">Kod parowania modułu</h3>
+      <div id="otap-wait">
+        <p class="muted" id="otap-wait-text">Podłącz płytkę modułu kablem USB, kliknij „Połącz” i wybierz jej port (115200 bodów). Niesparowany moduł wypisuje kod co 30 s; strona rozpozna go sama i pokaże tutaj.</p>
+        <ul class="otap-hints" id="otap-hints" hidden></ul>
+      </div>
+      <div id="otap-code" hidden>
+        <p class="otap-manual" id="otap-manual" aria-label="Kod ręczny"></p>
+        <div class="row">
+          <button type="button" class="btn small" id="otap-copy">Kopiuj kod</button>
+          <span class="muted" id="otap-qr"></span>
+        </div>
+        <p class="otap-howto">Postaw moduł blisko bramki (parowanie idzie przez Bluetooth) i zostaw go zasilonego, może być z dowolnej ładowarki USB: kod się nie zmienia. Bramka przekaże mu przy parowaniu swoją sieć Wi-Fi, więc moduł nie wymaga osobnej konfiguracji. W panelu bramki otwórz Aktualizacja &rarr; Aktualizacje urządzeń, wpisz kod w pole „Kod parowania dostawcy” i kliknij „Sparuj dostawcę” (trwa do 2 minut). Po sparowaniu moduł przestaje wypisywać kod.</p>
+      </div>
+      <div id="otap-paired" hidden>
+        <p><strong>Moduł jest już sparowany</strong> i kod nie jest potrzebny. Bramka pokazuje go na stronie Aktualizacja &rarr; Aktualizacje urządzeń. Żeby sparować go od nowa (np. z inną bramką), kliknij tam „Odłącz dostawcę”: moduł uruchomi się ponownie i znów pokaże kod. Bez dostępu do tamtej bramki przytrzymaj na module przycisk BOOT przez 10 s (przywrócenie ustawień fabrycznych modułu).</p>
+      </div>
+      <div class="row">
+        <button type="button" class="btn small" id="otap-ask" disabled>Zapytaj moduł</button>
+        <span class="muted" id="otap-info"></span>
+      </div>
+    </section>
+
     <div class="duo">
       <section class="card">
         <p class="kicker">Zgłoszenie</p>
@@ -102,6 +126,7 @@
     <p>Kod źródłowy: <a href="https://github.com/enclude/matter2supla-esp" rel="noopener">github.com/enclude/matter2supla-esp</a> · © 2026 Zjawa.IT - Jarosław Zjawiński · strona na licencji GPL-2.0-or-later · kroje pisma Chakra Petch i IBM Plex (OFL 1.1)</p>
   </div>
 </footer>
+<script src="otap-code.js"></script>
 <script src="console.js"></script>
 </body>
 </html>

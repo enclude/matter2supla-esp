@@ -52,6 +52,7 @@
   function addLine(text) {
     const line = stamp() + text;
     learnLine(line);
+    otapFeed(text);
     lines.push(line);
     if (lines.length > MAX_LINES) {
       firstIndex += lines.length - MAX_LINES;
@@ -92,6 +93,7 @@
     el("console-clear").disabled = empty;
     el("console-save").disabled = empty;
     el("console-send").disabled = empty;
+    otapButtons();
   }
 
   async function readLoop() {
@@ -134,6 +136,7 @@
     keepReading = true;
     const info = p.getInfo ? p.getInfo() : {};
     port.m2sInfo = info.usbVendorId !== undefined ? info.usbVendorId.toString(16).padStart(4, "0") + ":" + (info.usbProductId || 0).toString(16).padStart(4, "0") : "nieznane";
+    otapConnected();
     addLine("--- połączono (" + baud + " bodów, USB " + port.m2sInfo + ") ---");
     setStatus("Połączono. Jeśli nic się nie pojawia, kliknij „Reset płytki”.");
     updateButtons();
@@ -328,6 +331,127 @@
     } finally {
       updateButtons();
     }
+  }
+
+  // ---- Kod parowania modułu aktualizacji urządzeń (dostawcy OTA) ----
+  // Rozpoznawanie wierszy: otap-code.js. Ramka pojawia się, gdy strona jest otwarta z kotwicą #modul (odnośnik z sekcji modułu na
+  // zakładce Instalacja) albo gdy konsola pokaże wiersze modułu. Stan liczony od połączenia z portem, więc kod wypisany przed
+  // otwarciem ramki też się liczy; nowe połączenie (może to być inna płytka) zaczyna od zera. Kod zostaje widoczny po rozłączeniu.
+  const OTAP_HINT_MS = 45000; // niesparowany moduł wypisuje kod co 30 s
+  const otapLib = window.M2sOtapCode;
+  let otap = otapLib ? otapLib.createTracker() : null;
+  let otapSince = 0; // chwila połączenia (do podpowiedzi)
+  let otapTimer = null;
+  let otapAsked = false;
+
+  function otapVisible() {
+    return !el("otap-panel").hidden;
+  }
+
+  function otapFeed(text) {
+    if (otap && otap.feed(text)) otapRender();
+  }
+
+  function otapConnected() {
+    if (!otapLib) return;
+    otap = otapLib.createTracker();
+    otapSince = Date.now();
+    otapAsked = false;
+    clearTimeout(otapTimer);
+    otapTimer = setTimeout(otapRender, OTAP_HINT_MS + 500);
+    // Pomocniczo pytamy moduł o stan i kod (konsola na UART; wbudowany USB XIAO poleceń nie przyjmuje, wtedy czekamy na baner).
+    if (otapVisible()) setTimeout(() => { if (port && !otap.state.manual && otap.state.paired === null) otapAsk(); }, 2500);
+    otapRender();
+  }
+
+  function otapAsk() {
+    if (!port) return;
+    otapAsked = true;
+    sendCommand("otap status");
+    setTimeout(() => sendCommand("otap code"), 700);
+  }
+
+  let otapPortOn = false;
+  function otapButtons() {
+    if (!otapLib || otapPortOn === (port !== null)) return;
+    otapPortOn = port !== null;
+    el("otap-ask").disabled = !otapPortOn;
+    otapRender();
+  }
+
+  function otapHint(items) {
+    const ul = el("otap-hints");
+    ul.textContent = "";
+    for (const t of items) {
+      const li = document.createElement("li");
+      li.textContent = t;
+      ul.appendChild(li);
+    }
+    ul.hidden = items.length === 0;
+  }
+
+  function otapRender() {
+    if (!otap) return;
+    const st = otap.state;
+    const panel = el("otap-panel");
+    if (st.module) panel.hidden = false;
+    if (panel.hidden) return;
+    const showCode = st.paired !== true && (st.manual || st.qr);
+    el("otap-code").hidden = !showCode;
+    el("otap-paired").hidden = st.paired !== true;
+    el("otap-wait").hidden = showCode || st.paired === true;
+    el("otap-title").textContent = st.paired === true ? "Moduł już sparowany" : "Kod parowania modułu";
+    if (showCode) {
+      const box = el("otap-manual");
+      box.textContent = "";
+      if (st.manual) {
+        for (const g of otapLib.groupManual(st.manual)) {
+          const span = document.createElement("span");
+          span.textContent = g;
+          box.appendChild(span);
+        }
+      } else {
+        box.textContent = st.qr;
+      }
+      el("otap-qr").textContent = st.manual && st.qr ? "kod QR: " + st.qr : "";
+    }
+    const parts = [];
+    if (st.module) parts.push("moduł" + (st.version ? " " + st.version : "") + (st.board ? ", płytka " + st.board : ""));
+    el("otap-info").textContent = parts.join("");
+    // Podpowiedzi, gdy od połączenia minęła dłuższa chwila, a kodu ani stanu modułu nie widać.
+    const waiting = !showCode && st.paired !== true;
+    if (!waiting || !otapSince || Date.now() - otapSince < OTAP_HINT_MS) {
+      otapHint([]);
+      if (waiting) el("otap-wait-text").textContent = port
+        ? "Czekam na kod. Niesparowany moduł wypisuje go co 30 s, kilka sekund po starcie także. Możesz kliknąć „Reset płytki” albo „Zapytaj moduł”."
+        : "Podłącz płytkę modułu kablem USB, kliknij „Połącz” i wybierz jej port (115200 bodów). Niesparowany moduł wypisuje kod co 30 s; strona rozpozna go sama i pokaże tutaj.";
+      return;
+    }
+    el("otap-wait-text").textContent = "Kodu modułu nie widać. Co sprawdzić:";
+    const h = [];
+    if (st.other === "radio") h.push("To konsola radia Thread (krok 1 instalacji), a nie modułu aktualizacji. Moduł wgrywa się na osobną, trzecią płytkę.");
+    if (st.other === "bramka") h.push("To konsola bramki ESP32-S3, a nie modułu aktualizacji. Odłącz bramkę i podłącz płytkę modułu.");
+    if (st.garbled > 1) h.push("W konsoli są przypadkowe znaki: zła prędkość portu. Kliknij „Rozłącz”, wybierz 115200 bodów i połącz ponownie.");
+    if (!st.other) h.push("Płytka może nie mieć firmware modułu (np. wgrane jest radio albo fabryczny program): wgraj moduł na zakładce Instalacja.");
+    h.push("Wybierz właściwy port. Na ESP32-C5 i C6 DevKitC kod widać na obu gniazdach („UART” i „USB”), ale polecenia przyjmuje tylko „UART”. XIAO ESP32-C6 ma jedno gniazdo USB, które tylko wypisuje.");
+    h.push("Naciśnij na płytce RESET (RST/EN) albo kliknij „Reset płytki”: kilka sekund po starcie moduł wypisze stan, a niesparowany także kod.");
+    if (!otapAsked) h.push("Sparowany moduł przypomina o sobie tylko co 10 minut: kliknij „Zapytaj moduł” (polecenia otap status i otap code).");
+    otapHint(h);
+  }
+
+  function otapCopy() {
+    const st = otap ? otap.state : null;
+    const code = st ? st.manual || st.qr : "";
+    if (!code) return;
+    const done = () => { el("otap-copy").textContent = "Skopiowano"; setTimeout(() => { el("otap-copy").textContent = "Kopiuj kod"; }, 2000); };
+    if (navigator.clipboard) navigator.clipboard.writeText(code).then(done, () => {});
+  }
+
+  if (otapLib) {
+    el("otap-ask").addEventListener("click", otapAsk);
+    el("otap-copy").addEventListener("click", otapCopy);
+    if (location.hash === "#modul") el("otap-panel").hidden = false;
+    otapRender();
   }
 
   function liveStatus(text, bad) {
