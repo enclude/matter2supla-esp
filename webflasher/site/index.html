@@ -194,6 +194,28 @@
       </section>
     </div>
 
+    <section class="card optional" id="modul-ota" hidden>
+      <p class="kicker">Opcja · osobna płytka ESP32-C6 · w przygotowaniu</p>
+      <h2>Moduł aktualizacji urządzeń (opcjonalny)</h2>
+      <p class="callout bad"><strong>To nie jest radio Thread i bramka go nie potrzebuje.</strong> Ten firmware wgrywa się na <strong>dodatkową, trzecią płytkę ESP32-C6</strong>, a nie na radio z kroku 1. Wgrany na płytkę radia zastąpi radio Thread i bramka straci łączność ze wszystkimi urządzeniami Thread.</p>
+      <p>Moduł ma w przyszłości pobierać aktualizacje urządzeń Matter (np. żarówek i pilotów IKEA) z rejestru producentów (DCL) i przekazywać je urządzeniom. <strong>Funkcja jest w przygotowaniu:</strong> bramka jeszcze nie umie sparować tego modułu ani zlecić przez niego aktualizacji, a firmware modułu nie był jeszcze uruchamiany na płytce. Wgrywaj go tylko do prób. Opis: <a href="https://github.com/enclude/matter2supla-esp/blob/main/docs/dla-programistow/ota-urzadzen.md" rel="noopener">plan funkcji</a>.</p>
+      <label class="confirm"><input type="checkbox" id="ota-confirm"> <span>Rozumiem: wgrywam na osobną płytkę ESP32-C6, nie na radio Thread z kroku 1.</span></label>
+      <div class="install" id="ota-install" hidden>
+        <esp-web-install-button id="ota-button" manifest="gateway/manifest-ota-provider.json">
+          <button slot="activate" class="primary">Wgraj moduł na C6 DevKitC (8 MB)</button>
+        <p slot="unsupported" class="notice bad">Ta przeglądarka nie ma dostępu do portu szeregowego. Otwórz stronę w Chrome albo Edge na komputerze.</p>
+        <p slot="not-allowed" class="notice bad">Strona musi być otwarta przez HTTPS, żeby przeglądarka pozwoliła na dostęp do portu.</p>
+        </esp-web-install-button>
+        <esp-web-install-button id="ota-xiao-button" manifest="gateway/manifest-ota-provider-xiao.json">
+          <button slot="activate" class="primary">Wgraj moduł na XIAO ESP32-C6 (4 MB)</button>
+        <span slot="unsupported"></span>
+        <span slot="not-allowed"></span>
+        </esp-web-install-button>
+        <span class="muted" id="ota-status"></span>
+      </div>
+      <p class="muted">Płytki: ESP32-C6-DevKitC-1 N8 (8 MB flash, plik aktualizacji do 3,3 MB) albo Seeed Studio XIAO ESP32-C6 (4 MB flash, plik aktualizacji do 1,5 MB; antena na płytce włącza się sama). Wybierz przycisk zgodny z płytką: strona rozpoznaje tylko układ C6, nie płytkę. Po wgraniu moduł co 30 s wypisuje na konsoli (zakładka Debug, 115200 bodów) swój kod parowania; przycisk BOOT przytrzymany 10 s przywraca ustawienia fabryczne modułu.</p>
+    </section>
+
     <div class="card help">
       <div>
         <p class="kicker">Coś nie działa?</p>

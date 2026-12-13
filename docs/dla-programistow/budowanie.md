@@ -46,6 +46,24 @@ Dane OTA są od `0x29000`. Plik aplikacji (`gateway-esp32s3-app.bin`, także OTA
 
 Obrazy `ot_rcp` dla ESP32-C5 i ESP32-C6 buduje `webflasher/build-rcp.sh` w obrazie `espressif/idf:release-v5.5`. Skrypt jest częścią budowy strony wgrywania; opis w [webflasher/README.md](https://github.com/enclude/matter2supla-esp/blob/main/webflasher/README.md).
 
+## Dostawca OTA (ESP32-C6)
+
+Firmware osobnego modułu do aktualizacji urządzeń Matter (`ota-provider/`, funkcja w przygotowaniu, opis w [Plan: OTA urządzeń przez C6](ota-urzadzen.md)). Buduje go ten sam obraz Dockera co bramkę, w osobnym katalogu wolumenu cache:
+
+```bash
+scripts/build-ota-provider.sh
+```
+
+Wynik w `out/ota-provider/`:
+
+| Plik | Treść |
+| --- | --- |
+| `ota-provider-esp32c6.bin` | scalony obraz dla ESP32-C6-DevKitC-1 N8 (8 MB), wgrywany od adresu 0 |
+| `ota-provider-esp32c6-xiao.bin` | to samo dla XIAO ESP32-C6 (4 MB) |
+| `ota-provider.elf`, `sdkconfig.used`, `size.txt` | jak przy bramce |
+
+Program jest jeden dla obu płytek (slot `ota_0` od `0x20000`, 2,25 MB). Różnią się tabele partycji (`partitions_otap.csv`, `partitions_otap_xiao.csv`) i rozmiar flash w nagłówku bootloadera. Skrypt kończy się błędem, gdy program nie mieści się w slocie albo obrazy scalone się nie zgadzają. Workflow **firmware** buduje dostawcę po bramce i dokłada oba obrazy do wydania; błąd budowy dostawcy zatrzymuje wydanie.
+
 ## Strona wgrywania
 
 Źródła strony <https://matter2supla-esp.zjawa.tech> są w `webflasher/` (statyczna strona z ESP Web Tools w kontenerze nginx). Uruchomienie własnej kopii: [webflasher/README.md](https://github.com/enclude/matter2supla-esp/blob/main/webflasher/README.md).

@@ -5,6 +5,9 @@
 #   gateway-esp32s3.bin       scalony obraz (instalator z przeglądarki, pierwsze wgranie)
 #   gateway-esp32s3-app.bin   sama aplikacja (OTA z panelu bramki; adres 0x30000 w scalonym obrazie)
 #   version.json              wersja i suma kontrolna; bramka sprawdza ten plik
+#   ota-provider-esp32c6.bin, ota-provider-esp32c6-xiao.bin
+#                             dostawca OTA na ESP32-C6 (DevKitC-1 N8 i XIAO), scalone obrazy dla strony wgrywania; tylko gdy
+#                             out/ota-provider/ istnieje (scripts/build-ota-provider.sh), M2S_REQUIRE_OTA_PROVIDER=1 wymaga ich
 #   SHA256SUMS
 # Użycie: scripts/make-release-assets.sh <wersja, np. 1.2.3>
 set -euo pipefail
@@ -32,5 +35,13 @@ cat > "$DIST/version.json" <<JSON
   "size": $SIZE
 }
 JSON
-(cd "$DIST" && sha256sum gateway-esp32s3.bin gateway-esp32s3-xiao.bin gateway-esp32s3-app.bin > SHA256SUMS)
+FILES="gateway-esp32s3.bin gateway-esp32s3-xiao.bin gateway-esp32s3-app.bin"
+OTAP="$ROOT/out/ota-provider"
+if [ -f "$OTAP/ota-provider-esp32c6.bin" ] && [ -f "$OTAP/ota-provider-esp32c6-xiao.bin" ]; then
+  cp "$OTAP/ota-provider-esp32c6.bin" "$OTAP/ota-provider-esp32c6-xiao.bin" "$DIST/"
+  FILES="$FILES ota-provider-esp32c6.bin ota-provider-esp32c6-xiao.bin"
+elif [ "${M2S_REQUIRE_OTA_PROVIDER:-0}" = 1 ]; then
+  echo "brak obrazów dostawcy OTA w $OTAP: najpierw scripts/build-ota-provider.sh" >&2; exit 1
+fi
+(cd "$DIST" && sha256sum $FILES > SHA256SUMS)
 echo "gotowe: $DIST ($VERSION)"

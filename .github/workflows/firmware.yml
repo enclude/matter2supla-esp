@@ -1,9 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# Buduje firmware bramki (ESP32-S3). Tag vX.Y.Z tworzy wydanie GitHub z plikami BIN i version.json, z których korzystają bramka (aktualizacja
-# OTA z panelu) i strona matter2supla-esp.zjawa.tech (pierwsze wgranie z przeglądarki). Push do main i pull request tylko budują
-# (artefakt do pobrania).
+# Buduje firmware bramki (ESP32-S3) i dostawcy OTA urządzeń (ESP32-C6, ota-provider/). Tag vX.Y.Z tworzy wydanie GitHub z plikami BIN
+# i version.json, z których korzystają bramka (aktualizacja OTA z panelu) i strona matter2supla-esp.zjawa.tech (pierwsze wgranie
+# z przeglądarki). Push do main i pull request tylko budują (artefakt do pobrania). Błąd budowy dostawcy przerywa przebieg tak jak
+# błąd budowy bramki.
 name: firmware
 
 on:
@@ -36,7 +37,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /tmp/m2s-esp-cache
-          key: m2s-esp-cache-${{ hashFiles('gateway/sdkconfig.defaults*', 'gateway/sdkconfig.overlay*', 'gateway/partitions*.csv', 'patches/**', 'scripts/build-gateway.sh') }}
+          key: m2s-esp-cache-${{ hashFiles('gateway/sdkconfig.defaults*', 'gateway/sdkconfig.overlay*', 'gateway/partitions*.csv', 'patches/**', 'scripts/build-gateway.sh', 'ota-provider/sdkconfig.*', 'ota-provider/partitions*.csv', 'scripts/build-ota-provider.sh') }}
           restore-keys: m2s-esp-cache-
 
       - name: Wersja
@@ -54,7 +55,18 @@ jobs:
           scripts/build-gateway.sh
           sudo chmod -R a+rwX /tmp/m2s-esp-cache || true   # cache tworzy root w kontenerze
 
+      # Dostawca OTA na ESP32-C6 (moduł aktualizacji urządzeń): ten sam obraz i cache, własny katalog budowy (/cache/otap).
+      - name: Buduj dostawcę OTA (ESP32-C6)
+        env:
+          M2S_VERSION: ${{ steps.ver.outputs.version }}
+          M2S_CACHE_DIR: /tmp/m2s-esp-cache
+        run: |
+          scripts/build-ota-provider.sh
+          sudo chmod -R a+rwX /tmp/m2s-esp-cache || true
+
       - name: Pliki wydania
+        env:
+          M2S_REQUIRE_OTA_PROVIDER: "1"
         run: scripts/make-release-assets.sh "${{ steps.ver.outputs.version }}"
 
       - uses: actions/upload-artifact@v4

@@ -1,0 +1,10 @@
+# Dostawca OTA, XIAO ESP32-C6 (flash 4 MB): jeden slot aplikacji 2,25 MB (bez OTA samego dostawcy) i 1,56 MB na plik aktualizacji.
+# Początek tabeli jak w partitions_otap.csv (otadata zostaje, bo obraz scalony zapisuje tam pusty stan OTA; przy pustym stanie
+# bootloader uruchamia ota_0).
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x10000
+otadata,  data, ota,     0x19000,  0x2000
+phy_init, data, phy,     0x1b000,  0x1000
+ota_0,    app,  ota_0,   0x20000,  0x240000
+otafile,  data, 0x40,    0x260000, 0x190000
+coredump, data, coredump,0x3F0000, 0x10000

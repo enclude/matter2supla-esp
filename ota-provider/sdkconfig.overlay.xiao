@@ -1,0 +1,5 @@
+# Dostawca OTA - XIAO ESP32-C6 (flash 4 MB). Nakładka używana tylko do zbudowania bootloadera i tabeli partycji obrazu XIAO
+# (scripts/build-ota-provider.sh); aplikacja jest wspólna z DevKitC i pochodzi z głównej budowy.
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=n
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_otap_xiao.csv"

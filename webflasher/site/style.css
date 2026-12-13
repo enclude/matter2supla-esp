@@ -216,3 +216,8 @@ footer p { margin-bottom: 8px; }
 .active { margin: 18px 0 0; font-size: 14px; color: var(--board-muted); }
 .active strong { font: 700 16px var(--display); color: var(--board-ink); }
 .active a { color: inherit; }
+
+/* --- opcjonalny moduł aktualizacji urządzeń (dostawca OTA na osobnym ESP32-C6, w przygotowaniu) --- */
+.optional { margin: 8px 0 22px; border-style: dashed; border-color: var(--warn-line); }
+.confirm { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 0; font-size: 15px; cursor: pointer; }
+.confirm input { margin-top: 5px; accent-color: var(--go); flex: none; }

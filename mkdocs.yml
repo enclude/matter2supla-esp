@@ -103,5 +103,6 @@ nav:
       - Budowanie: dla-programistow/budowanie.md
       - Łatki: dla-programistow/latki-ble.md
       - Pamięć RAM: dla-programistow/pamiec.md
+      - "Plan: OTA urządzeń przez C6": dla-programistow/ota-urzadzen.md
       - Pisanie dokumentacji: dla-programistow/dokumentacja.md
   - Wgrywanie z przeglądarki: https://matter2supla-esp.zjawa.tech

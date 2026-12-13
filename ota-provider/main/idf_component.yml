@@ -1,0 +1,4 @@
+dependencies:
+  # Parser JSON odpowiedzi DCL (ta sama biblioteka, której używa komponent esp_matter_ota_provider z ESP-Matter).
+  espressif/cjson:
+    version: "^1.7.19"

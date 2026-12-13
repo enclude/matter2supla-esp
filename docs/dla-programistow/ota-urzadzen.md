@@ -1,0 +1,259 @@
+# Plan: aktualizacje OTA urządzeń Matter przez osobne C6
+
+Plan funkcji w budowie. Opisuje, co trzeba zrobić, żeby bramka aktualizowała firmware sparowanych urządzeń Matter (żarówek, gniazdek, czujników, pilotów BILRESA). Dostawcą plików jest osobny moduł ESP32-C6.
+
+Stan (13.12.2026): firmware dostawcy (`ota-provider/`) jest napisany i się buduje, a strona wgrywania umie go wgrać. **Nie był uruchamiany na płytce.** Po stronie bramki nie ma jeszcze nic (parowanie dostawcy, ACL, `AnnounceOTAProvider`, panel). Postęp: [Etapy](#etapy).
+
+Strona `/ota` w panelu aktualizuje tylko firmware samej bramki i tego planu nie dotyczy.
+
+## Jak działa OTA w Matter
+
+| Rola | Klaster | Kto |
+| --- | --- | --- |
+| OTA Requestor (pyta o aktualizację, pobiera plik) | 0x002A | urządzenie |
+| OTA Provider (odpowiada, wysyła plik) | 0x0029 | moduł C6 |
+| Kontroler (wskazuje urządzeniu dostawcę, pilnuje przebiegu) | - | bramka |
+
+Przebieg:
+
+1. Kontroler wysyła do urządzenia `AnnounceOTAProvider` z identyfikatorem węzła dostawcy. Drugi sposób to wpis w atrybucie `DefaultOTAProviders` urządzenia: wtedy urządzenie samo pyta co jakiś czas (zwykle raz na dobę).
+2. Urządzenie nawiązuje sesję CASE z dostawcą i wysyła `QueryImage` (VendorID, ProductID, obecna wersja). Dostawca odpowiada `UpdateAvailable` i adresem `bdx://<węzeł dostawcy>/<plik>`.
+3. Urządzenie pobiera plik po kawałkach protokołem BDX. To urządzenie prosi o kolejne bloki.
+4. Urządzenie wysyła `ApplyUpdateRequest`, dostawca odpowiada `Proceed`. Urządzenie sprawdza podpis pliku, wgrywa go, restartuje się i wysyła `NotifyUpdateApplied`.
+
+Pliki `.ota` pochodzą z rejestru DCL (Distributed Compliance Ledger) prowadzonego przez CSA. Producent publikuje w nim dla każdej wersji pola `otaUrl`, `otaFileSize`, `otaChecksum` i zakres wersji, z których wolno aktualizować. Nie każdy producent tam publikuje. IKEA publikuje: Home Assistant znalazł w DCL BILRESA 1.9.15.
+
+## Dlaczego osobne C6, a nie OTA w bramce
+
+Bramka jest samym kontrolerem (`CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER=n` w `gateway/sdkconfig.defaults`). Dostawca OTA to klaster serwerowy, który przyjmuje polecenia od urządzeń. Żeby nim być, bramka musiałaby:
+
+- włączyć tryb serwera Matter;
+- ogłaszać się w sieci jako węzeł (`_matter._tcp`), żeby urządzenia ją znalazły;
+- prowadzić listę uprawnień (ACL) dla urządzeń.
+
+Pamięci by wystarczyło. Plik zmieści się w PSRAM (wolne 7,4 MB), a zapas na kod w slocie aplikacji to 0,8-1 MB. Niewiadomą jest koszt trybu serwera w pamięci wewnętrznej, gdzie minimum od startu to 116 KB ([Pamięć RAM](pamiec.md)). Większym problemem jest ryzyko dla istniejących instalacji: nie wiadomo, czy włączenie serwera obok komisarza w ESP-Matter 1.6 nie zmieni tożsamości bramki w jej sieci Matter. To mogłoby wymusić ponowne parowanie urządzeń.
+
+Osobny moduł C6 jest zwykłym urządzeniem Matter. Tryb serwera, ogłaszanie się w sieci i ACL dostaje gotowe z ESP-Matter. Bramka zostaje kontrolerem i dostaje tylko kilka nowych poleceń. Tak samo robił python-matter-server w Home Assistancie: dostawca OTA był tam osobnym węzłem.
+
+Bez żadnych zmian w firmware działa obejście: urządzenie dodaje się na czas aktualizacji do drugiego kontrolera (np. Home Assistanta), bo Matter pozwala na kilku administratorów. Brakuje do tego tylko polecenia otwarcia okna parowania (`OpenCommissioningWindow`) w panelu bramki.
+
+## Układ
+
+```mermaid
+flowchart LR
+  NET["DCL i serwer producenta<br/>(internet)"] -- HTTPS --> C6["ESP32-C6<br/>OTA Provider"]
+  C6 -- "Wi-Fi" --> S3["Bramka ESP32-S3<br/>kontroler + border router"]
+  S3 -- "AnnounceOTAProvider,<br/>StayActiveRequest,<br/>subskrypcja postępu" --> D["Urządzenie Matter<br/>(OTA Requestor)"]
+  D -- "QueryImage, BDX<br/>(przez border router)" --> C6
+```
+
+- C6 łączy się po Wi-Fi z siecią domową. Potrzebuje internetu, a pobieranie pliku z internetu przez Thread byłoby zbyt wolne.
+- Urządzenia Thread łączą się z C6 przez border router bramki. Adres C6 znajdują przez DNS-SD (rejestr mDNS w sieci Wi-Fi, przekazywany przez bramkę).
+- Obecny moduł radia przy bramce (C5 albo C6 z `ot_rcp`) nie może być dostawcą. To musi być osobna płytka.
+
+## Sprzęt C6
+
+| Płytka | Flash | PSRAM | Uwagi |
+| --- | --- | --- | --- |
+| XIAO ESP32-C6 | 4 MB | brak | program w jednym slocie (bez OTA samego C6), na plik 1,56 MB; mieści pliki IKEA z DCL (750-840 KB), większe mogą się nie zmieścić |
+| ESP32-C6-DevKitC-1 N8 | 8 MB | brak | dwa sloty programu (miejsce na OTA samego C6), na plik 3,31 MB, zalecana |
+
+Program dostawcy ma 1 953 488 B (1,86 MB; budowa z 13.12.2026, ESP-Matter 1.6, ESP-IDF 5.5.5). To jeden program dla obu płytek. Tabele partycji:
+
+| Partycja | DevKitC-1 N8 (`partitions_otap.csv`) | XIAO (`partitions_otap_xiao.csv`) |
+| --- | --- | --- |
+| `nvs` | `0x9000`, 64 KB | to samo |
+| `otadata` | `0x19000`, 8 KB | to samo |
+| `phy_init` | `0x1B000`, 4 KB | to samo |
+| `ota_0` (program) | `0x20000`, 2,25 MB | to samo |
+| `ota_1` | `0x260000`, 2,25 MB | brak |
+| `otafile` (plik aktualizacji) | `0x4A0000`, 3392 KB | `0x260000`, 1600 KB |
+| `coredump` | `0x7F0000`, 64 KB | `0x3F0000`, 64 KB |
+
+W slocie programu zostaje 396 KB zapasu (17%). Partycja `otafile` ma typ `data` i własny podtyp `0x40`, program szuka jej po nazwie.
+
+Plik trzymamy w partycji danych we flash, bo C6 nie ma PSRAM. Naraz trzymamy jeden plik (jedna aktualizacja naraz). Plik zostaje po aktualizacji, żeby kolejne urządzenie tego samego modelu nie pobierało go drugi raz.
+
+**Antena XIAO ESP32-C6.** Wi-Fi i Bluetooth idą przez ten sam przełącznik antenowy co radio Thread. Działa dopiero po ustawieniu GPIO3 = 0 (GPIO14 = 0: antena na płytce, 1: gniazdo u.FL). Program rozpoznaje XIAO tak samo jak obraz radia (`webflasher/build-rcp.sh`, po rezystorach na GPIO3 i GPIO14) i włącza antenę na płytce. Gniazdo u.FL nie jest obsługiwane. Na DevKitC te piny zostają wejściami.
+
+## Firmware dostawcy (`ota-provider/`)
+
+Katalog w repo obok `gateway/`. Budowa: `scripts/build-ota-provider.sh` (opis w [Budowanie](budowanie.md#dostawca-ota-esp32-c6)). Szkielet (węzeł Matter, parowanie, Wi-Fi, ogłaszanie w sieci, ACL, serwer klastra 0x0029, sesja BDX) jest gotowy z ESP-Matter i connectedhomeip. Własny kod to decyzja, co odpowiedzieć na `QueryImage`, rejestr DCL, pobieranie do partycji, wysyłka z partycji i kod parowania (szczegóły w [Rozpoznanie](#rozpoznanie-etap-0)).
+
+| Plik | Zawartość |
+| --- | --- |
+| `main/app_main.cpp` | węzeł, klaster 0x0029 i typ urządzenia OTA Provider (0x0014) na endpoincie 0, antena XIAO, baner z kodem parowania, przycisk BOOT, polecenia konsoli |
+| `main/otap_provider.cpp` | delegat klastra (`QueryImage`, `ApplyUpdateRequest`, `NotifyUpdateApplied`), wysyłka BDX z partycji |
+| `main/otap_store.cpp` | zapytania do DCL, wybór wersji, pobieranie HTTPS do partycji, kontrola rozmiaru, sumy i nagłówka pliku |
+| `main/otap_code.cpp` | losowy kod parowania zapisany w NVS |
+
+Co robi (wszystko niesprawdzone na sprzęcie):
+
+1. **Wi-Fi i parowanie.** Przy pierwszym starcie ogłasza się przez BLE do parowania. Kod parowania (QR i kod ręczny) wypisuje na konsoli co 30 s, dopóki nie jest sparowany (po sparowaniu baner co 10 min). Kod jest losowany przy pierwszym starcie i zapisany w NVS (przestrzeń `otap`), więc każdy moduł ma własny kod do naklejki. Przywrócenie ustawień fabrycznych Matter go nie zmienia, zmienia go dopiero wgranie z wymazaniem flash. Bramka paruje C6 tak jak urządzenie Wi-Fi (`m2s_pair`, sieć Wi-Fi bramki).
+2. **Certyfikat urządzenia (DAC).** Testowy z connectedhomeip (`CONFIG_EXAMPLE_DAC_PROVIDER`): DAC „Matter Dev DAC 0xFFF1/0x8000”, PAI „Matter Dev PAI 0xFFF1 no PID”, PAA „Matter Test PAA” oraz testowa deklaracja certyfikacji. Dlatego VID/PID dostawcy to 0xFFF1/0x8000. Sieć Matter jest prywatna, więc certyfikacja CSA nie jest potrzebna. Komisarz bramki **odrzuci** ten certyfikat bez zmiany w bramce: patrz [Atestacja przy parowaniu dostawcy](#atestacja-przy-parowaniu-dostawcy).
+3. **Obsługa `QueryImage`:**
+   - zapytanie do DCL o wersje modelu: `GET https://on.dcl.csa-iot.org/dcl/model/versions/{vid}/{pid}`, potem szczegóły wybranej wersji: `.../{vid}/{pid}/{softwareVersion}`;
+   - wybór najnowszej wersji, w której `softwareVersionValid` jest prawdą, `otaUrl` nie jest puste, a obecna wersja urządzenia mieści się w zakresie `minApplicableSoftwareVersion`-`maxApplicableSoftwareVersion`;
+   - pobranie pliku z `otaUrl` do partycji (HTTPS, przekierowania), sprawdzenie rozmiaru i sumy `otaChecksum` (typ z `otaChecksumType`, zwykle SHA-256);
+   - odpowiedź `UpdateAvailable` z adresem BDX, gdy plik jest gotowy. Jeśli pobieranie jeszcze trwa: `Busy` z `DelayedActionTime`, wtedy urządzenie zapyta ponownie;
+   - brak nowszej wersji: `NotAvailable`.
+4. **BDX.** Wysyłka pliku z partycji. Jedna sesja naraz, kolejne zapytania dostają `Busy`.
+5. **`ApplyUpdateRequest`.** Zawsze `Proceed`. O tym, czy aktualizować, decyduje bramka: wysyła `AnnounceOTAProvider` dopiero po kliknięciu w panelu.
+6. **ACL.** Domyślnie ma tylko wpis administratora (bramki). Wpis dla urządzeń dopisuje bramka po parowaniu (patrz niżej).
+7. **Dziennik na konsoli:** zapytania, pobieranie, postęp BDX, błędy. Przydaje się przy uruchamianiu.
+
+Wgrywanie: ze strony wgrywania (sekcja „Moduł aktualizacji urządzeń (opcjonalny)”, osobne przyciski dla DevKitC i XIAO, widoczne dopiero w wydaniu z plikami dostawcy) albo `esptool write-flash 0x0 out/ota-provider/ota-provider-esp32c6.bin`.
+
+### Jak dostawca odpowiada na `QueryImage`
+
+Urządzenie czeka na odpowiedź ok. 2 s (`kExpectedIMProcessingTime` w connectedhomeip), a zapytania do DCL i pobranie pliku trwają dłużej. Dlatego dostawca odpowiada od razu, a pracę sieciową robi w tle:
+
+1. Trwa zapytanie do DCL albo pobieranie: `Busy`, `DelayedActionTime` = 120 s.
+2. Plik w partycji pasuje (ten sam VID/PID, wersja pliku wyższa niż wersja urządzenia, wersja urządzenia w zakresie `min/maxApplicableSoftwareVersion` z DCL): `UpdateAvailable` z adresem `bdx://<węzeł dostawcy>/m2s-<vid>-<pid>-<wersja>.ota`, wersją i tokenem. Jeśli trwa wysyłka do innego urządzenia: `Busy`.
+3. Ten sam model i wersja urządzenia miały niedawno wynik „brak nowszej wersji” (pamiętany 1 h) albo błąd (10 min): `NotAvailable`.
+4. W przeciwnym razie dostawca uruchamia w tle zapytanie do DCL i pobranie pliku, a urządzeniu odpowiada `Busy` (120 s). Nowego pliku nie zaczyna pobierać, dopóki trwa wysyłka starego.
+5. Urządzenie bez BDX w `ProtocolsSupported`: `DownloadProtocolNotSupported`.
+
+Urządzenia z `DefaultOTARequestor` z connectedhomeip po `Busy` pytają ponownie po `max(120 s, DelayedActionTime)`, najwyżej 3 razy. Pierwsza aktualizacja danego modelu trwa więc co najmniej 2 minuty dłużej niż kolejne. Plik zostaje w partycji także po restarcie C6 (opis w NVS, suma SHA-256 sprawdzana przy starcie). Jeśli plik pasuje do zapytania, dostawca nie pyta DCL drugi raz, nawet gdy w DCL jest już nowsza wersja; nowsza trafi do urządzenia przy następnej aktualizacji.
+
+Rezerwacja sesji BDX: po `UpdateAvailable` sesja czeka na urządzenie 90 s. Trwająca sesja jest zamykana po 6 min bez ruchu (sam BDX ma 5 min). Dostawca przyjmuje `StartOffset` z `ReceiveInit` i `BlockQueryWithSkip`, więc urządzenie może wznowić pobieranie, jeśli to obsługuje. Pobieranie zaczęte przez inny węzeł niż ten, który dostał `UpdateAvailable`, jest odrzucane.
+
+### Konsola dostawcy
+
+UART0 (115200 bodów, DevKitC: gniazdo „UART”, piny TX = GPIO16, RX = GPIO17) przyjmuje polecenia. Wbudowany port USB (DevKitC: gniazdo „USB”, XIAO: jedyne gniazdo) pokazuje ten sam dziennik, ale poleceń nie przyjmuje. Dlatego kod parowania pojawia się na konsoli sam.
+
+| Polecenie | Działanie |
+| --- | --- |
+| `otap status` | plik w partycji (VID, PID, wersja, rozmiar, zakres wersji), postęp pobierania, sesja BDX, czy sparowany |
+| `otap code` | kod parowania (QR i ręczny) |
+| `otap erase` | usuwa plik z listy (następne zapytanie pobierze go od nowa) |
+| `matter ...` | polecenia ESP-Matter (`matter wifi`, `matter device factoryreset` i inne) |
+
+Przycisk BOOT przytrzymany 10 s przywraca ustawienia fabryczne Matter (moduł znika z sieci bramki i czeka na parowanie).
+
+## Zmiany w bramce
+
+### Parowanie i konfiguracja dostawcy
+
+- Nowy profil parowania w `m2s_pair`: dostawca OTA nie tworzy kanałów SUPLA. Identyfikator węzła zapisujemy w NVS (np. klucz `ota_provider`). Wchodzi do kopii zapasowej (`m2s_backup`).
+- Po parowaniu bramka zapisuje na C6 listę ACL (klaster 0x001F, atrybut `ACL`, endpoint 0). Zapisuje się całą listę, więc trzeba zachować wpis administratora:
+  - wpis 1: `Administer`, `CASE`, podmiot = węzeł bramki (istniejący);
+  - wpis 2: `Operate`, `CASE`, pusta lista podmiotów (każdy węzeł tej sieci Matter), cel = klaster 0x0029 na endpoincie 0.
+  Pusta lista podmiotów pasuje do każdego węzła z tym samym trybem uwierzytelnienia w tej samej sieci Matter (fabric): tak działa `AccessControl::CheckACL` w connectedhomeip (podmioty są sprawdzane tylko, gdy lista nie jest pusta). Niesprawdzone na sprzęcie.
+- Odłączenie dostawcy: usunięcie węzła jak przy `m2s detach`, bez kanałów.
+
+### Atestacja przy parowaniu dostawcy
+
+Bramka sprawdza certyfikaty urządzeń w rejestrze DCL MainNet (`CONFIG_DCL_ATTESTATION_TRUST_STORE=y` w `gateway/sdkconfig.defaults.m2s`). Testowego PAA dostawcy („Matter Test PAA”, identyfikator klucza `6A:FD:22:77:1F:51:1F:EC:BF:16:41:97:67:10:DC:DC:31:A1:71:7E`) nie ma w DCL MainNet (zapytanie `dcl/pki/certificates?subjectKeyId=...` z 13.12.2026 zwraca pustą listę). Parowanie przez obecne `pairing_command` z ESP-Matter skończy się więc na etapie atestacji (`kPaaNotFound`). Testową deklarację certyfikacji bramka przyjmuje (`CONFIG_ESP_MATTER_COMMISSIONER_SUPPORT_TEST_CD` domyślnie włączone).
+
+Rozwiązanie po stronie bramki (do zrobienia): profil parowania dostawcy przekazuje do `PairDevice` parametry z `SetDeviceAttestationDelegate(...)`. Delegat w `OnDeviceAttestationCompleted` sprawdza, że VID/PID z atestacji to 0xFFF1/0x8000, i woła `ContinueCommissioningAfterDeviceAttestation(device, AttestationVerificationResult::kSuccess)`. Tak connectedhomeip pozwala kontrolerowi świadomie przyjąć urządzenie mimo błędu atestacji (`DeviceCommissioner::OnDeviceAttestationInformationVerification`). Zwykłe urządzenia dalej przechodzą pełną kontrolę. Gorsza droga to własny magazyn PAA z testowym PAA dla wszystkich parowań: testowy klucz jest publiczny, więc bramka przyjmowałaby każde urządzenie z testowym certyfikatem.
+
+### Informacje o wersjach
+
+- `m2s_devinfo` czyta dziś `SoftwareVersionString` (napis). Do porównań potrzebny jest liczbowy `SoftwareVersion` (klaster 0x0028, atrybut 0x0009). Trzeba go dołożyć do odczytu i do NVS.
+- Czy urządzenie ma klaster 0x002A na endpoincie 0: odczyt `ServerList` z Descriptor (0x001D). Urządzenia bez niego nie dają się aktualizować przez Matter i panel nie pokazuje dla nich przycisku.
+- Dostępna wersja do pokazania w panelu: bramka sama pyta DCL o VID i PID (lekkie zapytanie JSON, bufory w PSRAM, w tym samym zadaniu co sprawdzanie aktualizacji bramki, raz na dobę). Dzięki temu bramka nie musi pytać C6, a C6 nie potrzebuje własnego klastra.
+
+### Rozpoczęcie aktualizacji
+
+1. Użytkownik klika „Aktualizuj” przy urządzeniu.
+2. Urządzenie zasilane z sieci: bramka od razu wysyła `AnnounceOTAProvider` (klaster 0x002A, polecenie 0x00): `ProviderNodeID` = węzeł C6, `VendorID` = VID bramki, `AnnouncementReason` = `UpdateAvailable` (1), `Endpoint` = 0 (endpoint klastra 0x0029 na C6).
+3. Urządzenie bateryjne z długim uśpieniem (LIT, np. BILRESA): śpi i nie odbierze polecenia. Panel prosi: „Naciśnij przycisk na pilocie”. Gdy przyjdzie zdarzenie z pilota (subskrypcja w `m2s_remote`), bramka od razu wysyła `StayActiveRequest`, a po nim `AnnounceOTAProvider`.
+
+Nie wpisujemy `DefaultOTAProviders`. Wtedy urządzenia nie aktualizują się same w nocy, tylko po kliknięciu. Do decyzji, czy kiedyś dać opcję aktualizacji automatycznych.
+
+### Budzenie urządzeń bateryjnych
+
+- Typ urządzenia: klaster ICD Management (0x0046), `FeatureMap` (bit LIT) i `OperatingMode`.
+- W czasie aktualizacji, dopóki `UpdateState` jest w stanie „Querying”, „DelayedOnQuery”, „Downloading” albo „Applying”: `StayActiveRequest` (polecenie 0x03, `StayActiveDuration` = 30000 ms) co 15 s. BILRESA obiecuje w odpowiedzi 30 s (`PromisedActiveDuration`). Następne polecenie wysyłamy po połowie obiecanego czasu.
+- Ogólny limit czasu, np. 60 minut, potem przerwanie i komunikat.
+- Przy słabej baterii (klaster Power Source, `BatPercentRemaining`) panel ostrzega przed startem. Przy BILRESA słabe baterie przerywały pobieranie na 452 bajtach.
+
+### Postęp i wynik
+
+- Subskrypcja na czas aktualizacji: atrybuty `UpdateState` (0x0002) i `UpdateStateProgress` (0x0003) klastra 0x002A.
+- Zdarzenia `StateTransition`, `DownloadError` i `VersionApplied` do dziennika (`m2s_log`) i do panelu.
+- Po restarcie urządzenia: nowy odczyt `SoftwareVersion` i porównanie z oczekiwaną wersją. To jest jedyny pewny dowód sukcesu.
+- Jedna aktualizacja naraz w całej bramce (kolejka). Tak samo robi Home Assistant.
+- Opcjonalnie powiadomienie Pushover o zakończeniu (`m2s_notify`).
+
+### Panel i konsola
+
+- Strona „Aktualizacje urządzeń”. Może to być nowa sekcja `/ota` albo osobna strona. Zawartość: stan dostawcy (sparowany, online), lista urządzeń z obecną i dostępną wersją, przycisk „Aktualizuj”, pasek postępu, ostatni błąd.
+- Konsola: `m2s ota list`, `m2s ota check`, `m2s ota start <węzeł>`, `m2s ota status`, `m2s ota stop`. Opis w [Konsola szeregowa](../informacje/konsola.md), gdy funkcja powstanie.
+- Dane diagnostyczne (`/dev/diag.txt`): węzeł dostawcy, ostatnie aktualizacje i ich wynik.
+
+### Pamięć bramki
+
+Szacunek: niewielki koszt w pamięci wewnętrznej. Polecenia i subskrypcje idą przez istniejący kontroler, a jego alokacje są w PSRAM (`CONFIG_CHIP_MEM_ALLOC_MODE_EXTERNAL`). Odpowiedzi DCL i bufory TLS trzymamy w PSRAM. Logika aktualizacji działa na stosie Matter albo w zadaniu ze stosem w PSRAM, o ile nie dotyka flash. Po wdrożeniu trzeba zmierzyć `m2s mem` i dopisać wynik w [Pamięć RAM](pamiec.md).
+
+## Rozpoznanie (etap 0)
+
+Stan na 13.12.2026. Źródła ESP-Matter z obrazu `espressif/esp-matter:release-v1.6_idf_v5.5.5` (ten sam, którym budujemy bramkę), zapytania do DCL MainNet (`https://on.dcl.csa-iot.org`).
+
+### Co jest w ESP-Matter 1.6
+
+- Przykład `examples/ota_provider` jest i buduje się na ESP-IDF 5.5.5. Używa komponentu `components/esp_matter_ota_provider` (`EspOtaProvider`, `OtaBdxSender`), który pyta DCL (`/dcl/model/versions/{vid}/{pid}` i `/dcl/model/versions/{vid}/{pid}/{wersja}`) i wysyła plik przez BDX. Lista układów przykładu nie zawiera ESP32-C6, ale to tylko domyślna lista w `CMakeLists.txt`.
+- Komponentu nie użyliśmy, bo:
+  - nie zapisuje pliku: przekazuje strumień HTTPS prosto do BDX, więc każde urządzenie pobiera plik z internetu od nowa, a zerwanie Wi-Fi w trakcie przerywa aktualizację;
+  - nie sprawdza `otaFileSize` ani `otaChecksum` i nie pomija wersji z pustym `otaUrl`;
+  - wstrzymuje odpowiedź na `QueryImage` na czas zapytań HTTPS do DCL, a urządzenie czeka na nią ok. 2 s;
+  - ma bufor 1 KB na odpowiedź JSON, a rezerwacja sesji BDX nie wygasa, jeśli urządzenie nie zacznie pobierania.
+- Z gotowych części korzystamy: węzeł i parowanie z ESP-Matter, serwer klastra 0x0029 z connectedhomeip (`OTAProviderDelegate`), sesja BDX (`bdx::Responder`, `TransferSession`, `MakeURI`), parser nagłówka pliku (`OTAImageHeaderParser`), klient HTTPS z ESP-IDF z wbudowanym zestawem certyfikatów, cJSON, konsola ESP-Matter. Układ zapytań do DCL jest wzięty z komponentu.
+
+### Odpowiedzi DCL
+
+`GET /dcl/model/versions/4476/{pid}` zwraca listę wersji (`modelVersions.softwareVersions`), a `GET /dcl/model/versions/4476/{pid}/{wersja}` szczegóły wersji (`modelVersion`). Nazwy pól potwierdzone: `softwareVersion`, `softwareVersionString`, `softwareVersionValid`, `otaUrl`, `otaFileSize`, `otaChecksum`, `otaChecksumType`, `minApplicableSoftwareVersion`, `maxApplicableSoftwareVersion`, `cdVersionNumber`, `releaseNotesUrl`. Uwaga: `otaFileSize` przychodzi jako napis (`"858117"`), nie liczba. Nieznany model albo brak wersji: HTTP 404.
+
+| Model (VID 4476 = IKEA) | PID | Wersje w DCL | Plik najnowszej |
+| --- | --- | --- | --- |
+| BILRESA scroll wheel | 32768 (0x8000) | 1.8.7 (17301511, bez `otaUrl`), 1.9.15 (17367055) | 858 117 B, dla wersji 17301509-17367054 |
+| KAJPLATS E27 WS G60 clear 470lm | 36874 (0x900A) | 1.0.28 (16777256, bez `otaUrl`), 1.1.0 (16842752) | 751 728 B, dla wersji 0-16842751 |
+| KAJPLATS GU10 WS 575lm | 36866 (0x9002) | 1.1.0 (16842752, bez `otaUrl`), 1.2.0 (16908288) | 797 428 B, dla wersji 0-16908287 |
+
+- Pliki leżą na `https://ota.matter.ikea.com/files/...`. Plik KAJPLATS E27 1.1.0 pobrany próbnie: HTTP 200 bez przekierowania, rozmiar zgodny z DCL, SHA-256 zgodna z `otaChecksum` (base64, `otaChecksumType` = 1, czyli SHA-256), nagłówek zaczyna się od `1E F1 EE 1B` (plik Matter OTA).
+- Certyfikaty: `ota.matter.ikea.com` prowadzi do GTS Root R4, `on.dcl.csa-iot.org` do Amazon Root CA 1. Oba są w zestawie certyfikatów ESP-IDF, którego używa dostawca.
+- Rozmiar pliku BILRESA w DCL (858 117 B) różni się od podanego w zgłoszeniu Home Assistant (858 020 B). Dostawca porównuje z DCL.
+- Wpisy z pustym `otaUrl` występują w DCL, więc dostawca je pomija (bierze najnowszą wersję z `softwareVersionValid` i niepustym `otaUrl`, dla której wersja urządzenia mieści się w zakresie).
+
+### Co jest sprawdzone
+
+| Co | Jak | Stan |
+| --- | --- | --- |
+| Budowa `ota-provider` dla obu płytek, obrazy scalone | `scripts/build-ota-provider.sh` | sprawdzone (lokalnie) |
+| Pola i ścieżki DCL, pliki IKEA, suma SHA-256 | zapytania `curl` | sprawdzone |
+| Brak testowego PAA w DCL MainNet | zapytanie `dcl/pki` | sprawdzone |
+| Pusta lista podmiotów w ACL | kod connectedhomeip | sprawdzone w kodzie, niesprawdzone na sprzęcie |
+| Start, Wi-Fi, BLE, parowanie, antena XIAO | | niesprawdzone na sprzęcie |
+| `QueryImage`, pobieranie do partycji, BDX | | niesprawdzone na sprzęcie |
+| Wgrywanie ze strony wgrywania | | niesprawdzone na sprzęcie |
+
+## Etapy
+
+Każdy etap kończy się sprawdzeniem na sprzęcie.
+
+| Etap | Zakres | Gotowe, gdy | Stan |
+| --- | --- | --- | --- |
+| 0. Rozpoznanie | przykład dostawcy w ESP-Matter 1.6, zapytanie do DCL o BILRESA i żarówkę IKEA, rozmiary plików | wiadomo, z czego budujemy i ile flash trzeba na C6 | zrobione 13.12.2026 ([Rozpoznanie](#rozpoznanie-etap-0)) |
+| 1. Dostawca na C6 | `ota-provider/` buduje się i startuje, Wi-Fi, ogłoszenie do parowania | C6 sparowany przez `chip-tool` albo bramkę | firmware napisany, budowa przechodzi lokalnie (krok w workflow `firmware` dodany, jeszcze nie uruchomiony); **niesprawdzone na sprzęcie** |
+| 2. Ręczna aktualizacja | bramka: zapis ACL na C6, `m2s ota start` wysyła `AnnounceOTAProvider` | żarówka zasilana z sieci aktualizuje się, nowa wersja widoczna w `m2s info` | nie zaczęte |
+| 3. Postęp | subskrypcja `UpdateState` i zdarzeń, `m2s ota status`, kolejka | postęp i błędy widać na konsoli, druga aktualizacja czeka na pierwszą | nie zaczęte |
+| 4. Urządzenia bateryjne | wykrycie LIT, start po naciśnięciu przycisku, `StayActiveRequest` | BILRESA aktualizuje się do końca | nie zaczęte |
+| 5. Panel i wydanie | strona w panelu, wersje z DCL, kopia zapasowa, dokumentacja w „Instrukcji”, wgrywanie C6 ze strony wgrywania | funkcja opisana i dostępna dla użytkowników | zrobione tylko wgrywanie C6 ze strony (sekcja z ostrzeżeniem „w przygotowaniu”, pliki w wydaniu); wgrywanie niesprawdzone na płytce |
+
+## Ryzyka i otwarte pytania
+
+- **Własny kod dostawcy.** Przykład z ESP-Matter był za słaby (patrz [Rozpoznanie](#rozpoznanie-etap-0)), więc logika `QueryImage`, pobieranie i BDX z partycji są napisane od nowa na bazie `OTAProviderDelegate` i `bdx::Responder`. Nic z tego nie działało jeszcze na płytce.
+- **Pamięć RAM C6.** Statycznie zajęte 228 KB z 452 KB (raport `idf.py size`). Ile zostaje na stercie przy Wi-Fi, Matter i połączeniu TLS w trakcie pobierania, trzeba zmierzyć na płytce.
+- **Producenci spoza DCL.** Urządzenia, których producent nie publikuje `otaUrl`, nie dostaną aktualizacji tą drogą. Panel powinien to mówić wprost („producent nie udostępnia aktualizacji w DCL”).
+- **Rozmiar plików.** Na XIAO C6 plik większy niż 1600 KB się nie zmieści (DevKitC: 3392 KB). Dostawca odrzuca taki plik przed pobraniem (komunikat na konsoli, potem `NotAvailable`). Panel powinien to sprawdzić przed startem (`otaFileSize` z DCL), ale nie zna płytki dostawcy: C6 musiałby ją podawać (np. w `NodeLabel`).
+- **Czas.** Urządzenia bateryjne pobierają plik przez Thread wolno, BILRESA (858 KB) może zająć kilkanaście minut lub więcej. Przerwanie łączności zaczyna pobieranie od zera.
+- **Znane problemy BILRESA:** przerwanie na 452 bajtach przy słabych bateriach, nieudane wgrywanie po pobraniu. Pomagały świeże baterie alkaliczne, pilot blisko routera granicznego i wyjęcie baterii na 30 s. Uwzględnić w komunikatach panelu.
+- **Bezpieczeństwo.** Urządzenie samo sprawdza podpis pliku, więc zły plik nie zostanie wgrany. Sumę z DCL i tak sprawdzamy na C6, żeby nie wysyłać uszkodzonego pliku.
+- **Dostępność C6.** Gdy C6 jest offline, panel blokuje „Aktualizuj” i pokazuje stan dostawcy.
+
+## Źródła
+
+- [ha-bilresa-updater](https://github.com/CaelanBorowiec/ha-bilresa-updater): budzenie BILRESA przez `StayActiveRequest` w czasie OTA.
+- [home-assistant/core#182955](https://github.com/home-assistant/core/issues/182955): BILRESA 1.9.15 z DCL, błąd na 452 bajtach, rozmiar pliku 858020 B (DCL podaje 858117 B), VID 4476, PID 32768.
+- [Wątek na forum Home Assistant](https://community.home-assistant.io/t/ikea-1-9-15-update-for-bilresa-fails/1009674?page=2): obejścia przy nieudanych aktualizacjach BILRESA.

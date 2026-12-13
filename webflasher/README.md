@@ -3,6 +3,7 @@
 Statyczna strona (ESP Web Tools, Web Serial), publicznie pod adresem <https://matter2supla-esp.zjawa.tech>. Wgrywa:
 1. radio Thread `ot_rcp` na **ESP32-C5** albo **ESP32-C6** (przykład z ESP-IDF z dopisanym banerem na konsoli, wariant UART 460800 bodów; C5 na domyślnych pinach UART0: RX = GPIO12, TX = GPIO11, C6 na RX = GPIO23, TX = GPIO22 ustawionych opcjami przykładu, bo domyślne bywają zajęte przez mostek USB-UART; na C6 sprawdzone 10.12.2026 parowanie gniazdka Thread i jego raporty); ESP Web Tools wybiera obraz według rozpoznanego układu; obraz C6 rozpoznaje płytkę Seeed Studio XIAO ESP32-C6 i włącza jej antenę na płytce, a dla XIAO C6 z anteną w gnieździe u.FL jest osobny obraz wybierany w kroku 1 strony (pole „Antena radia”, `manifest-radio-xiao-ext.json`),
 2. firmware bramki na **ESP32-S3** (scalony obraz od adresu 0): osobny przycisk i manifest dla ESP32-S3-DevKitC-1 N16R8 (`manifest-gateway.json`) i dla XIAO ESP32-S3 (`manifest-gateway-xiao.json`), bo ESP Web Tools rozpoznaje tylko rodzinę układu, a nie płytkę. Przycisk XIAO znika, gdy wydanie nie zawiera obrazu XIAO.
+3. opcjonalnie moduł aktualizacji urządzeń Matter (dostawca OTA) na osobnym **ESP32-C6**: funkcja w przygotowaniu, patrz [Moduł aktualizacji urządzeń](#moduł-aktualizacji-urządzeń-esp32-c6-opcjonalny).
 
 Strona służy tylko do **pierwszego wgrania**. Późniejsze wersje bramka pobiera z wydań GitHub po kliknięciu w panelu (`/ota`), a nie z tej strony; patrz [docs/instrukcja/aktualizacje.md](../docs/instrukcja/aktualizacje.md).
 
@@ -40,6 +41,15 @@ Na serwerze robi to sam `auto-update.sh` uruchamiany z crona: pobiera mały plik
 Skrypt aktualizuje tylko firmware bramki. Zmiany samej strony (`site/`) i radia (`build-rcp.sh`) wdraża się osobno. Wybraliśmy crona zamiast webhooka z GitHub Actions, bo nie wymaga sekretu w repozytorium ani wystawionego na świat adresu, który uruchamia skrypt na serwerze; ceną jest opóźnienie do 3 godzin po wydaniu.
 
 Wersja ESP-IDF, z której powstało radio, jest widoczna na stronie obok przycisku i w `firmware/idf-version.txt` w obrazie.
+
+## Moduł aktualizacji urządzeń (ESP32-C6, opcjonalny)
+
+Sekcja „Moduł aktualizacji urządzeń (opcjonalny)” na zakładce „Instalacja”, pod krokami. Wgrywa dostawcę OTA (`ota-provider/` w repo, plan: [docs/dla-programistow/ota-urzadzen.md](../docs/dla-programistow/ota-urzadzen.md)) na trzecią płytkę ESP32-C6. Bramka tej funkcji jeszcze nie obsługuje, a moduł nie był sprawdzony na sprzęcie, więc sekcja ma oznaczenie „w przygotowaniu”, ostrzeżenie, że to nie jest radio Thread (to też ESP32-C6), i przyciski ukryte za polem do zaznaczenia.
+
+- Obrazy: `ota-provider-esp32c6.bin` (ESP32-C6-DevKitC-1 N8, 8 MB) i `ota-provider-esp32c6-xiao.bin` (XIAO ESP32-C6, 4 MB), scalone od adresu 0. Pochodzą z wydania GitHub (workflow `firmware` buduje je razem z bramką, `scripts/build-ota-provider.sh`).
+- `fetch-release.sh` pobiera je, gdy są w `SHA256SUMS` wydania, sprawdza sumy i zapisuje `manifest-ota-provider.json` oraz `manifest-ota-provider-xiao.json` (`chipFamily` ESP32-C6) w `gateway-firmware/`. Wydanie bez tych plików usuwa stare obrazy i manifesty dostawcy. `prepare-gateway-firmware.sh` robi to samo z `../out/ota-provider/` (inny katalog: `M2S_OTA_PROVIDER_DIR`).
+- Sekcja jest ukryta, dopóki nie ma `gateway/manifest-ota-provider.json` (`esp.js`). Przycisk XIAO znika, gdy brak jego manifestu.
+- Wdrożenie: nowe `site/index.html`, `site/esp.js`, `site/style.css`, `fetch-release.sh` i `prepare-gateway-firmware.sh`, potem przebudowa obrazu (`docker compose up -d --build`). Sekcja pojawi się dopiero po wydaniu z obrazami dostawcy i `fetch-release.sh` (ręcznie albo przez `auto-update.sh`). Konfiguracja nginx się nie zmienia (pliki leżą obok firmware bramki).
 
 ## Strony
 

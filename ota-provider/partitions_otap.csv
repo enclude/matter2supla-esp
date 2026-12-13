@@ -1,0 +1,12 @@
+# Dostawca OTA, ESP32-C6-DevKitC-1 N8 (flash 8 MB): dwa sloty aplikacji po 2,25 MB (miejsce na OTA samego dostawcy w przyszłości)
+# i 3,31 MB na plik aktualizacji urządzenia. Początek tabeli (nvs, otadata, phy_init, ota_0) jest taki sam jak w
+# partitions_otap_xiao.csv, bo aplikacja i plik flash_args są wspólne.
+# Plik leży w partycji "otafile" (dane, podtyp własny 0x40); aplikacja szuka jej po nazwie.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x10000
+otadata,  data, ota,     0x19000,  0x2000
+phy_init, data, phy,     0x1b000,  0x1000
+ota_0,    app,  ota_0,   0x20000,  0x240000
+ota_1,    app,  ota_1,   0x260000, 0x240000
+otafile,  data, 0x40,    0x4A0000, 0x350000
+coredump, data, coredump,0x7F0000, 0x10000
