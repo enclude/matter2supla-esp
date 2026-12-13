@@ -35,7 +35,7 @@ Kolumna „Po anonimizacji” mówi, co z danej sekcji zostaje w wysyłanej wers
 
 | Sekcja `diag.txt` | Zawartość | Po anonimizacji |
 | --- | --- | --- |
-| nagłówek | wersja firmware, data i godzina budowy, wersja ESP-IDF, partycja; czas pracy i przyczyna startu; wolna pamięć; zapas stosu serwera WWW; Wi-Fi: siła sygnału i kanał (bez nazwy sieci); Thread: rola, kanał, RLOC16; wersja firmware radia z modelem płytki; kod stanu SUPLA i liczba kanałów; stan licznika bramek (bez identyfikatora) | bez zmian |
+| nagłówek | wersja firmware, data i godzina budowy, wersja ESP-IDF, partycja; czas pracy i przyczyna startu; zegar bramki (data i godzina, czas letni albo zimowy, źródło: NTP albo serwer SUPLA, strefa) albo informacja, że jest nieustawiony; wolna pamięć; zapas stosu serwera WWW; Wi-Fi: siła sygnału i kanał (bez nazwy sieci); Thread: rola, kanał, RLOC16; wersja firmware radia z modelem płytki; kod stanu SUPLA i liczba kanałów; stan licznika bramek (bez identyfikatora) | bez zmian |
 | Starty | do 16 ostatnich startów: przyczyna resetu, czy było Wi-Fi, czas pracy, siła sygnału, liczba i powód rozłączeń Wi-Fi | bez zmian |
 | Pamięć | zadania systemu (nazwa, stos, zapas) i rozkład sterty wewnętrznej | bez zmian |
 | Kanały SUPLA | numer kanału, rodzaj, numer węzła, endpoint, znacznik „odłączony”, nazwa z panelu, nazwa początkowa wysłana do SUPLA w bieżącym starcie, bieżący stan (online lub offline, wartości, dla licznika energii także pomiary, których urządzenie nie podało) | nazwa zastąpiona, reszta zostaje |
@@ -43,7 +43,7 @@ Kolumna „Po anonimizacji” mówi, co z danej sekcji zostaje w wysyłanej wers
 | Aktualizacje urządzeń (dostawca OTA) | numer węzła dostawcy, czy jest online, stan uprawnień (ACL) z ewentualnym błędem, wersja programu dostawcy; bieżąca aktualizacja (węzeł, producent i model, etap, stan urządzenia, postęp, opis, numer próby i powód porażki poprzedniej), kolejka (ponowienia z numerem próby, czas do startu, czekanie na urządzenie offline) i ostatnie wyniki od startu bramki z liczbą prób; czas ostatniego sprawdzenia rejestru DCL i odpowiedzi dla modeli (VID/PID, kod HTTP, wersje z rozmiarem pliku i zakresem); dla każdego urządzenia numer wersji, znacznik LIT i zasilania z baterii, stan aktualizacji | bez zmian |
 | Grupy świateł | rodzaj grupy i lista żarówek (węzeł/endpoint) | bez zmian |
 | Piloty | rodzaj, numer węzła, liczba endpointów, bateria, stan połączenia, nazwa; gesty z przypisanym kanałem i akcją | nazwa zastąpiona, reszta zostaje |
-| Reguły czujników, Reguły progowe | kanał źródłowy, zdarzenie albo pomiar z progiem i czasem, kanał docelowy, akcja, warunek, czy włączona | bez zmian |
+| Reguły czujników, Reguły progowe | kanał źródłowy, zdarzenie albo pomiar z progiem i czasem, kanał docelowy, akcja, warunek, okno godzinowe (z numerem rekordu), czy włączona | bez zmian |
 | Powiadomienia (Pushover) | czy dane konta są wpisane (same klucze nie są wypisywane), czy włączone, maska zdarzeń bramki, progi niedostępności i baterii; liczniki wysyłek; wynik ostatniej wysyłki (kod HTTP i komunikat błędu); reguły: źródło (nazwa kanału albo pilota), priorytet, własny tekst | nazwy i własne teksty zastąpione, reszta zostaje |
 | Mapa sieci Thread | ostatnia zebrana mapa: routery (RLOC16, numer węzła, siła sygnału, jakość łączy) i urządzenia podrzędne (RLOC16, rodzic, jakość, zasilanie, numer węzła) | bez zmian |
 | Ostatnia awaria | z zapisu `coredump`: nazwa zadania, adres i przyczyna błędu, ślad stosu, początek skrótu pliku ELF | bez zmian |

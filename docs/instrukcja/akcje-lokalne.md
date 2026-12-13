@@ -51,18 +51,48 @@ Na tej samej stronie `/akcje`, w sekcji „Czujniki i kanały wirtualne”, zmia
 - Jeśli urządzenie docelowe jest w tej chwili niedostępne (np. przez pierwsze 70-100 s po restarcie bramki), bramka ponawia akcję co 5 s przez 2 minuty. Kolejna zmiana stanu tego samego czujnika anuluje czekające akcje. Piloty nie mają ponawiania: spóźnione wykonanie naciśnięcia byłoby zaskoczeniem.
 - Reguły działają bez internetu i wykonują tylko akcje na kanałach. Powiadomienie na telefon (także o progu pomiaru oraz o urządzeniu niedostępnym) wysyła osobna funkcja: [Powiadomienia (Pushover)](powiadomienia.md). Akcje wyzwalane progiem pomiaru, także z czasem trwania, opisuje rozdział [Akcje z progów pomiarów](#akcje-z-progów-pomiarów).
 - **Warunek.** Nowa reguła może mieć warunek „tylko gdy”: wskazany czujnik albo kanał wirtualny musi być w wybranym stanie w chwili zdarzenia, np. „wykryto ruch -> włącz światło, tylko gdy tryb nocny: włączony”. Kanał warunku musi być inny niż źródło i cel. Gdy kanał warunku nie ma jeszcze danych (czujnik tuż po starcie bramki), warunek jest niespełniony. Przycisk „Wykonaj” pomija warunek. Akcje pilotów warunków nie mają.
+- **Okno godzinowe.** Reguła może działać tylko w wybranych godzinach i dniach tygodnia, np. 22:00-6:00: [Akcja tylko w wybranych godzinach](#akcja-tylko-w-wybranych-godzinach). Akcje pilotów okien nie mają (naciśnięcie przycisku jest zawsze świadome).
 
 ### Akcja tylko w wybranych godzinach
 
-Reguły bramki nie znają godziny: nie ma w nich harmonogramu ani okna czasowego. Okno czasowe daje [przełącznik wirtualny](#kanały-wirtualne) włączany i wyłączany harmonogramem SUPLA i użyty jako warunek reguły. Przykład „ruch -> światło tylko w nocy”:
+Każda reguła czujnika i każda [reguła progowa](#akcje-z-progów-pomiarów) może mieć własne **okno godzinowe**: zadziała tylko wtedy, gdy zdarzenie przypada w podanych godzinach, opcjonalnie w wybrane dni tygodnia. Godzin pilnuje sama bramka, według własnego zegara, więc okno działa bez serwera SUPLA i bez internetu (zegar musi się jednak raz ustawić po włączeniu zasilania, zob. [niżej](#zegar-bramki)). Przykład „ruch -> światło tylko w nocy”:
+
+1. Na stronie `/akcje`, w sekcji „Czujniki i kanały wirtualne”, wybierz w formularzu „Nowa reguła” czujnik ruchu, „wykryto ruch”, żarówkę i „włącz”.
+2. W polach „w godzinach od” i „do” wpisz 22:00 i 6:00. Dni zostaw wszystkie zaznaczone (codziennie) albo odznacz te, w które reguła ma nie działać.
+3. „Dodaj regułę”. Lista reguł pokazuje przy niej „tylko w godzinach 22:00-6:00, codziennie” i czy teraz trwa okno.
+
+!!! warning "Stan sprawdzenia"
+    Sprawdzone na bramce (13.12.2026, czas zimowy): zegar z NTP w czasie polskim, dodanie reguły z oknem, zmiana godzin i dni, „Bez okna”, reguła z przełącznika wirtualnego pominięta poza oknem i wykonana w oknie (także w oknie przez północ). **Niesprawdzone na sprzęcie:** okna reguł progowych, reguły z fizycznego czujnika ruchu, czas letni i noc zmiany czasu, zegar z serwera SUPLA bez NTP, zachowanie przy nieustawionym zegarze, odtworzenie kopii zapasowej z oknami, polecenia konsoli. Logika „czy chwila mieści się w oknie” (okno przez północ, dni tygodnia, granice) jest sprawdzona testem na komputerze.
+
+- **Okno.** Godzina „od” należy do okna, godzina „do” już nie: reguła z oknem 22:00-6:00 zadziała o 22:00 i o 5:59, a o 6:00 już nie. Okno może przechodzić przez północ. Dokładność: minuta.
+- **Dni tygodnia** dotyczą dnia, w którym okno się **zaczyna**. Okno „22:00-6:00, pn-pt” obejmuje noc z piątku na sobotę do 6:00, a nie obejmuje poniedziałku od północy do 6:00 (ta część należy do niedzieli).
+- **Cała doba w wybrane dni.** Puste godziny i tylko część dni zaznaczonych, np. sobota i niedziela, oznacza „całą dobę w te dni” (od północy do północy). Te same godziny w obu polach, np. 8:00-8:00, oznaczają 24 godziny od tej godziny.
+- **Bez okna.** Puste godziny i wszystkie dni zaznaczone: reguła działa zawsze, jak dotąd. Okno istniejącej reguły zmienia się bez jej usuwania: pod regułą rozwiń „dodaj okno godzinowe” albo „zmień okno godzinowe”, popraw godziny i dni, „Zapisz godziny”; „Bez okna” usuwa okno.
+- **Okno ogranicza chwilę zdarzenia.** Liczy się chwila, w której czujnik zmienił stan. Zdarzenie poza oknem jest pomijane, nie odkładane: ruch o 21:50 nie włączy światła o 22:00. Warunek „tylko gdy” i okno muszą być spełnione jednocześnie.
+- **Gaszenie po końcu okna.** Druga reguła „ruch ustał -> wyłącz” z tym samym oknem nie zgasi światła, jeśli ruch ustał po 6:00 (zdarzenie jest już poza oknem). Rozwiązania: reguła gasząca bez okna (zgasi też światło włączone ręcznie w dzień po każdym ruchu) albo z oknem sięgającym trochę dalej, np. 22:00-6:30.
+- **Ta sama reguła w kilku oknach.** Reguły różniące się tylko oknem są osobnymi regułami, np. „ruch -> włącz” 6:00-8:00 i druga 17:00-23:00.
+- Przycisk „Wykonaj” pomija okno (tak jak warunek). Gdy urządzenie docelowe było niedostępne, ponawianie akcji zdarzenia z okna trwa swoje 2 minuty także po końcu okna.
+- Czas zmienia się na letni i zimowy sam. W noc zmiany czasu godziny 2:00-3:00 nie ma (marzec) albo jest dwa razy (październik); okno liczy się według wskazania zegara.
+
+#### Zegar bramki
+
+Bramka bierze czas z internetu (serwer NTP `pool.ntp.org`), a gdy ten nie odpowiada, z serwera SUPLA (np. własny serwer SUPLA w sieci lokalnej bez internetu). Strefa czasowa jest stała: **czas polski** (środkowoeuropejski, letni od ostatniej niedzieli marca do ostatniej niedzieli października). Innej strefy bramka nie obsługuje.
+
+- Bieżący czas bramki i jego źródło widać na stronie `/akcje`, nad listą reguł („Czas bramki: ...”), a także w [danych diagnostycznych](../informacje/dane-diagnostyczne.md) i w poleceniu konsoli `m2s rule`.
+- **Zegar nieustawiony.** Po włączeniu zasilania bramka nie zna godziny, dopóki nie połączy się z serwerem NTP albo z serwerem SUPLA. Do tego czasu **reguły z oknem godzinowym nie działają** (bezpieczniej niż działać o każdej porze); reguły bez okna działają normalnie. Panel pokazuje wtedy czerwony komunikat „Zegar bramki nieustawiony”, a przy regułach z oknem „zegar bramki nieustawiony: reguła nie zadziała”.
+- Raz ustawiony zegar chodzi dalej bez internetu; bramka synchronizuje go z NTP co godzinę, gdy internet jest. Po restarcie programowym (np. po aktualizacji) zegar może zostać zachowany (panel pokazuje wtedy źródło „zegar sprzed restartu”); po odłączeniu zasilania trzeba poczekać na synchronizację.
+- Czas z serwera SUPLA to czas lokalny ustawiony w koncie SUPLA Cloud. Bramka przyjmuje go tylko wtedy, gdy NTP jeszcze nie odpowiedział, i zakłada, że konto ma strefę polską.
+
+#### Okno sterowane z SUPLA (alternatywa)
+
+Gdy godziny mają się zmieniać według wschodu i zachodu słońca (tego bramka nie liczy) albo mają je ustawiać harmonogramy i sceny SUPLA, warunkiem reguły może być [przełącznik wirtualny](#kanały-wirtualne) włączany i wyłączany z SUPLA:
 
 1. W zakładce „Zaawansowane”, w sekcji „Kanały wirtualne”, dodaj przełącznik, np. „noc”. Bramka się zrestartuje, a w SUPLA pojawi się nowy kanał (przekaźnik).
-2. W SUPLA Cloud dodaj dla tego kanału harmonogram: włącz o 22:00, wyłącz o 6:00.
-3. Na stronie `/akcje`, w sekcji „Czujniki i kanały wirtualne”, dodaj regułę: czujnik ruchu „wykryto ruch” -> żarówka „włącz”, tylko gdy „noc: włączony”.
-4. Do gaszenia dodaj drugą regułę „ruch ustał” -> żarówka „wyłącz”. Z tym samym warunkiem nie zgasi światła, które świeciło w chwili końca okna (o 6:00 warunek jest już niespełniony); bez warunku zgasi światło po każdym ruchu, także włączone ręcznie w dzień.
+2. W SUPLA Cloud dodaj dla tego kanału harmonogram, np. włącz o zachodzie słońca, wyłącz o wschodzie.
+3. Na stronie `/akcje` dodaj regułę: czujnik ruchu „wykryto ruch” -> żarówka „włącz”, tylko gdy „noc: włączony”.
 
-- Godzin pilnuje serwer SUPLA, nie bramka. Gdy w chwili przełączenia z harmonogramu bramka nie ma połączenia z SUPLA, przełącznik zostaje w poprzednim stanie do następnego przełączenia. Same reguły działają bez internetu.
-- Ten sam warunek działa w [regułach progowych](#akcje-z-progów-pomiarów).
+- Godzin pilnuje wtedy serwer SUPLA, nie bramka. Gdy w chwili przełączenia z harmonogramu bramka nie ma połączenia z SUPLA, przełącznik zostaje w poprzednim stanie do następnego przełączenia. Same reguły działają bez internetu.
+- Problem z gaszeniem po końcu okna jest taki sam jak przy oknie godzinowym: reguła „ruch ustał -> wyłącz” z tym samym warunkiem nie zgasi światła po wyłączeniu przełącznika.
 - Stan sprawdzenia: sterowanie przełącznikiem wirtualnym z SUPLA (także harmonogramem) i reguły z czujnika ruchu nie są jeszcze sprawdzone na sprzęcie (zob. [Kanały wirtualne](#kanały-wirtualne)).
 
 ## Akcje z progów pomiarów
@@ -81,16 +111,17 @@ Na stronie `/akcje`, w sekcji „Progi pomiarów”, pomiarowi kanału można pr
 | czujnik temperatury | temperatura (°C) |
 | czujnik CO2, czujnik pyłu | CO2 (ppm), pył PM2.5 (µg/m³) |
 
-Regułę składa się z: kanału i wielkości, kierunku („powyżej” albo „poniżej”), progu, czasu trwania w minutach, kanału docelowego, akcji i opcjonalnego warunku. Próg wpisuje się w jednostkach wielkości, z przecinkiem albo kropką (np. `5`, `2000,5`, `0,25`).
+Regułę składa się z: kanału i wielkości, kierunku („powyżej” albo „poniżej”), progu, czasu trwania w minutach, kanału docelowego, akcji, opcjonalnego warunku i opcjonalnego okna godzinowego. Próg wpisuje się w jednostkach wielkości, z przecinkiem albo kropką (np. `5`, `2000,5`, `0,25`).
 
 - **Przejście przez próg.** Reguła działa raz, w chwili gdy wartość przejdzie przez próg. Ponownie zadziała dopiero wtedy, gdy wartość wróci za próg z zapasem (histereza, tabela niżej) i przekroczy go jeszcze raz.
 - **Punkt odniesienia.** Pierwszy pomiar po starcie bramki, po dodaniu reguły albo po jej włączeniu jest tylko punktem odniesienia. Jeśli wartość już wtedy jest za progiem, reguła nie zadziała, dopóki wartość nie wróci za histerezę i nie przekroczy progu ponownie. Restart bramki niczego nie przełącza.
 - **Czas trwania („przez ile minut”).** Puste pole albo 0 oznacza „od razu”. Z czasem 1-240 min reguła zadziała dopiero, gdy wartość jest za progiem nieprzerwanie przez ten czas. Jeden odczyt po drugiej stronie progu zeruje odliczanie (tu histereza nie obowiązuje). Lista reguł pokazuje, ile zostało do zadziałania.
 - **Brak pomiaru.** Gdy urządzenie nie odpowiada albo nie przysłało jeszcze danej wielkości, reguła niczego nie wykonuje, a odliczanie czasu trwania jest zerowane: po powrocie pomiaru liczy się od nowa. Reguła, która już zadziałała, zostaje w tym stanie. Reguła bez czasu trwania zadziała po powrocie pomiaru, jeśli wartość jest wtedy za progiem, a przed przerwą nie była.
 - **Warunek „tylko gdy”** działa jak w regułach czujników, ale jest sprawdzany w chwili, gdy reguła ma zadziałać (po upływie czasu trwania). Gdy jest wtedy niespełniony, akcja przepada; reguła zadziała przy następnym przejściu przez próg.
+- **Okno godzinowe** działa jak w [regułach czujników](#akcja-tylko-w-wybranych-godzinach) i, jak warunek, jest sprawdzane w chwili, gdy reguła ma zadziałać: przy czasie trwania po jego upływie, nie na początku odliczania. Przykład: „moc poniżej 5 W przez 3 min, w godzinach 8:00-22:00” - spadek o 21:58 da zadziałanie o 22:01, czyli poza oknem, więc akcja przepada. Przejście przez próg poza oknem nie jest odkładane: jeśli o 6:00 (początek okna) wartość nadal jest za progiem, reguła nie zadziała, dopóki wartość nie wróci za histerezę i nie przekroczy progu ponownie.
 - Bramka sprawdza progi co sekundę. Liczy się ostatnia wartość zgłoszona przez urządzenie, a urządzenie zgłasza pomiary we własnym rytmie, więc krótki skok mocy między dwoma zgłoszeniami może zostać niezauważony.
 - Gdy urządzenie docelowe jest niedostępne, bramka ponawia akcję co 5 s przez 2 minuty, jak w regułach czujników. Powrót wartości za histerezę anuluje czekającą akcję.
-- Regułę można wyłączyć bez usuwania i wykonać na próbę przyciskiem „Wykonaj” (pomija próg, czas i warunek). Reguła, której kanał źródłowy, docelowy albo kanał warunku został odłączony, jest nieaktywna.
+- Regułę można wyłączyć bez usuwania i wykonać na próbę przyciskiem „Wykonaj” (pomija próg, czas, warunek i okno godzinowe). Reguła, której kanał źródłowy, docelowy albo kanał warunku został odłączony, jest nieaktywna.
 - Reguł progowych może być do 16. Są osobną listą, niezależną od 32 reguł czujników, i trafiają do [kopii zapasowej](kopia-zapasowa.md).
 - Reguła progowa i [powiadomienie o progu](powiadomienia.md#reguły) są niezależne: żeby gniazdko się wyłączyło i przyszło powiadomienie, dodaj obie.
 - Uwaga na sprzężenie: reguła „moc powyżej progu -> wyłącz to samo gniazdko” wyłączy odbiornik i nie włączy go z powrotem. Dwie reguły, z których jedna włącza, a druga wyłącza to samo gniazdko według jego własnej mocy, mogą przełączać je w kółko.

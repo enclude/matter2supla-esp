@@ -12,6 +12,7 @@
 #include <nvs.h>
 #include <string.h>
 
+#include "m2s_clock.h"
 #include "m2s_notify.h"
 #include "m2s_remote.h"
 #include "m2s_supla.h"
@@ -22,6 +23,11 @@ static const char* TAG = "m2s_rules";
 static const char kNs[] = "m2s";
 static const char kKey[] = "rules";
 static const char kLevelKey[] = "lrules";
+// Okna godzinowe: osobne bloby z rekordami RuleWindow (8 B). Reguła wskazuje swój rekord numerem + 1 (SensorRule::window,
+// LevelRule::window), więc przestawianie i usuwanie reguł (także w edytorze kopii zapasowej) nie rozjeżdża okien. Rekord, którego
+// żadna reguła nie wskazuje, jest wolny; zapis zeruje wolne rekordy i obcina blob za ostatnim używanym.
+static const char kWinKey[] = "rwin";
+static const char kLevelWinKey[] = "lwin";
 constexpr int kStep = 10;           // krok akcji krokowych (jaśniej, ciemniej, biel) w procentach
 constexpr uint32_t kPollMs = 50;
 // Akcja, której nie dało się wykonać (urządzenie docelowe chwilowo niedostępne, np. tuż po restarcie bramki), jest ponawiana.
@@ -29,8 +35,14 @@ constexpr uint32_t kRetryEveryMs = 5000;
 constexpr uint32_t kRetryForMs = 120000;
 constexpr uint32_t kLevelPollMs = 1000;  // progi pomiarów: sprawdzane co sekundę
 
+static_assert(sizeof(SensorRule) == 8, "SensorRule jest zapisywana w NVS");
+static_assert(kMaxLevelRules <= kMaxSensorRules, "tablica used w save_windows");
 static SensorRule g_rules[kMaxSensorRules];
 static int g_rule_count = 0;
+static RuleWindow g_rwin[kMaxSensorRules];  // okna reguł czujników (rekordy bloba "rwin")
+static int g_rwin_n = 0;                    // liczba rekordów w blobie
+static RuleWindow g_lwin[kMaxLevelRules];   // okna reguł progowych (blob "lwin")
+static int g_lwin_n = 0;
 static uint32_t g_fired_ms[kMaxSensorRules] = {};
 static bool g_fired[kMaxSensorRules] = {};
 // Blokada rejestru reguł: zadanie SUPLA, serwer WWW i konsola. Akcje wykonujemy poza nią.
@@ -67,10 +79,85 @@ struct Lock {
   ~Lock() { if (g_lock) xSemaphoreGive(g_lock); }
 };
 
+// ---- okna godzinowe (wspólne dla obu list) ---------------------------------------------------------------------------------
+
+// Okno wskazane przez regułę (ref = numer rekordu + 1). false = reguła bez okna. Numer poza blobem: okno z days = 0 (uszkodzone).
+static bool window_lookup(uint8_t ref, const RuleWindow* table, int n, RuleWindow* out) {
+  if (ref == 0) return false;
+  *out = ref <= n ? table[ref - 1] : RuleWindow{};
+  return true;
+}
+
+// Okno do porównań duplikatów: zera = bez okna.
+static RuleWindow window_key(uint8_t ref, const RuleWindow* table, int n) {
+  RuleWindow w = {};
+  window_lookup(ref, table, n, &w);
+  return w;
+}
+
+static bool same_window(const RuleWindow& a, const RuleWindow& b) { return a.from == b.from && a.to == b.to && a.days == b.days; }
+
+static RuleWindow window_clean(const RuleWindow& w) {
+  RuleWindow c = {};
+  c.from = w.from;
+  c.to = w.to;
+  c.days = w.days;
+  return c;
+}
+
+// Pierwszy rekord okna, którego nie wskazuje żadna reguła (poza regułą skip). -1 = brak (nie zdarza się: rekordów jest tyle co reguł).
+template <typename R>
+static int window_free_slot(const R* rules, int count, int skip, int max) {
+  for (int slot = 0; slot < max; slot++) {
+    bool used = false;
+    for (int i = 0; i < count && !used; i++) used = i != skip && rules[i].window == slot + 1;
+    if (!used) return slot;
+  }
+  return -1;
+}
+
+// Zapis bloba okien w otwartym uchwycie (bez commit): wolne rekordy zerowane, blob obcięty za ostatnim używanym, pusty = skasowany.
+template <typename R>
+static esp_err_t save_windows(nvs_handle_t h, const char* key, const R* rules, int count, RuleWindow* table, int max, int* n) {
+  bool used[kMaxSensorRules] = {};
+  int need = 0;
+  for (int i = 0; i < count; i++) {
+    const int ref = rules[i].window;
+    if (ref < 1 || ref > max) continue;
+    used[ref - 1] = true;
+    if (ref > need) need = ref;
+  }
+  for (int i = 0; i < max; i++)
+    if (!used[i]) table[i] = RuleWindow{};
+  *n = need;
+  const esp_err_t err = need > 0 ? nvs_set_blob(h, key, table, need * sizeof(RuleWindow)) : nvs_erase_key(h, key);
+  return err == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : err;
+}
+
+int window_allows_now(const RuleWindow* win) {
+  if (!win) return 1;
+  if (!window_valid(*win)) return -1;
+  struct tm t = {};
+  if (!clock_local(&t)) return -1;
+  return window_contains(*win, (t.tm_wday + 6) % 7, t.tm_hour * 60 + t.tm_min) ? 1 : 0;
+}
+
+// Okno reguły dopuszcza ją teraz (wołane pod blokadą w chwili zdarzenia). Reguła bez okna: zawsze.
+static bool rule_window_open(uint8_t ref, const RuleWindow* table, int n, const char* what, int index) {
+  RuleWindow w;
+  if (!window_lookup(ref, table, n, &w)) return true;
+  const int ok = window_allows_now(&w);
+  if (ok == 1) return true;
+  ESP_LOGI(TAG, "%s %d: %s", what, index, ok == 0 ? "poza oknem godzinowym" : (window_valid(w) ? "zegar bramki nieustawiony (okno godzinowe)" : "okno godzinowe uszkodzone"));
+  return false;
+}
+
+// Reguły i ich okna zapisywane razem, jednym commit.
 static bool save() {
   nvs_handle_t h;
   if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return false;
-  esp_err_t err = g_rule_count > 0 ? nvs_set_blob(h, kKey, g_rules, g_rule_count * sizeof(SensorRule)) : nvs_erase_key(h, kKey);
+  esp_err_t err = save_windows(h, kWinKey, g_rules, g_rule_count, g_rwin, kMaxSensorRules, &g_rwin_n);
+  if (err == ESP_OK) err = g_rule_count > 0 ? nvs_set_blob(h, kKey, g_rules, g_rule_count * sizeof(SensorRule)) : nvs_erase_key(h, kKey);
   if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
   if (err == ESP_OK) err = nvs_commit(h);
   nvs_close(h);
@@ -80,7 +167,8 @@ static bool save() {
 static bool save_levels() {
   nvs_handle_t h;
   if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return false;
-  esp_err_t err = g_lrule_count > 0 ? nvs_set_blob(h, kLevelKey, g_lrules, g_lrule_count * sizeof(LevelRule)) : nvs_erase_key(h, kLevelKey);
+  esp_err_t err = save_windows(h, kLevelWinKey, g_lrules, g_lrule_count, g_lwin, kMaxLevelRules, &g_lwin_n);
+  if (err == ESP_OK) err = g_lrule_count > 0 ? nvs_set_blob(h, kLevelKey, g_lrules, g_lrule_count * sizeof(LevelRule)) : nvs_erase_key(h, kLevelKey);
   if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
   if (err == ESP_OK) err = nvs_commit(h);
   nvs_close(h);
@@ -103,8 +191,13 @@ void rules_load() {
   if (nvs_get_blob(h, kKey, g_rules, &len) == ESP_OK) g_rule_count = static_cast<int>(len / sizeof(SensorRule));
   len = kMaxLevelRules * sizeof(LevelRule);
   if (g_lrules && nvs_get_blob(h, kLevelKey, g_lrules, &len) == ESP_OK) g_lrule_count = static_cast<int>(len / sizeof(LevelRule));
+  len = sizeof(g_rwin);
+  if (nvs_get_blob(h, kWinKey, g_rwin, &len) == ESP_OK) g_rwin_n = static_cast<int>(len / sizeof(RuleWindow));
+  len = sizeof(g_lwin);
+  if (nvs_get_blob(h, kLevelWinKey, g_lwin, &len) == ESP_OK) g_lwin_n = static_cast<int>(len / sizeof(RuleWindow));
   nvs_close(h);
-  if (g_rule_count > 0 || g_lrule_count > 0) ESP_LOGI(TAG, "reguły czujników: %d, reguły progowe: %d", g_rule_count, g_lrule_count);
+  if (g_rule_count > 0 || g_lrule_count > 0)
+    ESP_LOGI(TAG, "reguły czujników: %d, reguły progowe: %d, okna godzinowe: %d + %d", g_rule_count, g_lrule_count, g_rwin_n, g_lwin_n);
 }
 
 int rule_count() { return g_rule_count; }
@@ -153,20 +246,31 @@ static bool is_virtual(int channel) {
   return e && is_virtual_kind(e->kind);
 }
 
-int rule_add(int src, uint8_t event, int dst, uint8_t action, int cond, uint8_t cond_state) {
+static bool same_rule(const SensorRule& a, const SensorRule& b) {
+  return a.src == b.src && a.event == b.event && a.dst == b.dst && a.action == b.action && a.cond == b.cond && a.cond_state == b.cond_state;
+}
+
+int rule_add(int src, uint8_t event, int dst, uint8_t action, int cond, uint8_t cond_state, const RuleWindow* win) {
   if (!rule_source_allowed(src) || (event != kSensorEvOn && event != kSensorEvOff) || !channel_action_allowed(dst, action)) return -1;
   // Kanał wirtualny (przełącznik albo światło) nie steruje kanałem wirtualnym: łańcuch reguł ma najwyżej jedno ogniwo, więc nie może się zapętlić.
   if (is_virtual(src) && is_virtual(dst)) return -1;
   if (cond >= 0 && (!rule_source_allowed(cond) || cond == src || cond == dst || cond_state > 1)) return -1;
+  if (win && !window_valid(*win)) return -1;
   const uint8_t c = cond >= 0 ? static_cast<uint8_t>(cond + 1) : 0, cs = cond >= 0 ? cond_state : 0;
+  const RuleWindow wk = win ? window_clean(*win) : RuleWindow{};
+  SensorRule rule = {static_cast<uint8_t>(src), event, static_cast<int8_t>(dst), action, kRuleEnabled, c, cs, 0};
   Lock lock;
   if (g_rule_count >= kMaxSensorRules) return -1;
   for (int i = 0; i < g_rule_count; i++)
-    if (g_rules[i].src == src && g_rules[i].event == event && g_rules[i].dst == dst && g_rules[i].action == action && g_rules[i].cond == c &&
-        g_rules[i].cond_state == cs)
-      return -1;
+    if (same_rule(g_rules[i], rule) && same_window(window_key(g_rules[i].window, g_rwin, g_rwin_n), wk)) return -1;
+  if (win) {
+    const int slot = window_free_slot(g_rules, g_rule_count, -1, kMaxSensorRules);
+    if (slot < 0) return -1;
+    g_rwin[slot] = wk;
+    rule.window = static_cast<uint8_t>(slot + 1);
+  }
   const int index = g_rule_count;
-  g_rules[index] = SensorRule{static_cast<uint8_t>(src), event, static_cast<int8_t>(dst), action, kRuleEnabled, c, cs, 0};
+  g_rules[index] = rule;
   g_fired[index] = false;
   g_rule_count++;
   if (!save()) {
@@ -187,6 +291,31 @@ bool rule_remove(int index) {
   memset(g_pending, 0, sizeof(g_pending));  // numery reguł się przesunęły
   g_rule_count--;
   g_test.store(-1);
+  return save();
+}
+
+bool rule_window(int index, RuleWindow* out) {
+  Lock lock;
+  if (index < 0 || index >= g_rule_count) return false;
+  return window_lookup(g_rules[index].window, g_rwin, g_rwin_n, out);
+}
+
+bool rule_set_window(int index, const RuleWindow* win) {
+  if (win && !window_valid(*win)) return false;
+  const RuleWindow wk = win ? window_clean(*win) : RuleWindow{};
+  Lock lock;
+  if (index < 0 || index >= g_rule_count) return false;
+  SensorRule& r = g_rules[index];
+  for (int i = 0; i < g_rule_count; i++)
+    if (i != index && same_rule(g_rules[i], r) && same_window(window_key(g_rules[i].window, g_rwin, g_rwin_n), wk)) return false;
+  if (!win) {
+    r.window = 0;
+  } else {
+    const int slot = r.window >= 1 && r.window <= kMaxSensorRules ? r.window - 1 : window_free_slot(g_rules, g_rule_count, index, kMaxSensorRules);
+    if (slot < 0) return false;
+    g_rwin[slot] = wk;
+    r.window = static_cast<uint8_t>(slot + 1);
+  }
   return save();
 }
 
@@ -270,12 +399,19 @@ bool level_rule_get(int index, LevelRule* out) {
   return true;
 }
 
+static bool same_level_rule(const LevelRule& a, const LevelRule& b) {
+  return memcmp(&a, &b, offsetof(LevelRule, flags)) == 0 && a.cond == b.cond && a.cond_state == b.cond_state;
+}
+
 static bool level_usable(const LevelRule& r) {
   return measure_allowed(r.src, r.what) && channel_action_allowed(r.dst, r.action) && (r.cond == 0 || rule_source_allowed(r.cond - 1));
 }
 
-int level_rule_add(int src, int what, uint8_t dir, int32_t level, int minutes, int dst, uint8_t action, int cond, uint8_t cond_state) {
+int level_rule_add(int src, int what, uint8_t dir, int32_t level, int minutes, int dst, uint8_t action, int cond, uint8_t cond_state,
+                   const RuleWindow* win) {
   if (!g_lrules || !measure_allowed(src, what) || !level_valid(what, dir, level, minutes) || !channel_action_allowed(dst, action)) return -1;
+  if (win && !window_valid(*win)) return -1;
+  const RuleWindow wk = win ? window_clean(*win) : RuleWindow{};
   if (cond >= 0 && (!rule_source_allowed(cond) || cond == dst || cond_state > 1)) return -1;
   LevelRule r = {};
   r.src = static_cast<uint8_t>(src);
@@ -291,7 +427,13 @@ int level_rule_add(int src, int what, uint8_t dir, int32_t level, int minutes, i
   Lock lock;
   if (g_lrule_count >= kMaxLevelRules) return -1;
   for (int i = 0; i < g_lrule_count; i++)
-    if (memcmp(&g_lrules[i], &r, offsetof(LevelRule, flags)) == 0 && g_lrules[i].cond == r.cond && g_lrules[i].cond_state == r.cond_state) return -1;
+    if (same_level_rule(g_lrules[i], r) && same_window(window_key(g_lrules[i].window, g_lwin, g_lwin_n), wk)) return -1;
+  if (win) {
+    const int slot = window_free_slot(g_lrules, g_lrule_count, -1, kMaxLevelRules);
+    if (slot < 0) return -1;
+    g_lwin[slot] = wk;
+    r.window = static_cast<uint8_t>(slot + 1);
+  }
   const int index = g_lrule_count;
   g_lrules[index] = r;
   g_lrt[index] = LevelRuntime{};
@@ -313,6 +455,31 @@ bool level_rule_remove(int index) {
   }
   g_lrule_count--;
   g_ltest.store(-1);
+  return save_levels();
+}
+
+bool level_rule_window(int index, RuleWindow* out) {
+  Lock lock;
+  if (index < 0 || index >= g_lrule_count) return false;
+  return window_lookup(g_lrules[index].window, g_lwin, g_lwin_n, out);
+}
+
+bool level_rule_set_window(int index, const RuleWindow* win) {
+  if (win && !window_valid(*win)) return false;
+  const RuleWindow wk = win ? window_clean(*win) : RuleWindow{};
+  Lock lock;
+  if (index < 0 || index >= g_lrule_count) return false;
+  LevelRule& r = g_lrules[index];
+  for (int i = 0; i < g_lrule_count; i++)
+    if (i != index && same_level_rule(g_lrules[i], r) && same_window(window_key(g_lrules[i].window, g_lwin, g_lwin_n), wk)) return false;
+  if (!win) {
+    r.window = 0;
+  } else {
+    const int slot = r.window >= 1 && r.window <= kMaxLevelRules ? r.window - 1 : window_free_slot(g_lrules, g_lrule_count, index, kMaxLevelRules);
+    if (slot < 0) return false;
+    g_lwin[slot] = wk;
+    r.window = static_cast<uint8_t>(slot + 1);
+  }
   return save_levels();
 }
 
@@ -393,6 +560,8 @@ static void level_rules_tick(uint32_t now) {
           ESP_LOGI(TAG, "reguła progowa %d: warunek niespełniony (kanał %d)", i, r.cond - 1);
           continue;
         }
+        // Okno godzinowe: też w chwili zadziałania. Poza oknem (albo przy nieustawionym zegarze) akcja przepada, jak przy warunku.
+        if (!rule_window_open(r.window, g_lwin, g_lwin_n, "reguła progowa", i)) continue;
         todo[n++] = Todo{static_cast<int8_t>(i), r.dst, r.action, false, false};
       } else if (rt.pending) {
         if (now - rt.pending_start_ms > kRetryForMs) {
@@ -467,6 +636,8 @@ void rules_tick(uint32_t now) {
           ESP_LOGI(TAG, "reguła %d: warunek niespełniony (kanał %d)", i, r.cond - 1);
           continue;
         }
+        // Okno godzinowe ogranicza chwilę zdarzenia: zdarzenie poza oknem (albo przy nieustawionym zegarze) jest pomijane, nie odkładane.
+        if (!rule_window_open(r.window, g_rwin, g_rwin_n, "reguła", i)) continue;
         todo[n++] = Todo{r.dst, r.action, static_cast<int8_t>(i), r.src, false, false};
       }
     }

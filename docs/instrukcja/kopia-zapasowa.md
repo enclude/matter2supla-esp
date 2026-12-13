@@ -1,6 +1,6 @@
 # Kopia zapasowa konfiguracji bramki
 
-Cała konfiguracja bramki leży w pamięci ESP32-S3: sparowane urządzenia Matter i klucze, sieć Thread, tożsamość i ustawienia SUPLA, Wi-Fi, kanały, grupy, piloty, reguły, ustawienia powiadomień i hasło panelu. Radio Thread (C5 albo C6) nie przechowuje nic. Kopia zapasowa pozwala po awarii albo wymianie S3 odtworzyć bramkę bez ponownego parowania urządzeń.
+Cała konfiguracja bramki leży w pamięci ESP32-S3: sparowane urządzenia Matter i klucze, sieć Thread, tożsamość i ustawienia SUPLA, Wi-Fi, kanały, grupy, piloty, reguły (z oknami godzinowymi), ustawienia powiadomień i hasło panelu. Radio Thread (C5 albo C6) nie przechowuje nic. Kopia zapasowa pozwala po awarii albo wymianie S3 odtworzyć bramkę bez ponownego parowania urządzeń.
 
 ## Pobranie kopii
 
@@ -40,7 +40,8 @@ Pod adresem <https://matter2supla-esp.zjawa.tech/file> (bez odnośnika na stroni
 - **Plik nie opuszcza przeglądarki.** Strona czyta, sprawdza i składa go lokalnie (JavaScript, suma z WebCrypto); niczego nie wysyła na serwer.
 - **Sekrety są zakryte** (hasło Wi-Fi, GUID i AuthKey SUPLA, klucze Pushover, dane Matter i Thread) i pokazują się dopiero po kliknięciu „pokaż”. Nie pokazuj ekranu z odkrytymi sekretami.
 - **Co można zmienić:** nazwy kanałów i pilotów; odłączenie kanału, usunięcie kanałów i nową tożsamość SUPLA ([niżej](#odłączanie-i-usuwanie-kanałów)); włączenie, wyłączenie i usunięcie reguł czujników, reguł progowych i reguł powiadomień; próg i czas trwania reguł progowych; tekst i priorytet powiadomień; ustawienia powiadomień (włączenie, zdarzenia bramki, czas niedostępności, próg baterii); licznik bramek; nazwę i hasło sieci Wi-Fi; serwer i e-mail SUPLA. Zakresy i długości są takie jak w panelu (np. nazwa kanału do 32 znaków, czas trwania 0-240 min, próg mocy do 100 kW).
-- **Czego nie można:** dodawać reguł i kanałów, zmieniać kolejności kanałów, zmieniać danych Matter i Thread. Są tylko w widoku surowym.
+- **Okna godzinowe reguł** (od firmware 0.1.32, klucze `rwin` i `lwin`) edytor pokazuje przy regule („w godzinach 22:00-6:00, pn-pt”), ale ich nie zmienia; usunięcie reguły albo kanału zostawia okna pozostałych reguł bez zmian (reguła wskazuje swoje okno numerem rekordu, który przechodzi razem z nią). Kopia z oknami odtworzona na firmware starszym niż 0.1.32: reguły działają bez okna, o każdej porze.
+- **Czego nie można:** dodawać reguł i kanałów, zmieniać okien godzinowych i kolejności kanałów, zmieniać danych Matter i Thread. Są tylko w widoku surowym.
 - „Pobierz zmieniony plik” zapisuje plik z dopiskiem `-zmieniony` w nazwie i nową sumą SHA-256. Wpisy, których edytor nie zmienia, trafiają do pliku bajt w bajt, w tej samej kolejności; plik pobrany bez zmian jest identyczny z wczytanym.
 - Plik uszkodzony (zła suma albo struktura) strona tylko pokazuje, bez edycji i zapisu. Plik z firmware nowszego niż znane edytorowi ma tylko widok surowy.
 - Zmieniony plik odtwarza się jak każdą kopię (wyżej), czyli tylko na świeżo zainstalowanej bramce. Po odtworzeniu sprawdź w panelu, czy zmiany są widoczne.
@@ -64,7 +65,7 @@ Przed zmianą okno pokazuje, co dokładnie zniknie.
 
 - kolejność kanałów (`m2s/devs`), numery grup świateł i kanałów wirtualnych w ich wpisach,
 - nazwy kanałów (`cn<nr>`), stan żarówek wirtualnych (`vl<nr>`), pozycję i czasy przejazdu rolet na przekaźnikach (`rc<nr>`), stan przełączników wirtualnych (`vstate`, bit = numer kanału),
-- akcje pilotów (`remotes`), reguły czujników (`rules`: źródło, cel i warunek), reguły progowe (`lrules`: źródło, cel i warunek), reguły powiadomień o czujnikach i progach (`pushr`).
+- akcje pilotów (`remotes`), reguły czujników (`rules`: źródło, cel i warunek), reguły progowe (`lrules`: źródło, cel i warunek), reguły powiadomień o czujnikach i progach (`pushr`). Okna godzinowe (`rwin`, `lwin`) nie zawierają numerów kanałów i zostają bez zmian.
 
 Urządzenie, które traci wszystkie kanały, zostaje sparowane i trafia na listę „sparowane bez kanału” w Zaawansowanych (`spare`), skąd można mu później dodać kanały albo użyć go do zamiany.
 

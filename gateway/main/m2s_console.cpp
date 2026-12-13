@@ -26,6 +26,7 @@
 #include "m2s_ota.h"
 #include "m2s_pair.h"
 #include "m2s_remote.h"
+#include "m2s_clock.h"
 #include "m2s_rules.h"
 #include "m2s_stats.h"
 #include "m2s_supla.h"
@@ -234,10 +235,39 @@ static esp_err_t cmd_remote(int argc, char** argv) {
   return ESP_OK;
 }
 
+// Okno godzinowe z konsoli: <od> <do> [<dni>], godziny jako H:MM, dni jako cyfry 1-7 (1 = poniedziałek ... 7 = niedziela), np. 12345.
+static bool parse_console_window(int argc, char** argv, int at, m2s::RuleWindow* out) {
+  *out = m2s::RuleWindow{};
+  if (argc < at + 2 || !m2s::window_parse_time(argv[at], &out->from) || !m2s::window_parse_time(argv[at + 1], &out->to)) return false;
+  if (argc < at + 3) {
+    out->days = m2s::kWindowAllDays;
+    return true;
+  }
+  for (const char* d = argv[at + 2]; *d; d++) {
+    if (*d < '1' || *d > '7') return false;
+    out->days |= static_cast<uint8_t>(1u << (*d - '1'));
+  }
+  return out->days != 0;
+}
+
 // m2s rule | add <czujnik> <zdarzenie 1|2> <kanal> <akcja> [<kanal warunku> <stan 0|1>] | remove <n> | on <n> | off <n> | test <n>
+// | win <n> <od> <do> [<dni>] | win <n> -
 // Reguły progowe: ladd <kanal> <pomiar> <1 powyzej|2 ponizej> <prog> <minuty> <kanal docelowy> <akcja> [<kanal warunku> <stan 0|1>]
-// | lremove <n> | lon <n> | loff <n> | ltest <n>
+// | lremove <n> | lon <n> | loff <n> | ltest <n> | lwin <n> <od> <do> [<dni>] | lwin <n> -
 static esp_err_t cmd_rule(int argc, char** argv) {
+  if (argc >= 4 && (strcmp(argv[1], "win") == 0 || strcmp(argv[1], "lwin") == 0)) {
+    const bool level = argv[1][0] == 'l';
+    const int i = atoi(argv[2]);
+    m2s::RuleWindow w;
+    const bool clear = strcmp(argv[3], "-") == 0;
+    if (!clear && !parse_console_window(argc, argv, 3, &w)) {
+      printf("zle okno: podaj <od> <do> [<dni>], np. 22:00 6:00 12345 (dni: 1 = pn ... 7 = nd), albo - (bez okna)\n");
+      return ESP_FAIL;
+    }
+    const bool ok = level ? m2s::level_rule_set_window(i, clear ? nullptr : &w) : m2s::rule_set_window(i, clear ? nullptr : &w);
+    printf(ok ? "ok\n" : "blad (nie ma reguly, duplikat innej reguly albo blad zapisu)\n");
+    return ok ? ESP_OK : ESP_FAIL;
+  }
   if (argc >= 9 && strcmp(argv[1], "ladd") == 0) {
     int32_t level = 0;
     const int i = !m2s::measure_parse(argv[5], &level) ? -1 :
@@ -266,21 +296,34 @@ static esp_err_t cmd_rule(int argc, char** argv) {
     printf(ok ? "ok\n" : "blad\n");
     return ok ? ESP_OK : ESP_FAIL;
   }
+  struct tm now = {};
+  if (m2s::clock_local(&now))
+    printf("zegar bramki: %04d-%02d-%02d %02d:%02d (%s, zrodlo: %s)\n", now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min,
+           now.tm_isdst > 0 ? "czas letni" : "czas zimowy", m2s::clock_source() ? m2s::clock_source() : "?");
+  else
+    printf("zegar bramki: nieustawiony (reguly z oknem godzinowym nie dzialaja)\n");
+  char win[64];
+  m2s::RuleWindow w;
   for (int i = 0; i < m2s::rule_count(); i++) {
     m2s::SensorRule r;
     if (!m2s::rule_get(i, &r)) break;
-    printf("regula %d: czujnik (kanal) %u, zdarzenie %u -> kanal %d, akcja %u, warunek %d=%u%s%s\n", i, r.src, r.event, r.dst, r.action, r.cond - 1, r.cond_state,
-           (r.flags & m2s::kRuleEnabled) ? "" : ", wylaczona", m2s::rule_active(i) || !(r.flags & m2s::kRuleEnabled) ? "" : ", nieaktywna");
+    snprintf(win, sizeof(win), "zawsze");
+    if (m2s::rule_window(i, &w)) m2s::window_format(w, win, sizeof(win), true);
+    printf("regula %d: czujnik (kanal) %u, zdarzenie %u -> kanal %d, akcja %u, warunek %d=%u, okno %s%s%s\n", i, r.src, r.event, r.dst, r.action, r.cond - 1, r.cond_state,
+           win, (r.flags & m2s::kRuleEnabled) ? "" : ", wylaczona", m2s::rule_active(i) || !(r.flags & m2s::kRuleEnabled) ? "" : ", nieaktywna");
   }
   for (int i = 0; i < m2s::level_rule_count(); i++) {
     m2s::LevelRule r;
     if (!m2s::level_rule_get(i, &r)) break;
-    printf("regula progowa %d: kanal %u, pomiar %u %s %s%ld.%02ld przez %u min -> kanal %d, akcja %u, warunek %d=%u%s%s\n", i, r.src, r.what,
+    snprintf(win, sizeof(win), "zawsze");
+    if (m2s::level_rule_window(i, &w)) m2s::window_format(w, win, sizeof(win), true);
+    printf("regula progowa %d: kanal %u, pomiar %u %s %s%ld.%02ld przez %u min -> kanal %d, akcja %u, warunek %d=%u, okno %s%s%s\n", i, r.src, r.what,
            r.dir == m2s::kLevelAbove ? "powyzej" : "ponizej", r.level < 0 ? "-" : "", labs((long)r.level) / 100, labs((long)r.level) % 100, r.minutes, r.dst, r.action, r.cond - 1, r.cond_state,
-           (r.flags & m2s::kRuleEnabled) ? "" : ", wylaczona", m2s::level_rule_active(i) || !(r.flags & m2s::kRuleEnabled) ? "" : ", nieaktywna");
+           win, (r.flags & m2s::kRuleEnabled) ? "" : ", wylaczona", m2s::level_rule_active(i) || !(r.flags & m2s::kRuleEnabled) ? "" : ", nieaktywna");
   }
   printf("razem regul: %d, regul progowych: %d\n(uzycie: m2s rule add <czujnik> <zdarzenie> <kanal> <akcja> [<kanal warunku> <stan 0|1>] | remove|on|off|test <n>; zdarzenie: 1 = wykryto wode / ruch / zamknieto, "
          "2 = woda ustapila / ruch ustal / otwarto; akcje jak w m2s remote\n"
+         " okno godzinowe: m2s rule win|lwin <n> <od> <do> [<dni>] (np. 22:00 6:00 12345; dni 1 = pn ... 7 = nd, bez dni = codziennie) | win|lwin <n> -  (bez okna)\n"
          " progi: m2s rule ladd <kanal> <pomiar> <1 powyzej|2 ponizej> <prog> <minuty> <kanal docelowy> <akcja> [<kanal warunku> <stan 0|1>] | lremove|lon|loff|ltest <n>; "
          "pomiar: 1 temperatura C, 2 wilgotnosc %%, 3 CO2 ppm, 4 PM2.5, 17 moc W, 18 napiecie V, 19 natezenie A; minuty 0 = od razu)\n", m2s::rule_count(), m2s::level_rule_count());
   return ESP_OK;

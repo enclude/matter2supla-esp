@@ -35,6 +35,7 @@
 #include "m2s_backup.h"
 #include "m2s_board.h"
 #include "m2s_boot.h"
+#include "m2s_clock.h"
 #include "m2s_devinfo.h"
 #include "m2s_mem.h"
 #include "m2s_log.h"
@@ -1588,7 +1589,7 @@ static esp_err_t backup_file_get(httpd_req_t* req, void*) {
   if (!date[0]) {
     const time_t t = time(nullptr);
     struct tm tm = {};
-    if (t >= 1700000000 && gmtime_r(&t, &tm)) strftime(date, sizeof(date), "%Y-%m-%d", &tm);
+    if (t >= 1700000000 && localtime_r(&t, &tm)) strftime(date, sizeof(date), "%Y-%m-%d", &tm);
   }
   snprintf(disp, sizeof(disp), "attachment; filename=\"matter2supla-kopia%s%s.m2s\"", date[0] ? "-" : "", date);
   httpd_resp_set_hdr(req, "Content-Disposition", disp);
@@ -2196,15 +2197,102 @@ static bool parse_minutes(const char* s, int* out) {
   return true;
 }
 
+// ---- okna godzinowe reguł ----
+
+// Bieżący czas bramki: przy oknach godzinowych użytkownik musi widzieć, czy zegar jest dobry.
+static void send_clock_line(httpd_req_t* req, char* b, size_t size) {
+  static const char* const kWd[7] = {"niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"};
+  struct tm t = {};
+  if (clock_local(&t))
+    snprintf(b, size, "<p class=muted>Czas bramki: <b>%s %04d-%02d-%02d %d:%02d</b> (%s, źródło: %s). Okna godzinowe liczą się według tego zegara.</p>",
+             kWd[t.tm_wday % 7], t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_isdst > 0 ? "czas letni" : "czas zimowy",
+             clock_source() ? clock_source() : "?");
+  else
+    snprintf(b, size, "<p class=err>Zegar bramki nieustawiony: od włączenia bramka nie połączyła się z serwerem czasu (NTP) ani z serwerem "
+                      "SUPLA. Reguły z oknem godzinowym nie działają, dopóki zegar się nie ustawi.</p>");
+  send(req, b);
+}
+
+// Dopisek do reguły na liście: okno godzinowe i czy teraz obowiązuje. Pusty, gdy reguła nie ma okna.
+static void window_note(bool has, const RuleWindow& w, char* out, size_t size) {
+  out[0] = 0;
+  if (!has) return;
+  if (!window_valid(w)) {
+    snprintf(out, size, "<br><span class=off>okno godzinowe uszkodzone: reguła nie zadziała, ustaw godziny ponownie</span>");
+    return;
+  }
+  char desc[64];
+  window_format(w, desc, sizeof(desc));
+  const int now = window_allows_now(&w);
+  snprintf(out, size, "<br>tylko w godzinach <b>%s</b> %s", desc,
+           now == 1 ? "(teraz w oknie)" : (now == 0 ? "(teraz poza oknem)" : "<span class=off>(zegar bramki nieustawiony: reguła nie zadziała)</span>"));
+}
+
+// Pola okna godzinowego: od, do i dni tygodnia (bez okna: puste godziny, wszystkie dni).
+static void send_window_fields(httpd_req_t* req, char* b, size_t size, bool has, const RuleWindow& w) {
+  char from[8] = "", to[8] = "";
+  if (has && window_valid(w) && !(w.from == 0 && w.to == 0)) {
+    snprintf(from, sizeof(from), "%02u:%02u", w.from / 60u, w.from % 60u);
+    snprintf(to, sizeof(to), "%02u:%02u", w.to / 60u, w.to % 60u);
+  }
+  snprintf(b, size, "<div class=row style=\"align-items:center\"><span style=\"white-space:nowrap\">w godzinach od</span>"
+                    "<input type=time name=wf value=\"%s\" aria-label=\"okno godzinowe: od\"><span>do</span>"
+                    "<input type=time name=wt value=\"%s\" aria-label=\"okno godzinowe: do\"></div><div>", from, to);
+  send(req, b);
+  static const char* const kDays[7] = {"pn", "wt", "śr", "cz", "pt", "sb", "nd"};
+  const uint8_t days = has && window_valid(w) ? w.days : kWindowAllDays;
+  for (int d = 0; d < 7; d++) {
+    snprintf(b, size, "<label class=cb><input type=checkbox name=d%d value=1%s>%s</label>", d, (days >> d) & 1 ? " checked" : "", kDays[d]);
+    send(req, b);
+  }
+  send(req, "</div>");
+}
+
+// Zwinięty formularz zmiany okna istniejącej reguły (action = rwin albo lwin). „Bez okna” usuwa okno.
+static void send_window_form(httpd_req_t* req, char* b, size_t size, const char* action, int index, bool has, const RuleWindow& w) {
+  send(req, has ? "<details><summary class=muted>zmień okno godzinowe</summary><form method=post>"
+                : "<details><summary class=muted>dodaj okno godzinowe</summary><form method=post>");
+  send_csrf(req);
+  snprintf(b, size, "<input type=hidden name=action value=%s><input type=hidden name=r value=%d>", action, index);
+  send(req, b);
+  send_window_fields(req, b, size, has, w);
+  send(req, has ? "<div class=row><button class=s>Zapisz godziny</button><button class=\"s s2\" name=wx value=1>Bez okna</button></div></form></details>"
+                : "<div class=row><button class=s>Zapisz godziny</button></div></form></details>");
+}
+
+// Okno godzinowe z formularza: 0 = bez okna (puste godziny, wszystkie dni), 1 = okno w *out, -1 = błąd (podana tylko jedna godzina,
+// zły zapis godziny, żaden dzień). Puste godziny i część dni = cała doba w te dni.
+static int parse_window(const Supla::EspIdfWebServer::CustomPostRequest& post, RuleWindow* out) {
+  char from[8] = {}, to[8] = {}, key[4], v[4];
+  post.getValue("wf", from, sizeof(from));
+  post.getValue("wt", to, sizeof(to));
+  uint8_t days = 0;
+  for (int d = 0; d < 7; d++) {
+    snprintf(key, sizeof(key), "d%d", d);
+    v[0] = 0;
+    post.getValue(key, v, sizeof(v));
+    if (v[0]) days |= static_cast<uint8_t>(1u << d);
+  }
+  if (!from[0] && !to[0] && days == kWindowAllDays) return 0;
+  if (!days || !from[0] != !to[0]) return -1;
+  *out = RuleWindow{};
+  out->days = days;
+  if (from[0] && (!window_parse_time(from, &out->from) || !window_parse_time(to, &out->to))) return -1;
+  return 1;
+}
+
 // Sekcja reguł czujników: lista reguł z przyciskami i formularz nowej reguły.
 static void send_sensor_rules(httpd_req_t* req) {
   send(req, "<div class=box id=cz><h3>Czujniki i kanały wirtualne</h3><p class=muted>Zmiana stanu czujnika zalania, ruchu albo otwarcia, albo "
             "włączenie lub wyłączenie kanału wirtualnego (przełącznika, ściemniacza, żarówki), może wykonać akcję na kanale bramki, np. wykryto "
             "wodę: wyłącz gniazdko. Akcję wykonuje sama bramka, bez serwera SUPLA i bez internetu. Reguła działa w chwili zmiany stanu; restart "
             "bramki niczego nie przełącza. Reguła może mieć warunek: zadziała tylko, gdy wskazany czujnik albo kanał wirtualny jest w wybranym "
-            "stanie (np. ruch: włącz światło, tylko gdy „tryb nocny” włączony). Kanały wirtualne dodaje się w zakładce "
+            "stanie (np. ruch: włącz światło, tylko gdy „tryb nocny” włączony), i okno godzinowe: zadziała tylko w podanych godzinach "
+            "(np. 22:00-6:00), opcjonalnie w wybrane dni tygodnia. Zdarzenie poza oknem jest pomijane. Kanały wirtualne dodaje się w zakładce "
             "<a href=\"/zaawansowane#wirt\">Zaawansowane</a>.</p>");
   static char b[1300];  // statyczny: mały stos serwera WWW
+  static char win[200];
+  send_clock_line(req, b, sizeof(b));
   for (int i = 0; i < rule_count(); i++) {
     SensorRule r;
     if (!rule_get(i, &r)) break;
@@ -2226,10 +2314,18 @@ static void send_sensor_rules(httpd_req_t* req) {
     else if (!rule_last_fired(i, &ago)) snprintf(st, sizeof(st), "jeszcze nie zadziałała");
     else if (ago < 120) snprintf(st, sizeof(st), "ostatnio: %u s temu", (unsigned)ago);
     else snprintf(st, sizeof(st), "ostatnio: %u min temu", (unsigned)(ago / 60));
+    RuleWindow w = {};
+    const bool has_win = rule_window(i, &w);
+    window_note(has_win, w, win, sizeof(win));
     snprintf(b, sizeof(b), "<div class=row style=\"align-items:center;flex-wrap:wrap;border-top:1px solid #eee;padding:6px 0\"><div style=\"flex:1 1 260px\">"
-             "<b>%s</b>: %s &rarr; <b>%s</b>: %s%s<br><span class=muted>%s</span></div>",
-             src, rule_event_name(se ? se->kind : 0, r.event), dst, action_name(r.action), cond, st);
+             "<b>%s</b>: %s &rarr; <b>%s</b>: %s%s",
+             src, rule_event_name(se ? se->kind : 0, r.event), dst, action_name(r.action), cond);
     send(req, b);
+    send(req, win);
+    snprintf(b, sizeof(b), "<br><span class=muted>%s</span>", st);
+    send(req, b);
+    send_window_form(req, b, sizeof(b), "rwin", i, has_win, w);
+    send(req, "</div>");
     static const char* const kAct[3] = {"rtest", "rtog", "rdel"};
     const char* const label[3] = {"Wykonaj", on ? "Wyłącz" : "Włącz", "Usuń"};
     for (int k = 0; k < 3; k++) {
@@ -2266,12 +2362,15 @@ static void send_sensor_rules(httpd_req_t* req) {
   send(req, "</select><select name=e></select></div><div class=row><select class=cd name=c></select><select name=a></select></div>"
             "<div class=row><select name=w>");
   send_condition_options(req, b, sizeof(b));
-  send(req, "</select></div><button>Dodaj regułę</button></form></div>");
+  send(req, "</select></div><p class=muted style=\"margin:6px 0 0\">Okno godzinowe (puste godziny i wszystkie dni = zawsze; okno może "
+            "przechodzić przez północ, np. od 22:00 do 6:00):</p>");
+  send_window_fields(req, b, sizeof(b), false, RuleWindow{});
+  send(req, "<button>Dodaj regułę</button></form></div>");
 }
 
 // Bufory sekcji progów w PSRAM (mały stos serwera WWW).
 struct LevelScratch {
-  char b[1500], src[230], dst[230], cl[230], cond[300], desc[120], st[200];
+  char b[1500], src[230], dst[230], cl[230], cond[300], desc[120], st[200], win[200];
 };
 
 // Sekcja reguł progowych: pomiar kanału powyżej albo poniżej progu (opcjonalnie przez N minut) -> kanał i akcja.
@@ -2281,7 +2380,8 @@ static void send_level_rules(httpd_req_t* req) {
             "wyłącz gniazdko. Z czasem trwania reguła działa dopiero, gdy wartość jest za progiem nieprzerwanie przez podaną liczbę minut "
             "(np. moc poniżej 5 W przez 3 min: pralka skończyła). Reguła działa przy przejściu przez próg; wartość z chwili startu bramki albo "
             "dodania reguły jest tylko punktem odniesienia. Brak pomiaru (urządzenie niedostępne) niczego nie wyzwala i zeruje odliczanie czasu. "
-            "Powiadomienie o progu ustawia się osobno, w zakładce <a href=\"/powiadomienia#rg\">Powiadomienia</a>.</p>");
+            "Reguła może mieć warunek i okno godzinowe jak reguły czujników; oba są sprawdzane w chwili, gdy reguła ma zadziałać (po upływie "
+            "czasu trwania). Powiadomienie o progu ustawia się osobno, w zakładce <a href=\"/powiadomienia#rg\">Powiadomienia</a>.</p>");
   LevelScratch* x = static_cast<LevelScratch*>(heap_caps_malloc(sizeof(LevelScratch), MALLOC_CAP_SPIRAM));
   if (!x) {
     send(req, "<p class=err>Brak pamięci na wyświetlenie reguł.</p></div>");
@@ -2289,6 +2389,7 @@ static void send_level_rules(httpd_req_t* req) {
   }
   char* const b = x->b;
   constexpr size_t kB = sizeof(x->b);
+  send_clock_line(req, b, kB);
   for (int i = 0; i < level_rule_count(); i++) {
     LevelRule r;
     if (!level_rule_get(i, &r)) break;
@@ -2319,10 +2420,15 @@ static void send_level_rules(httpd_req_t* req) {
       const size_t len = strlen(st);
       snprintf(st + len, kSt - len, ", teraz %s", value);
     }
+    RuleWindow w = {};
+    const bool has_win = level_rule_window(i, &w);
+    window_note(has_win, w, x->win, sizeof(x->win));
     snprintf(b, kB, "<div class=row style=\"align-items:center;flex-wrap:wrap;border-top:1px solid #eee;padding:6px 0\"><div style=\"flex:1 1 260px\">"
-             "<b>%s</b>: %s &rarr; <b>%s</b>: %s%s<br><span class=muted>%s</span></div>",
-             x->src, x->desc, x->dst, action_name(r.action), x->cond, st);
+             "<b>%s</b>: %s &rarr; <b>%s</b>: %s%s%s<br><span class=muted>%s</span>",
+             x->src, x->desc, x->dst, action_name(r.action), x->cond, x->win, st);
     send(req, b);
+    send_window_form(req, b, kB, "lwin", i, has_win, w);
+    send(req, "</div>");
     static const char* const kAct[3] = {"ltest", "ltog", "ldel"};
     const char* const label[3] = {"Wykonaj", on ? "Wyłącz" : "Włącz", "Usuń"};
     for (int k = 0; k < 3; k++) {
@@ -2358,7 +2464,9 @@ static void send_level_rules(httpd_req_t* req) {
               "<input name=m inputmode=numeric placeholder=\"przez ile minut (puste = od razu)\" title=\"przez ile minut (puste = od razu)\"></div>"
               "<div class=row><select class=cd name=c></select><select name=a></select></div><div class=row><select name=w>");
     send_condition_options(req, b, kB);
-    send(req, "</select></div><button>Dodaj regułę</button></form></div>");
+    send(req, "</select></div><p class=muted style=\"margin:6px 0 0\">Okno godzinowe (puste godziny i wszystkie dni = zawsze):</p>");
+    send_window_fields(req, b, kB, false, RuleWindow{});
+    send(req, "<button>Dodaj regułę</button></form></div>");
   }
   heap_caps_free(x);
 }
@@ -2537,8 +2645,12 @@ static esp_err_t actions_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cu
     post.getValue("e", e, sizeof(e));
     post.getValue("c", c, sizeof(c));
     post.getValue("a", a, sizeof(a));
-    if (s[0] && c[0] && rule_add(atoi(s), static_cast<uint8_t>(atoi(e)), atoi(c), static_cast<uint8_t>(atoi(a)), cond, cond_state) >= 0)
-      snprintf(g_web_msg, sizeof(g_web_msg), "Dodano regułę. Działa od razu.");
+    RuleWindow win;
+    const int has_win = parse_window(post, &win);
+    if (has_win < 0)
+      snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano reguły: okno godzinowe wymaga obu godzin (od i do) i co najmniej jednego dnia.");
+    else if (s[0] && c[0] && rule_add(atoi(s), static_cast<uint8_t>(atoi(e)), atoi(c), static_cast<uint8_t>(atoi(a)), cond, cond_state, has_win ? &win : nullptr) >= 0)
+      snprintf(g_web_msg, sizeof(g_web_msg), has_win ? "Dodano regułę z oknem godzinowym. Działa od razu." : "Dodano regułę. Działa od razu.");
     else snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano reguły: już istnieje, akcja nie pasuje do kanału albo warunek jest źródłem lub celem.");
     snprintf(location, sizeof(location), "/akcje#cz");
   } else if (strcmp(action, "rdel") == 0 || strcmp(action, "rtog") == 0 || strcmp(action, "rtest") == 0) {
@@ -2574,8 +2686,13 @@ static esp_err_t actions_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cu
     const char* what = strchr(s, ':');
     int32_t level = 0;
     int minutes = 0;
+    RuleWindow win;
+    const int has_win = parse_window(post, &win);
     const bool ok = what && c[0] && measure_parse(lv, &level) && parse_minutes(m, &minutes);
-    if (ok && level_rule_add(atoi(s), atoi(what + 1), static_cast<uint8_t>(atoi(d)), level, minutes, atoi(c), static_cast<uint8_t>(atoi(a)), cond, cond_state) >= 0)
+    if (has_win < 0)
+      snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano reguły progu: okno godzinowe wymaga obu godzin (od i do) i co najmniej jednego dnia.");
+    else if (ok && level_rule_add(atoi(s), atoi(what + 1), static_cast<uint8_t>(atoi(d)), level, minutes, atoi(c), static_cast<uint8_t>(atoi(a)), cond, cond_state,
+                                  has_win ? &win : nullptr) >= 0)
       snprintf(g_web_msg, sizeof(g_web_msg), "Dodano regułę progu. Bieżąca wartość jest punktem odniesienia.");
     else snprintf(g_web_msg, sizeof(g_web_msg), "Nie dodano reguły progu: sprawdź próg, czas (0-%d min), akcję i warunek; reguła nie może się powtarzać (limit %d).", kLevelMaxMinutes, kMaxLevelRules);
     snprintf(location, sizeof(location), "/akcje#pr");
@@ -2596,6 +2713,19 @@ static esp_err_t actions_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cu
       snprintf(g_web_msg, sizeof(g_web_msg), "Nie znaleziono reguły.");
     }
     snprintf(location, sizeof(location), "/akcje#pr");
+  } else if (strcmp(action, "rwin") == 0 || strcmp(action, "lwin") == 0) {
+    const bool level = action[0] == 'l';
+    char wx[4] = {};
+    post.getValue("wx", wx, sizeof(wx));
+    RuleWindow win;
+    const int has_win = wx[0] ? 0 : parse_window(post, &win);
+    const bool exists = level ? r >= 0 && r < level_rule_count() : r >= 0 && r < rule_count();
+    if (!exists) snprintf(g_web_msg, sizeof(g_web_msg), "Nie znaleziono reguły.");
+    else if (has_win < 0) snprintf(g_web_msg, sizeof(g_web_msg), "Nie zmieniono okna: podaj obie godziny (od i do) i co najmniej jeden dzień.");
+    else if (!(level ? level_rule_set_window(r, has_win ? &win : nullptr) : rule_set_window(r, has_win ? &win : nullptr)))
+      snprintf(g_web_msg, sizeof(g_web_msg), "Nie zmieniono okna: taka sama reguła z tym oknem już istnieje albo zapis się nie udał.");
+    else snprintf(g_web_msg, sizeof(g_web_msg), has_win ? "Zapisano okno godzinowe reguły. Działa od razu." : "Reguła działa teraz bez okna godzinowego.");
+    snprintf(location, sizeof(location), level ? "/akcje#pr" : "/akcje#cz");
   } else if (strcmp(action, "copy") == 0) {
     char fv[8] = {};
     post.getValue("from", fv, sizeof(fv));
@@ -3165,6 +3295,14 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
   sendf(req, "wersja: %s (zbudowano %s %s, ESP-IDF %s), partycja: %s\n", app->version, app->date, app->time, app->idf_ver, run ? run->label : "?");
   sendf(req, "czas pracy: %llu s, przyczyna startu: %s\n", (unsigned long long)(esp_timer_get_time() / 1000000),
         reset_reason_name(static_cast<uint8_t>(esp_reset_reason())));
+  {
+    struct tm t = {};
+    if (clock_local(&t))
+      sendf(req, "zegar: %04d-%02d-%02d %02d:%02d:%02d %s (źródło: %s), strefa %s\n", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec,
+            t.tm_isdst > 0 ? "czas letni" : "czas zimowy", clock_source() ? clock_source() : "?", kTimeZone);
+    else
+      sendf(req, "zegar: nieustawiony (brak synchronizacji z NTP i z serwerem SUPLA), strefa %s\n", kTimeZone);
+  }
   sendf(req, "pamięć: wewnętrzna wolna %u KB (minimum %u KB, największy blok %u KB), PSRAM wolna %u KB\n",
         (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
         (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
@@ -3265,9 +3403,12 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
   send(req, "\n=== Reguły czujników ===\n");
   for (int i = 0; i < rule_count(); i++) {
     SensorRule rule;
-    if (rule_get(i, &rule))
-      sendf(req, "%d: kanał %u zdarzenie %u -> kanał %d: %s, warunek: %d=%u%s\n", i, rule.src, rule.event, rule.dst, action_name(rule.action),
-            rule.cond - 1, rule.cond_state, (rule.flags & kRuleEnabled) ? "" : " (wyłączona)");
+    if (!rule_get(i, &rule)) break;
+    char win[64] = "zawsze";
+    RuleWindow w;
+    if (rule_window(i, &w)) window_format(w, win, sizeof(win));
+    sendf(req, "%d: kanał %u zdarzenie %u -> kanał %d: %s, warunek: %d=%u, okno: %s (rekord %u)%s\n", i, rule.src, rule.event, rule.dst, action_name(rule.action),
+          rule.cond - 1, rule.cond_state, win, rule.window, (rule.flags & kRuleEnabled) ? "" : " (wyłączona)");
   }
   send(req, "\n=== Reguły progowe ===\n");
   for (int i = 0; i < level_rule_count(); i++) {
@@ -3275,8 +3416,12 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
     if (!level_rule_get(i, &rule)) break;
     char desc[120];
     level_describe(rule.what, rule.dir, rule.level, rule.minutes, desc, sizeof(desc));
-    sendf(req, "%d: kanał %u: %s -> kanał %d: %s, warunek: %d=%u%s%s\n", i, rule.src, desc, rule.dst, action_name(rule.action), rule.cond - 1, rule.cond_state,
-          (rule.flags & kRuleEnabled) ? "" : " (wyłączona)", level_rule_active(i) || !(rule.flags & kRuleEnabled) ? "" : " (nieaktywna)");
+    char win[64] = "zawsze";
+    RuleWindow w;
+    if (level_rule_window(i, &w)) window_format(w, win, sizeof(win));
+    sendf(req, "%d: kanał %u: %s -> kanał %d: %s, warunek: %d=%u, okno: %s (rekord %u)%s%s\n", i, rule.src, desc, rule.dst, action_name(rule.action), rule.cond - 1,
+          rule.cond_state, win, rule.window, (rule.flags & kRuleEnabled) ? "" : " (wyłączona)",
+          level_rule_active(i) || !(rule.flags & kRuleEnabled) ? "" : " (nieaktywna)");
   }
   {
     NotifyConfig push;

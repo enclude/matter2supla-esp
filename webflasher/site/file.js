@@ -16,7 +16,8 @@
 
 (function () {
   // ---- zgodność z firmware ---------------------------------------------------------------------------------------------------
-  // Najnowsza wersja firmware, której układy rekordów zna ten edytor (sprawdzone na kodzie wydania v0.1.31). Plik z nowszej wersji
+  // Najnowsza wersja firmware, której układy rekordów zna ten edytor (sprawdzone na kodzie wydania v0.1.32: okna godzinowe reguł,
+  // klucze rwin i lwin, bajt okna w SensorRule i LevelRule). Plik z nowszej wersji
   // (X.Y.Z z nagłówka większe) jest pokazywany tylko w widoku surowym, bez rozpoznanych sekcji i bez edycji.
   // Po zmianie firmware, która dotyka zapisu w NVS, sprawdź i popraw poniżej:
   //  - rozmiary rekordów w REC (Entry, Group, Remote, SensorRule, LevelRule, NotifyRule, NotifyConfig, DevInfo; static_assert
@@ -24,7 +25,7 @@
   //  - nowe klucze przestrzeni m2s w KEYS i ich sekcje, numery rodzajów kanałów (KINDS), akcji (ACTIONS), pomiarów (MEASURES),
   //  - zakresy z firmware: level_valid (m2s_level.cpp), długości nazw (clean_name, maxlength w m2s_web.cpp), limity supla-device,
   //  - potem podnieś KNOWN_FIRMWARE do wersji wydania, z którą sprawdzono układ.
-  const KNOWN_FIRMWARE = '0.1.31';
+  const KNOWN_FIRMWARE = '0.1.32';
 
   const T = { U8: 0x01, I8: 0x11, U16: 0x02, I16: 0x12, U32: 0x04, I32: 0x14, U64: 0x08, I64: 0x18, STR: 0x21, BLOB: 0x42 };
   const TYPE_NAMES = { 0x01: 'u8', 0x11: 'i8', 0x02: 'u16', 0x12: 'i16', 0x04: 'u32', 0x14: 'i32', 0x08: 'u64', 0x18: 'i64', 0x21: 'napis', 0x42: 'blob' };
@@ -38,6 +39,8 @@
     remotes: { size: 120, max: 8, what: 'piloty (Remote)' },
     rules: { size: 8, max: 32, what: 'reguły czujników (SensorRule)' },
     lrules: { size: 16, max: 16, what: 'reguły progowe (LevelRule)' },
+    rwin: { size: 8, max: 32, what: 'okna godzinowe reguł czujników (RuleWindow)' },
+    lwin: { size: 8, max: 16, what: 'okna godzinowe reguł progowych (RuleWindow)' },
     pushr: { size: 88, max: 24, what: 'reguły powiadomień (NotifyRule)' },
     push: { size: 104, max: 1, exact: true, what: 'ustawienia powiadomień (NotifyConfig)' },
     devinfo: { size: 96, max: 64, what: 'opisy urządzeń (DevInfo)' },
@@ -349,15 +352,32 @@
     });
     return { state: r.state, msg: r.msg, list };
   }
+  // Okna godzinowe (od 0.1.32): reguła wskazuje rekord bloba rwin (reguły czujników) albo lwin (progowe) numerem + 1 w bajcie 7
+  // (SensorRule::window) albo 13 (LevelRule::window); 0 = bez okna. Rekord RuleWindow (m2s_window.h, 8 B): od (u16, minuta doby),
+  // do (u16), dni (bit 0 = poniedziałek ... bit 6 = niedziela), 3 B zapasu. Usuwanie i przestawianie reguł przenosi numer razem
+  // z regułą, więc okien nie trzeba ruszać; rekord bez reguły jest wolny (firmware zeruje go przy następnym zapisie reguł).
+  // Wynik: null (bez okna) albo { from, to, days, valid }; valid = false: brak rekordu albo zły rekord (firmware nie wykona reguły).
+  function windowOf(m, key, ref) {
+    if (!ref) return null;
+    const r = records(m, key);
+    const b = r.state === 'ok' ? r.recs[ref - 1] : null;
+    if (!b) return { from: 0, to: 0, days: 0, valid: false };
+    const w = { from: u16(b, 0), to: u16(b, 2), days: b[4] };
+    w.valid = w.from < 1440 && w.to < 1440 && w.days !== 0 && (w.days & 0x80) === 0;
+    return w;
+  }
   function sensorRules(m) {
     const r = records(m, 'rules');
-    const list = r.recs.map((b, i) => ({ index: i, src: b[0], event: b[1], dst: i8(b[2]), action: b[3], enabled: (b[4] & 1) !== 0, cond: b[5], condState: b[6] }));
+    const list = r.recs.map((b, i) => ({
+      index: i, src: b[0], event: b[1], dst: i8(b[2]), action: b[3], enabled: (b[4] & 1) !== 0, cond: b[5], condState: b[6], window: windowOf(m, 'rwin', b[7]),
+    }));
     return { state: r.state, msg: r.msg, list };
   }
   function levelRules(m) {
     const r = records(m, 'lrules');
     const list = r.recs.map((b, i) => ({
       index: i, src: b[0], what: b[1], dir: b[2], minutes: b[3], level: i32(b, 4), dst: i8(b[8]), action: b[9], enabled: (b[10] & 1) !== 0, cond: b[11], condState: b[12],
+      window: windowOf(m, 'lwin', b[13]),
     }));
     return { state: r.state, msg: r.msg, list };
   }
@@ -424,6 +444,24 @@
     if (what === 3 || what === 2) return `${Math.trunc((v + (v >= 0 ? 50 : -50)) / 100)} ${u}`;
     if (what === 0x13) return `${sign}${Math.trunc(a / 100)},${String(a % 100).padStart(2, '0')} ${u}`;
     return `${sign}${Math.trunc(a / 100)},${Math.trunc((a % 100) / 10)} ${u}`;
+  }
+  // Jak window_format w m2s_window.h: „22:00-6:00, pn-pt”, „cała doba, sb, nd”.
+  function windowText(w) {
+    if (!w) return '';
+    if (!w.valid) return 'okno godzinowe uszkodzone (reguła nie zadziała)';
+    const hm = (v) => `${Math.trunc(v / 60)}:${String(v % 60).padStart(2, '0')}`;
+    const names = ['pn', 'wt', 'śr', 'cz', 'pt', 'sb', 'nd'];
+    let t = w.from === w.to ? 'cała doba' : `${hm(w.from)}-${hm(w.to)}`;
+    if (w.days === 0x7f) return `${t}, codziennie`;
+    for (let d = 0; d < 7; d++) {
+      if (!(w.days & (1 << d))) continue;
+      let e = d;
+      while (e + 1 < 7 && (w.days & (1 << (e + 1)))) e++;
+      if (e - d >= 2) t += `, ${names[d]}-${names[e]}`;
+      else for (let k = d; k <= e; k++) t += `, ${names[k]}`;
+      d = e;
+    }
+    return t;
   }
   function levelDescribe(what, dir, level, minutes) {
     const name = MEASURES[what] ? MEASURES[what].name : '-';
@@ -647,7 +685,8 @@
   //       vstate (bit = kanał); remotes (RemoteRule.channel); rules i lrules (src, dst, cond = kanał + 1); pushr (src dla typu 1 i 3);
   //       endpoint wpisów grup = numer grupy (rekordy groups); endpoint kanałów wirtualnych = numer kolejny w rodzaju.
   //  supla (supla-device): <nr>_<znacznik> i corr_<nr>_<pod> (ustawienia kanału z SUPLA Cloud).
-  // Bez numerów kanałów (zostają): sstate (węzeł/endpoint/rodzaj), devinfo, devota, naddr, mapext, loose, spare, otaprov, lastnode, push.
+  // Bez numerów kanałów (zostają): sstate (węzeł/endpoint/rodzaj), devinfo, devota, naddr, mapext, loose, spare, otaprov, lastnode, push,
+  //       rwin i lwin (okna godzinowe; reguła wskazuje okno numerem rekordu, który przechodzi razem z regułą).
   const LOOSE_MAX = 16, SPARE_MAX = 8;
   const SUPLA_CHANNEL_KEY = /^(?:(\d+)_.+|corr_(\d+)_\d+)$/;
 
@@ -718,9 +757,11 @@
     const ch = channels(m);
     if (key === 'rules') {
       const s = ch.list[x.src];
-      return `reguła czujnika ${x.index + 1}: ${chanLabel(ch, x.src)}: ${eventName(s ? s.kind : 0, x.event)} → ${chanLabel(ch, x.dst)}: ${actionName(x.action)}`;
+      return `reguła czujnika ${x.index + 1}: ${chanLabel(ch, x.src)}: ${eventName(s ? s.kind : 0, x.event)} → ${chanLabel(ch, x.dst)}: ${actionName(x.action)}${x.window ? ` (${windowText(x.window)})` : ''}`;
     }
-    if (key === 'lrules') return `reguła progowa ${x.index + 1}: ${chanLabel(ch, x.src)}: ${levelDescribe(x.what, x.dir, x.level, x.minutes)} → ${chanLabel(ch, x.dst)}: ${actionName(x.action)}`;
+    if (key === 'lrules') {
+      return `reguła progowa ${x.index + 1}: ${chanLabel(ch, x.src)}: ${levelDescribe(x.what, x.dir, x.level, x.minutes)} → ${chanLabel(ch, x.dst)}: ${actionName(x.action)}${x.window ? ` (${windowText(x.window)})` : ''}`;
+    }
     if (x.type === 3) return `reguła powiadomienia ${x.index + 1}: ${chanLabel(ch, x.src)}: ${levelDescribe(x.what, x.event, x.level, x.minutes)}`;
     const s = ch.list[x.src];
     return `reguła powiadomienia ${x.index + 1}: ${chanLabel(ch, x.src)}: ${eventName(s ? s.kind : 0, x.event)}`;
@@ -1027,6 +1068,7 @@
   const KEY_INFO = {
     m2s: {
       devs: 'rejestr kanałów SUPLA', groups: 'grupy świateł', remotes: 'piloty', rules: 'reguły czujników', lrules: 'reguły progowe',
+      rwin: 'okna godzinowe reguł czujników', lwin: 'okna godzinowe reguł progowych',
       push: 'konto i ustawienia powiadomień Pushover', pushr: 'reguły powiadomień', pushv: 'ostatnia zgłoszona nowa wersja firmware',
       stat_en: 'licznik działających bramek (0 = wyłączony)', pwsalt: 'hasło panelu (sól)', pwhash: 'hasło panelu (skrót)',
       rant: 'antena radia (0 = obraz radia, 1 = na płytce, 2 = u.FL)', lastnode: 'ostatni nadany numer węzła Matter', devinfo: 'opisy urządzeń (producent, model, wersja)',
@@ -1078,7 +1120,7 @@
     KNOWN_FIRMWARE, T, TYPE_NAMES, REC, KINDS, ACTIONS, MEASURES, PRIORITIES, NOTIFY_EVENTS, LIMITS, FILE_MAX,
     parse, serialize, build, verify, savable, changes, info, find, editable, tooNew, parseVersion, versionNewer,
     channels, groups, remotes, sensorRules, levelRules, notifyRules, notifyConfig, devinfo,
-    kindName, actionName, chanLabel, eventName, stateName, measureFormat, levelDescribe, centiText, parseCenti, gestureName, gestureCount, isVirtual,
+    kindName, actionName, chanLabel, eventName, stateName, measureFormat, levelDescribe, windowText, centiText, parseCenti, gestureName, gestureCount, isVirtual,
     setChannelName, setRemoteName, setRuleEnabled, deleteRule, setLevel, setNotifyPriority, setNotifyText, setNotifyOptions, setSuplaString, setStatsEnabled,
     detachPlan, detachChannel, deletePlan, deleteChannels, newIdentity,
     keyInfo, isSecret, valueText, hex, cleanName,
@@ -1359,6 +1401,7 @@
       const c = inf.channels.list[cond - 1];
       return ` gdy ${M.chanLabel(inf.channels, cond - 1)}: ${M.stateName(c ? c.kind : 0, cs)}`;
     }
+    function winText(w) { return w ? (w.valid ? `, w godzinach ${M.windowText(w)}` : `, ${M.windowText(w)}`) : ''; }
     function ruleControls(key, x, lock, e) {
       return el('td', { class: 'acts' },
         el('label', { class: 'check' }, el('input', { type: 'checkbox', id: `${key}-on-${x.index}`, checked: x.enabled, disabled: !!lock,
@@ -1378,7 +1421,7 @@
         const s = inf.channels.list[x.src];
         return el('tr', { class: x.enabled ? null : 'dim' }, el('td', { text: String(x.index + 1) }),
           el('td', { text: `${M.chanLabel(inf.channels, x.src)}: ${M.eventName(s ? s.kind : 0, x.event)}` }),
-          el('td', { text: `${M.chanLabel(inf.channels, x.dst)}: ${M.actionName(x.action)}${condText(inf, x.cond, x.condState)}` }),
+          el('td', { text: `${M.chanLabel(inf.channels, x.dst)}: ${M.actionName(x.action)}${condText(inf, x.cond, x.condState)}${winText(x.window)}` }),
           ruleControls('rules', x, lock, e));
       })), e);
       if (lock) box.append(muted(lock));
@@ -1403,7 +1446,7 @@
       const lock = lockedMsg('lrules'), e = errBox();
       box.append(table(['Nr', 'Pomiar i próg', 'Akcja', ''], r.list.map((x) => el('tr', { class: x.enabled ? null : 'dim' }, el('td', { text: String(x.index + 1) }),
         el('td', {}, el('div', { text: M.chanLabel(inf.channels, x.src) }), levelInputs('lrules', x, lock, e, x.dir)),
-        el('td', { text: `${M.chanLabel(inf.channels, x.dst)}: ${M.actionName(x.action)}${condText(inf, x.cond, x.condState)}` }),
+        el('td', { text: `${M.chanLabel(inf.channels, x.dst)}: ${M.actionName(x.action)}${condText(inf, x.cond, x.condState)}${winText(x.window)}` }),
         ruleControls('lrules', x, lock, e)))), e,
       muted('Próg w jednostce pomiaru (przecinek albo kropka); czas trwania 0-240 min, 0 = od razu. Zakresy jak w panelu.'));
       if (lock) box.append(muted(lock));

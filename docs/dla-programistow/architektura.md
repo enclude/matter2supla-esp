@@ -25,7 +25,9 @@ Urządzenia Matter na Wi-Fi bramka znajduje przez mDNS w sieci lokalnej; urządz
 | `m2s_matter` | cienka warstwa nad kontrolerem ESP-Matter: subskrypcje i komendy |
 | `m2s_supla` | klient SUPLA: kanały sterowane przez Matter i rejestr urządzeń w NVS |
 | `m2s_pair` | parowanie (BLE + Thread albo Wi-Fi) i tworzenie sieci Thread; wspólne dla konsoli i panelu |
-| `m2s_remote`, `m2s_rules` | akcje lokalne: piloty (Generic Switch), reguły z czujników i reguły progowe (pomiar powyżej albo poniżej progu) |
+| `m2s_remote`, `m2s_rules` | akcje lokalne: piloty (Generic Switch), reguły z czujników i reguły progowe (pomiar powyżej albo poniżej progu), z warunkiem i oknem godzinowym |
+| `m2s_window.h` | okno godzinowe reguły: rekord `RuleWindow`, „czy chwila mieści się w oknie” (przez północ, dni tygodnia), zapis i opis godzin; bez zależności od ESP-IDF, więc daje się sprawdzić na komputerze |
+| `m2s_clock` | zegar: stała strefa czasowa (Polska, `CET-1CEST,M3.5.0,M10.5.0/3`), SNTP i zegar `supla-device` (czas z serwera SUPLA tylko zastępczo, gdy NTP nie odpowiedział) |
 | `m2s_level` | progi pomiarów wspólne dla `m2s_rules` i `m2s_notify`: kody pomiarów, zakresy, histereza, automat progu z czasem trwania |
 | `m2s_notify` | powiadomienia Pushover: reguły, zdarzenia bramki, kolejka i zadanie wysyłające przez HTTPS ([Powiadomienia](../instrukcja/powiadomienia.md)) |
 | `m2s_web`, `web/` | strony własne panelu (`/matter`, `/akcje`, `/powiadomienia`, `/zaawansowane`, `/ota`, `/ota-urzadzenia`, `/mapa`, `/logi`, `/dev`, `/kopia`, `/haslo`) |
@@ -50,7 +52,9 @@ Urządzenia Matter na Wi-Fi bramka znajduje przez mDNS w sieci lokalnej; urządz
 
 ## Pamięć trwała
 
-Wszystko jest w NVS: parowania Matter (fabric, sesje), dataset Thread, konfiguracja i rejestr kanałów SUPLA, piloty i reguły, hasło panelu, historia startów, ostatnie wartości czujników. Kolejność kanałów SUPLA jest trwała (zasady w [Obsługiwane urządzenia](../informacje/urzadzenia.md#zasady)).
+Wszystko jest w NVS: parowania Matter (fabric, sesje), dataset Thread, konfiguracja i rejestr kanałów SUPLA, piloty i reguły, hasło panelu, historia startów, ostatnie wartości czujników.
+
+**Okna godzinowe reguł** (przestrzeń `m2s`): bloby `rwin` (reguły czujników, do 32 rekordów) i `lwin` (reguły progowe, do 16) z rekordami `RuleWindow` po 8 B: minuta początku (u16, 0-1439, czas lokalny), minuta końca (u16; koniec mniejszy niż początek = okno przez północ, równy = cała doba), maska dni (u8; bit 0 = poniedziałek ... bit 6 = niedziela; dzień, w którym okno się zaczyna), 3 B zapasu (0). Reguła wskazuje swój rekord w dawnym bajcie zapasowym: `SensorRule::window` (bajt 7 rekordu `rules`) i `LevelRule::window` (bajt 13 rekordu `lrules`), jako numer rekordu + 1; 0 = bez okna, więc reguły zapisane przez starsze wersje (zapas = 0) działają jak dotąd. Numer przechodzi razem z regułą przy jej usuwaniu i przestawianiu (także w edytorze kopii), więc okien nie trzeba przenumerowywać. Rekord, którego nie wskazuje żadna reguła, jest wolny: zapis reguł zeruje wolne rekordy i obcina blob za ostatnim używanym (pusty blob jest kasowany). Reguły i ich okna są zapisywane jednym `nvs_commit`. Numer bez rekordu albo zły rekord (np. maska dni 0) = okno uszkodzone: reguła nie działa, panel prosi o ponowne ustawienie godzin. Kolejność kanałów SUPLA jest trwała (zasady w [Obsługiwane urządzenia](../informacje/urzadzenia.md#zasady)).
 
 Flash ma dwa sloty aplikacji (OTA) z automatycznym powrotem do poprzedniej wersji, gdy nowa nie przepracuje stabilnie 90 s: [Aktualizacje](../instrukcja/aktualizacje.md#rollback).
 

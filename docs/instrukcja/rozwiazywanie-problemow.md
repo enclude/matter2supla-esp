@@ -57,6 +57,15 @@ Fabryczny program Seeed usypia układ. Przytrzymaj BOOT przy podłączaniu kabla
 
 Nie, jeśli masz plik kopii zapasowej pobrany z panelu (strona „Kopia zapasowa”). Na nowy S3 wgrywasz firmware z opcją „Erase device”, ustawiasz hasło panelu i na stronie `/kopia` odtwarzasz konfigurację z pliku: [Kopia zapasowa](kopia-zapasowa.md). Bez kopii urządzenia trzeba zresetować i sparować ponownie. Wymiana samego radia (C5 albo C6) kopii nie wymaga, bo radio nie przechowuje ustawień.
 
+## Reguła z oknem godzinowym nie działa (albo działa o złej porze)
+
+Okno godzinowe liczy się według zegara bramki ([Zegar bramki](akcje-lokalne.md#zegar-bramki)). Sprawdź na stronie `/akcje`, nad listą reguł:
+
+- **„Zegar bramki nieustawiony”** (czerwony komunikat): od włączenia zasilania bramka nie połączyła się z serwerem czasu (NTP, `pool.ntp.org`) ani z serwerem SUPLA, więc reguły z oknem nie działają. Sprawdź dostęp bramki do internetu (router nie może blokować NTP, port UDP 123) albo połączenie z serwerem SUPLA. Reguły bez okna działają normalnie.
+- **„Czas bramki” jest inny niż na zegarku:** bramka ma stałą strefę czasową, polską (z czasem letnim). Gdy zegar pochodzi z „serwer SUPLA”, a NTP nie odpowiada, bramka przyjmuje czas lokalny konta SUPLA Cloud jako czas polski; konto z inną strefą da przesunięcie. Inne strefy nie są obsługiwane.
+- **Zegar dobry, a reguła nie zadziałała:** przy regule widać „teraz w oknie” albo „teraz poza oknem”. Liczy się chwila zdarzenia (zmiany stanu czujnika albo zadziałania reguły progowej po czasie trwania), a zdarzenie poza oknem przepada. Dni tygodnia dotyczą dnia rozpoczęcia okna: okno „22:00-6:00, pn-pt” nie obejmuje poniedziałku od północy do 6:00. Dziennik bramki (`/logi`) zapisuje przy pominiętym zdarzeniu „reguła N: poza oknem godzinowym” albo „zegar bramki nieustawiony (okno godzinowe)”.
+- **Światło nie gaśnie po końcu okna:** reguła „ruch ustał -> wyłącz” z tym samym oknem nie działa po jego końcu; zob. [Akcja tylko w wybranych godzinach](akcje-lokalne.md#akcja-tylko-w-wybranych-godzinach).
+
 ## Co wysyłam, zgłaszając problem?
 
 Tylko to, co sam wyślesz przyciskiem: dane diagnostyczne z panelu (strona `/dev`, po anonimizacji w przeglądarce i z podglądem) albo zapis konsoli z zakładki [Debug](https://matter2supla-esp.zjawa.tech/debug.html) strony wgrywania. Bramka sama nie wysyła danych diagnostycznych. Co dokładnie zawiera każde zgłoszenie, co jest w nim ukrywane, co zostaje i jak długo leży na serwerze: [Dane diagnostyczne: co trafia na serwer projektu](../informacje/dane-diagnostyczne.md).

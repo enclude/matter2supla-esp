@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "m2s_auth.h"
+#include "m2s_clock.h"
 #include "m2s_devinfo.h"
 #include "m2s_level.h"
 #include "m2s_notify.h"
@@ -12,8 +13,6 @@
 #include <esp_app_desc.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
-#include <esp_netif_sntp.h>
-#include <esp_sntp.h>
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -2483,12 +2482,9 @@ static void supla_task(void*) {
   sensors_restore();
   g_state_ready = true;
   esp_register_shutdown_handler(sensors_save_on_shutdown);
-  // Zegar z NTP: tylko do oceny wieku zapisanego stanu czujników.
-  if (!esp_sntp_enabled()) {
-    esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-    sntp.start = true;
-    if (esp_netif_sntp_init(&sntp) != ESP_OK) ESP_LOGW(TAG, "nie uruchomiono SNTP");
-  }
+  // Zegar (NTP, zastępczo serwer SUPLA) ze strefą czasową: wiek zapisanego stanu czujników i okna godzinowe reguł. Przed begin():
+  // zastępuje domyślny zegar supla-device.
+  clock_start();
 
   SuplaDevice.begin();
   // Panel WWW dostępny także w trybie normalnej pracy (nie tylko w trybie konfiguracji).
