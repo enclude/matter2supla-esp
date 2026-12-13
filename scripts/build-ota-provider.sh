@@ -1,15 +1,16 @@
 #!/bin/bash
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Buduje firmware dostawcy OTA (ESP32-C6, katalog ota-provider/) w obrazie espressif/esp-matter. Wynik: out/ota-provider/:
-# ota-provider-esp32c6.bin (ESP32-C6-DevKitC-1 N8, flash 8 MB) i ota-provider-esp32c6-xiao.bin (XIAO ESP32-C6, flash 4 MB).
-# Oba obrazy zawierają tę samą aplikację; różnią się bootloaderem (rozmiar flash) i tabelą partycji (miejsce na plik aktualizacji).
-# Wariant testowy ESP32-C5 (nie trafia do wydań ani na stronę wgrywania): ota-provider-esp32c5.bin (flash 8 MB i więcej, tabela
-# partycji jak na DevKitC C6), budowany tylko na żądanie, w osobnym katalogu /cache/otap-c5.
-# Użycie: scripts/build-ota-provider.sh [c6|c5|all]   (domyślnie c6; wymaga Dockera; ten sam obraz i wolumin cache co
+# Buduje firmware dostawcy OTA (moduł aktualizacji urządzeń, katalog ota-provider/) w obrazie espressif/esp-matter. Wynik w
+# out/ota-provider/:
+#   ota-provider-esp32c6.bin       ESP32-C6-DevKitC-1 N8, flash 8 MB
+#   ota-provider-esp32c6-xiao.bin  XIAO ESP32-C6, flash 4 MB (ta sama aplikacja C6, inny bootloader i tabela partycji)
+#   ota-provider-esp32c5.bin       płytki ESP32-C5 z flash 8 MB i więcej (tabela partycji jak na DevKitC C6), osobna aplikacja
+# Wszystkie trzy trafiają do wydań i na stronę wgrywania (workflow firmware buduje wariant all).
+# Użycie: scripts/build-ota-provider.sh [all|c6|c5]   (domyślnie all; wymaga Dockera; ten sam obraz i wolumin cache co
 # scripts/build-gateway.sh, własne katalogi budowy /cache/otap i /cache/otap-c5, więc budowy mogą działać równolegle)
 set -euo pipefail
-VARIANT="${1:-c6}"
+VARIANT="${1:-all}"
 case "$VARIANT" in c6|c5|all) ;; *) echo "użycie: $0 [c6|c5|all]" >&2; exit 2 ;; esac
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="${M2S_ESP_IMAGE:-espressif/esp-matter:release-v1.6_idf_v5.5.5}"
@@ -32,7 +33,7 @@ docker run --rm -v "$CACHE_MOUNT:/cache" -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/c
     for f in /src/main/*; do cmp -s "$f" "main/${f##*/}" || cp "$f" main/; done
     cp -f /src/CMakeLists.txt /src/partitions*.csv /src/sdkconfig.defaults /src/sdkconfig.overlay.* .
   }
-  # --- Wariant testowy ESP32-C5 (osobny katalog, ta sama aplikacja z innym układem docelowym) ---
+  # --- Wariant ESP32-C5 (osobny katalog, ten sam kod z innym układem docelowym) ---
   if [ "$VARIANT" = c5 ] || [ "$VARIANT" = all ]; then
     sources /cache/otap-c5
     HASH="$(cat sdkconfig.defaults sdkconfig.overlay.c5 | md5sum | cut -c1-12)"

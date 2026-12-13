@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Dostawca aktualizacji OTA urządzeń Matter (ESP32-C6; wariant testowy ESP32-C5). Szkielet jak w przykładzie examples/ota_provider z ESP-Matter.
+# Dostawca aktualizacji OTA urządzeń Matter (ESP32-C6 i ESP32-C5). Szkielet jak w przykładzie examples/ota_provider z ESP-Matter.
 cmake_minimum_required(VERSION 3.5)
 
 if(NOT DEFINED ENV{ESP_MATTER_PATH})

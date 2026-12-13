@@ -1,5 +1,5 @@
-# Dostawca OTA - wariant testowy ESP32-C5 (np. ESP32-C5-DevKitC-1). Nakładka na sdkconfig.defaults, osobna budowa
-# (scripts/build-ota-provider.sh c5, katalog /cache/otap-c5). Układ flash 8 MB i tabela partycji jak na ESP32-C6-DevKitC-1 N8
+# Dostawca OTA - wariant ESP32-C5 (w wydaniach i na stronie wgrywania; sprawdzony na płytce ESP32-C5 rev 1.0, flash 16 MB, PSRAM 8 MB,
+# mostek CH340). Nakładka na sdkconfig.defaults, osobna budowa (scripts/build-ota-provider.sh c5 albo all, katalog /cache/otap-c5). Układ flash 8 MB i tabela partycji jak na ESP32-C6-DevKitC-1 N8
 # (partitions_otap.csv), więc obraz działa na płytkach z flash 8 MB i większym. Konsola z poleceniami na UART0: na C5 to piny
 # TX = GPIO11, RX = GPIO12 (na DevKitC-1 przez mostek USB-UART, gniazdo „UART”). Przycisk BOOT: GPIO28.
 CONFIG_IDF_TARGET="esp32c5"

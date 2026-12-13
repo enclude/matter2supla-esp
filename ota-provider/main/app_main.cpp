@@ -37,7 +37,7 @@ namespace {
 constexpr uint16_t kProviderEndpoint = 0;
 constexpr uint32_t kOtaProviderDeviceType = 0x0014;   // typ urządzenia "OTA Provider" (biblioteka typów urządzeń Matter)
 #if CONFIG_IDF_TARGET_ESP32C5
-// Wariant testowy na ESP32-C5 (np. ESP32-C5-DevKitC-1): bez rozpoznawania płytki, przycisk BOOT na GPIO28.
+// Wariant ESP32-C5 (płytki z flash od 8 MB): bez rozpoznawania płytki, przycisk BOOT na GPIO28 (pin rozruchowy układu).
 constexpr gpio_num_t kBootButton = GPIO_NUM_28;
 const char* g_board = "esp32c5";
 #else
