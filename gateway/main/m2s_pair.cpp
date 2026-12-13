@@ -29,6 +29,7 @@
 #include <setup_payload/QRCodeSetupPayloadParser.h>
 #include <string.h>
 
+#include "m2s_devinfo.h"
 #include "m2s_ota.h"
 #include "m2s_supla.h"
 
@@ -82,6 +83,33 @@ static void restart_task(void* arg) {
 
 void schedule_restart(uint32_t delay_ms) {
   xTaskCreate(restart_task, "m2s_restart", 4096, reinterpret_cast<void*>(delay_ms), 5, nullptr);
+}
+
+// Restart po dopisaniu kanałów nowego urządzenia: najpierw (najwyżej kDevinfoWaitUs, 20 s) czekamy na markę i model, żeby kanały dostały przy
+// pierwszej rejestracji w SUPLA nazwę początkową z modelu (m2s_supla.cpp, final_caption). Odczyt zleca devinfo_request zaraz po
+// sparowaniu; urządzenie, które nie odpowie (np. uśpiony czujnik), dostaje nazwę domyślną. Restart nie wcześniej niż po 6 s, jak dawniej.
+constexpr int64_t kDevinfoWaitUs = 20 * 1000000LL;
+constexpr int64_t kRestartMinUs = 6 * 1000000LL;
+static uint64_t g_restart_node = 0;
+
+static void restart_after_devinfo_task(void*) {
+  const int64_t start = esp_timer_get_time();
+  DevInfo d;
+  bool known = false;
+  for (;;) {
+    const int64_t t = esp_timer_get_time() - start;
+    known = known || devinfo_get(g_restart_node, &d);
+    if ((known && t >= kRestartMinUs) || t >= kDevinfoWaitUs) break;
+    vTaskDelay(pdMS_TO_TICKS(500));
+  }
+  ESP_LOGI(TAG, "węzeł %llu: %s, restart", (unsigned long long)g_restart_node,
+           known ? "marka i model odczytane przed rejestracją kanałów" : "marki i modelu nie odczytano (nazwy początkowe domyślne)");
+  esp_restart();
+}
+
+static void restart_after_devinfo(uint64_t node) {
+  g_restart_node = node;
+  if (xTaskCreate(restart_after_devinfo_task, "m2s_restart", 4096, nullptr, 5, nullptr) != pdPASS) schedule_restart(6000);
 }
 
 
@@ -327,7 +355,7 @@ void detect_finish(bool ok) {
              : cover_down >= 0 ? "Sparowano: roleta na dwóch przekaźnikach. Bramka restartuje się; potem ustaw w SUPLA Cloud czasy otwierania i zamykania rolety."
                                : "Sparowano i rozpoznano typ. Bramka restartuje się, żeby zarejestrować kanały w SUPLA.");
   g_pair_group = -1;
-  schedule_restart(6000);
+  restart_after_devinfo(node);
 }
 
 // Descriptor (0x1D): atrybut 0 = DeviceTypeList (typy urządzenia na endpoincie), atrybut 1 = ServerList (klastry). Typ urządzenia
@@ -507,6 +535,8 @@ static void on_success(chip::ScopedNodeId peer) {
     set_status(PairState::Success, node, msg);
     return;
   }
+  // Marka i model od razu po sparowaniu: nazwy początkowe kanałów w SUPLA (patrz restart_after_devinfo) i opis w panelu.
+  devinfo_request(node);
   // Zamiana zawsze rozpoznaje typ (rodzaje kanałów muszą się zgadzać ze starym urządzeniem).
   // "cover2": rozpoznanie jak "auto", ale dwa przekaźniki tworzą jeden kanał rolety.
   const bool cover2 = strcmp(g_profile, "cover2") == 0;
@@ -537,7 +567,7 @@ static void on_success(chip::ScopedNodeId peer) {
   }
   ESP_LOGI(TAG, "sparowano węzeł %llu (kanały dodane: %d)", (unsigned long long)node, added);
   set_status(PairState::Success, node, "Sparowano. Bramka restartuje się, żeby zarejestrować kanały w SUPLA.");
-  schedule_restart(6000);
+  restart_after_devinfo(node);
 }
 
 esp_err_t detect_start(uint64_t node, bool dry, int group, uint64_t replace_node, bool cover_relays) {
@@ -547,6 +577,7 @@ esp_err_t detect_start(uint64_t node, bool dry, int group, uint64_t replace_node
   g_pair_group = group;
   g_replace_node = replace_node;
   g_detect_node = node;
+  if (!dry) devinfo_request(node);  // nazwy początkowe nowych kanałów z modelu (zwykle już znany: odczyt po połączeniu węzła)
   set_status(PairState::Running, node, "Rozpoznaję typ urządzenia...");
   return xTaskCreate(detect_task, "m2s_detect", 6144, nullptr, 5, nullptr) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }

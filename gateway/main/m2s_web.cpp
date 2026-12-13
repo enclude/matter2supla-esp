@@ -987,8 +987,9 @@ static void send_virtual_section(httpd_req_t* req) {
 
 static void send_names_section(httpd_req_t* req) {
   if (registry_count() == 0) return;
-  send(req, "<div class=box id=nazwy><h3>Nazwy kanałów</h3><p class=muted>Nazwa jest widoczna tylko w panelu bramki (lista kanałów, Zaawansowane); "
-            "do SUPLA nie trafia, a nazwy z aplikacji SUPLA nie wracają tutaj. Pusta nazwa usuwa nazwę. Bez restartu.</p>"
+  send(req, "<div class=box id=nazwy><h3>Nazwy kanałów</h3><p class=muted>Nazwa jest widoczna w panelu bramki (lista kanałów, Zaawansowane) i jest "
+            "nazwą początkową kanału w SUPLA, którą serwer przyjmuje tylko dla kanału bez nazwy (przy pierwszej rejestracji): zmiana tutaj nie zmienia "
+            "nazwy kanału, który już jest w SUPLA. Nazwy z aplikacji SUPLA nie wracają tutaj. Pusta nazwa usuwa nazwę. Bez restartu.</p>"
             "<table class=ch><tr class=h><th>Nr</th><th>Kanał</th><th>Nazwa</th></tr>");
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
@@ -3135,8 +3136,9 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
     if (!e) continue;
     char st[200];
     entry_describe(i, st, sizeof(st));
-    sendf(req, "%d: %s, węzeł %llu, endpoint %u%s, nazwa \"%s\", stan: %s\n", i, kind_name(e->kind), (unsigned long long)e->node,
-          e->endpoint, (e->flags & kEntryDetached) ? ", odłączony" : "", channel_name(i), st);
+    sendf(req, "%d: %s, węzeł %llu, endpoint %u%s, nazwa \"%s\"", i, kind_name(e->kind), (unsigned long long)e->node, e->endpoint,
+          (e->flags & kEntryDetached) ? ", odłączony" : "", channel_name(i));
+    sendf(req, ", nazwa początkowa SUPLA \"%s\", stan: %s\n", channel_initial_caption(i), st);
   }
   send(req, "\n=== Urządzenia (marka i model) ===\n");
   {

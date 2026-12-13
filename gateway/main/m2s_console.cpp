@@ -347,7 +347,7 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     printf(err == ESP_OK ? "m2s: rozpoznaje typ wezla %s; wynik w logu i w panelu, potem restart\n" : "m2s: trwa inne parowanie (%s)\n", argv[2]);
     return err;
   }
-  if (argc >= 2 && strcmp(argv[0], "name") == 0) {  // m2s name <kanał> [nazwa]: lokalna nazwa kanału (tylko panel), bez nazwy = usuń
+  if (argc >= 2 && strcmp(argv[0], "name") == 0) {  // m2s name <kanał> [nazwa]: nazwa kanału w panelu (i nazwa początkowa w SUPLA), bez nazwy = usuń
     char name[128] = {};
     size_t len = 0;
     for (int i = 2; i < argc && len < sizeof(name) - 1; i++) len += snprintf(name + len, sizeof(name) - len, "%s%s", i > 2 ? " " : "", argv[i]);

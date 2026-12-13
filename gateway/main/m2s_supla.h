@@ -116,7 +116,9 @@ bool virtual_remove(int index);
 // Zleca zmianę stanu z dowolnego zadania (panel): akcja kActOn / kActOff / kActToggle; wykonuje ją zadanie SUPLA.
 bool virtual_request(int index, uint8_t action);
 
-// Lokalna nazwa kanału: widoczna tylko w panelu bramki, nie trafia do SUPLA. "" = brak nazwy.
+// Nazwa kanału w panelu bramki ("" = brak nazwy). Jest też nazwą początkową kanału w SUPLA (przyjmowaną przez serwer tylko dla kanału
+// bez nazwy, czyli przy pierwszej rejestracji); nazwy nadanej w SUPLA nie zmienia. Limit: 71 bajtów UTF-8 (32 znaki w panelu).
+constexpr size_t kChannelNameMax = 72;  // bajty z zakończeniem
 const char* channel_name(int index);
 bool channel_set_name(int index, const char* name);
 
@@ -157,6 +159,12 @@ struct FoundChannel {
 int node_replace(uint64_t old_node, uint64_t new_node, const FoundChannel* found, int found_count, char* msg, size_t msg_size);
 // Nazwa rodzaju kanału po polsku (np. „przekaźnik”, „licznik energii”).
 const char* kind_name(uint8_t kind);
+// Krótka nazwa rodzaju do nazw kanałów (np. „licznik”, „światło”, „zalanie”).
+const char* kind_short_name(uint8_t kind);
+// name + " " + suffix w buforze size (z zakończeniem): nazwa skrócona na granicy znaku UTF-8 tak, żeby dopisek się zmieścił.
+void name_with_suffix(const char* name, const char* suffix, char* out, size_t size);
+// Nazwa początkowa kanału wysłana do SUPLA w tym starcie bramki ("" przed startem zadania SUPLA). Zasady: m2s_supla.cpp.
+const char* channel_initial_caption(int index);
 // Węzeł jest w użyciu: ma nieodłączony kanał albo należy do grupy.
 bool node_in_use(uint64_t node);
 // Najwyższy numer węzła, jaki kiedykolwiek nadano (także urządzeniom bez kanału); nowy węzeł dostaje następny.

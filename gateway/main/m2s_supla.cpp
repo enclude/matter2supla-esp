@@ -21,6 +21,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <supla/control/lighting_pwm_base.h>
 #include <supla/control/roller_shutter.h>
@@ -337,9 +338,10 @@ bool virtual_remove(int index) {
   return true;
 }
 
-// ---- lokalne nazwy kanałów ---------------------------------------------------------------------------------------------------
-// Tylko dla panelu: do SUPLA nie trafiają (tam kanał ma własną nazwę z aplikacji/Cloud). Każda nazwa w osobnym kluczu NVS "cn<nr>".
-constexpr size_t kNameMax = 72;  // bajty UTF-8 z zakończeniem (32 znaki z polskimi literami)
+// ---- nazwy kanałów w panelu ---------------------------------------------------------------------------------------------------
+// Każda nazwa w osobnym kluczu NVS "cn<nr>". Do SUPLA trafia tylko jako nazwa początkowa kanału (patrz final_caption); nazwy nadanej
+// w aplikacji albo w SUPLA Cloud nie zmienia.
+constexpr size_t kNameMax = kChannelNameMax;  // bajty UTF-8 z zakończeniem (32 znaki z polskimi literami)
 static char (*g_names)[kNameMax] = nullptr;
 
 static void names_load() {
@@ -418,6 +420,73 @@ const char* kind_name(uint8_t kind) {
     default: return "nieznany rodzaj";
   }
 }
+
+const char* kind_short_name(uint8_t kind) {
+  switch (kind) {
+    case kKindRelay: return "przekaźnik";
+    case kKindMeter: return "licznik";
+    case kKindLight: return "światło";
+    case kKindRgbLight: return "światło RGB";
+    case kKindClimate: return "klimat";
+    case kKindThermo: return "temperatura";
+    case kKindCo2: return "CO2";
+    case kKindPm25: return "PM2.5";
+    case kKindLeak: return "zalanie";
+    case kKindMotion: return "ruch";
+    case kKindContact: return "otwarcie";
+    case kKindCover:
+    case kKindCoverRelays: return "roleta";
+    default: return kind_name(kind);
+  }
+}
+
+void name_with_suffix(const char* name, const char* suffix, char* out, size_t size) {
+  // Nazwa skrócona tak, żeby dopisek się zmieścił; skracanie na granicy znaku UTF-8 (clean_name).
+  const size_t extra = suffix && suffix[0] ? strlen(suffix) + 1 : 0;
+  if (extra + 1 >= size) {
+    clean_name(name, out, size);
+    return;
+  }
+  clean_name(name, out, size - extra);
+  if (extra && out[0]) {
+    const size_t n = strlen(out);
+    snprintf(out + n, size - n, " %s", suffix);
+  } else if (extra) {
+    clean_name(suffix, out, size);
+  }
+}
+
+// ---- nazwy początkowe kanałów w SUPLA ------------------------------------------------------------------------------------------
+// supla-device wysyła nazwę początkową po każdej rejestracji (Channel::onRegistered, SUPLA_DCS_CALL_SET_CHANNEL_CAPTION), a serwer
+// ustawia ją tylko kanałowi bez nazwy, czyli w praktyce przy pierwszej rejestracji kanału; nazwy nadanej w SUPLA nie zmienia.
+// Zasada: (a) nazwa kanału z panelu bramki; (b) model urządzenia z rodzajem kanału, np. „KAJPLATS E27 WS G60 clear 470lm światło”
+// (z producentem, jeśli całość jest krótka); (c) gdy modelu nie znamy: „Matter <węzeł> <rodzaj>” jak dawniej. Protokół przyjmuje do
+// 400 bajtów (SUPLA_CAPTION_MAXSIZE 401); bramka trzyma się limitu nazw z panelu (71 bajtów UTF-8, kNameMax), skracając na granicy znaku.
+static char (*g_captions)[kNameMax] = nullptr;
+constexpr size_t kVendorCaptionMax = 40;  // producent przed modelem tylko wtedy, gdy cała nazwa ma najwyżej tyle bajtów
+
+static bool contains_nocase(const char* hay, const char* needle) {
+  const size_t n = strlen(needle);
+  if (n == 0) return true;
+  for (const char* p = hay; *p; p++)
+    if (strncasecmp(p, needle, n) == 0) return true;
+  return false;
+}
+
+// Nazwa z modelu urządzenia (b); false, gdy modelu nie znamy.
+static bool model_caption(uint64_t node, uint8_t kind, char* out, size_t size) {
+  DevInfo d;
+  if (node == 0 || !devinfo_get(node, &d) || (d.product[0] == 0 && d.vendor[0] == 0)) return false;
+  char model[sizeof(d.vendor) + sizeof(d.product) + 2];
+  if (d.product[0] == 0) snprintf(model, sizeof(model), "%s", d.vendor);
+  else if (d.vendor[0] == 0 || contains_nocase(d.product, d.vendor)) snprintf(model, sizeof(model), "%s", d.product);
+  else if (strlen(d.vendor) + strlen(d.product) + strlen(kind_short_name(kind)) + 2 <= kVendorCaptionMax) snprintf(model, sizeof(model), "%s %s", d.vendor, d.product);
+  else snprintf(model, sizeof(model), "%s", d.product);
+  name_with_suffix(model, kind_short_name(kind), out, size);
+  return out[0] != 0;
+}
+
+const char* channel_initial_caption(int index) { return (g_captions && index >= 0 && index < g_count) ? g_captions[index] : ""; }
 
 // ---- odłączanie i zamiana urządzeń ------------------------------------------------------------------------------------
 // Kanałów SUPLA nie wolno usuwać ani zmieniać ich typu (konflikt kanałów), ale urządzenie za kanałem można zmienić: wpis rejestru
@@ -2287,6 +2356,26 @@ static void OnOnline(uint64_t node, bool online) {
 
 // ---- zadanie supla-device --------------------------------------------------------------------------------------------
 
+// Nazwa początkowa kanału i: (a) nazwa z panelu, (b) model urządzenia z rodzajem, (c) fallback (nazwa domyślna z wywołującego).
+// Wynik zapamiętany (panel: dane diagnostyczne) i zapisany do dziennika.
+static const char* final_caption(int i, const Entry& e, char* fallback) {
+  char buf[kNameMax];
+  const char* src = "nazwa z panelu";
+  if (channel_name(i)[0]) {
+    clean_name(channel_name(i), buf, sizeof(buf));
+  } else if (e.kind != kKindLightGroup && e.kind != kKindRgbLightGroup && !is_virtual_kind(e.kind) && model_caption(e.node, e.kind, buf, sizeof(buf))) {
+    src = "model urządzenia";
+  } else {
+    clean_name(fallback, buf, sizeof(buf));
+    src = "domyślna";
+  }
+  if (!buf[0]) snprintf(buf, sizeof(buf), "Kanał %d", i);
+  memcpy(fallback, buf, kNameMax);
+  if (g_captions) memcpy(g_captions[i], buf, kNameMax);
+  ESP_LOGI(TAG, "kanał %d: nazwa początkowa w SUPLA „%s” (%s)", i, buf, src);
+  return fallback;
+}
+
 static void supla_task(void*) {
   // supla-device uznaje urządzenie za nieskonfigurowane (i wyłącza sieć), jeśli nie zna SSID. Dane sieci mogły trafić do sterownika
   // Wi-Fi inną drogą (ESP-Matter, wcześniejsza konfiguracja), więc przepisujemy je do konfiguracji supla-device.
@@ -2318,11 +2407,13 @@ static void supla_task(void*) {
   }
   SuplaDevice.setSuplaCACert(reinterpret_cast<const char*>(suplaOrgCertPemStart));
 
+  if (!g_captions) g_captions = static_cast<char (*)[kNameMax]>(heap_caps_calloc(kMaxEntries, kNameMax, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   for (int i = 0; i < g_count; i++) {
     // Kanał odłączony: element SUPLA powstaje jak zwykle (kanał musi zostać), ale z węzłem 0, więc bez subskrypcji i poleceń.
     Entry e = g_entries[i];
     if (e.flags & kEntryDetached) e.node = 0;
-    char caption[48];
+    // Nazwa początkowa (c): dotychczasowa nazwa domyślna; (a) i (b) zastępują ją niżej, przed setInitialCaption.
+    char caption[kNameMax];
     if (e.kind == kKindLight || e.kind == kKindRgbLight || e.kind == kKindLightGroup || e.kind == kKindRgbLightGroup) {
       const bool rgb = e.kind == kKindRgbLight || e.kind == kKindRgbLightGroup;
       auto* light = new MatterLight(rgb);
@@ -2335,44 +2426,42 @@ static void supla_task(void*) {
         snprintf(caption, sizeof(caption), rgb ? "Matter %llu światło RGB" : "Matter %llu światło", (unsigned long long)e.node);
       }
       g_lights[i] = light;
-      light->setInitialCaption(caption);
+      light->setInitialCaption(final_caption(i, e, caption));
     } else if (e.kind == kKindClimate || e.kind == kKindThermo || e.kind == kKindCo2 || e.kind == kKindPm25 || e.kind == kKindLeak || e.kind == kKindMotion || e.kind == kKindContact) {
       Supla::Element* el;
-      if (e.kind == kKindClimate) { auto* c = new MatterClimate(e.node, e.endpoint); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), "Matter %llu klimat", (unsigned long long)e.node); c->setInitialCaption(caption); }
-      else if (e.kind == kKindThermo) { auto* c = new MatterThermo(e.node, e.endpoint); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), "Matter %llu temperatura", (unsigned long long)e.node); c->setInitialCaption(caption); }
+      if (e.kind == kKindClimate) { auto* c = new MatterClimate(e.node, e.endpoint); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), "Matter %llu klimat", (unsigned long long)e.node); c->setInitialCaption(final_caption(i, e, caption)); }
+      else if (e.kind == kKindThermo) { auto* c = new MatterThermo(e.node, e.endpoint); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), "Matter %llu temperatura", (unsigned long long)e.node); c->setInitialCaption(final_caption(i, e, caption)); }
       else if (e.kind == kKindLeak || e.kind == kKindMotion || e.kind == kKindContact) {
         auto* c = new MatterBinary(e.node, e.endpoint, e.kind); g_sensors[i] = c; el = c;
         snprintf(caption, sizeof(caption), e.kind == kKindMotion ? "Matter %llu ruch" : (e.kind == kKindContact ? "Matter %llu otwarcie" : "Matter %llu zalanie"), (unsigned long long)e.node);
-        c->setInitialCaption(caption);
+        c->setInitialCaption(final_caption(i, e, caption));
       }
-      else { auto* c = new MatterGpm(e.node, e.endpoint, e.kind == kKindCo2); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), e.kind == kKindCo2 ? "Matter %llu CO2" : "Matter %llu PM2.5", (unsigned long long)e.node); c->setInitialCaption(caption); }
+      else { auto* c = new MatterGpm(e.node, e.endpoint, e.kind == kKindCo2); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), e.kind == kKindCo2 ? "Matter %llu CO2" : "Matter %llu PM2.5", (unsigned long long)e.node); c->setInitialCaption(final_caption(i, e, caption)); }
       (void)el;
     } else if (e.kind == kKindMeter) {
       g_meters[i] = new MatterMeter(e.node, e.endpoint);
       snprintf(caption, sizeof(caption), "Matter %llu licznik", (unsigned long long)e.node);
-      g_meters[i]->setInitialCaption(caption);
+      g_meters[i]->setInitialCaption(final_caption(i, e, caption));
     } else if (e.kind == kKindCover) {
       g_covers[i] = new MatterCover(e.node, e.endpoint);
       snprintf(caption, sizeof(caption), "Matter %llu roleta", (unsigned long long)e.node);
-      g_covers[i]->setInitialCaption(caption);
+      g_covers[i]->setInitialCaption(final_caption(i, e, caption));
     } else if (e.kind == kKindCoverRelays) {
       g_relay_covers[i] = new MatterRelayCover(i, e.node, e.endpoint, static_cast<uint16_t>(e.reserved2));
       g_relay_covers[i]->restoreState();
       snprintf(caption, sizeof(caption), "Matter %llu roleta", (unsigned long long)e.node);
-      g_relay_covers[i]->setInitialCaption(caption);
+      g_relay_covers[i]->setInitialCaption(final_caption(i, e, caption));
     } else if (e.kind == kKindVirtual) {
       auto* sw = new VirtualSwitch(i);
       g_virtuals[i] = sw;
-      if (channel_name(i)[0]) snprintf(caption, sizeof(caption), "%.60s", channel_name(i));
-      else snprintf(caption, sizeof(caption), "Przełącznik wirtualny %u", (unsigned)e.endpoint + 1);
-      sw->setInitialCaption(caption);
+      snprintf(caption, sizeof(caption), "Przełącznik wirtualny %u", (unsigned)e.endpoint + 1);
+      sw->setInitialCaption(final_caption(i, e, caption));
     } else if (is_virtual_kind(e.kind)) {
       auto* light = new VirtualLight(i, e.kind);
       g_virtuals[i] = light;
-      if (channel_name(i)[0]) snprintf(caption, sizeof(caption), "%.60s", channel_name(i));
-      else snprintf(caption, sizeof(caption), e.kind == kKindVirtualDimmer ? "Ściemniacz wirtualny %u" : (e.kind == kKindVirtualRgb ? "Żarówka wirtualna RGB %u" : "Żarówka wirtualna %u"),
+      snprintf(caption, sizeof(caption), e.kind == kKindVirtualDimmer ? "Ściemniacz wirtualny %u" : (e.kind == kKindVirtualRgb ? "Żarówka wirtualna RGB %u" : "Żarówka wirtualna %u"),
                     (unsigned)e.endpoint + 1);
-      light->setInitialCaption(caption);
+      light->setInitialCaption(final_caption(i, e, caption));
     } else {
       // kKindRelay. Rodzaj nieznany tej wersji (wpis z nowszego firmware): kanał musi powstać, żeby nie przesunąć numeracji kolejnych,
       // ale bez węzła, czyli bez subskrypcji i bez poleceń do urządzenia, które nie musi być przekaźnikiem.
@@ -2382,7 +2471,7 @@ static void supla_task(void*) {
       }
       g_relays[i] = new MatterRelay(e.node, e.endpoint);
       snprintf(caption, sizeof(caption), "Matter %llu/%u", (unsigned long long)e.node, e.endpoint);
-      g_relays[i]->setInitialCaption(caption);
+      g_relays[i]->setInitialCaption(final_caption(i, e, caption));
     }
   }
 
