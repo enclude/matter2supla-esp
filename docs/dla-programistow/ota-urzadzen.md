@@ -2,7 +2,7 @@
 
 Plan funkcji w budowie. Opisuje, co trzeba zrobić, żeby bramka aktualizowała firmware sparowanych urządzeń Matter (żarówek, gniazdek, czujników, pilotów BILRESA). Dostawcą plików jest osobny moduł ESP32-C6.
 
-Stan (13.12.2026): firmware dostawcy (`ota-provider/`) jest napisany i się buduje, a strona wgrywania umie go wgrać. **Nie był uruchamiany na płytce.** Po stronie bramki nie ma jeszcze nic (parowanie dostawcy, ACL, `AnnounceOTAProvider`, panel). Postęp: [Etapy](#etapy).
+Stan (13.12.2026): firmware dostawcy (`ota-provider/`) jest napisany i się buduje, a strona wgrywania umie go wgrać. **Nie był uruchamiany na płytce.** Część bramki (parowanie dostawcy, ACL, wersje z DCL, `AnnounceOTAProvider`, postęp, urządzenia LIT, panel, konsola) jest napisana i działa na bramce testowej bez modułu C6: sprawdzone są odczyt wersji, sprawdzanie DCL i panel bez dostawcy. Wszystko, co wymaga modułu, jest **niesprawdzone na sprzęcie** ([Stan w bramce](#stan-w-bramce)). Postęp: [Etapy](#etapy). Opis dla użytkownika: [Aktualizacje urządzeń](../instrukcja/aktualizacje-urzadzen.md).
 
 Strona `/ota` w panelu aktualizuje tylko firmware samej bramki i tego planu nie dotyczy.
 
@@ -135,23 +135,23 @@ Przycisk BOOT przytrzymany 10 s przywraca ustawienia fabryczne Matter (moduł zn
 
 ### Parowanie i konfiguracja dostawcy
 
-- Nowy profil parowania w `m2s_pair`: dostawca OTA nie tworzy kanałów SUPLA. Identyfikator węzła zapisujemy w NVS (np. klucz `ota_provider`). Wchodzi do kopii zapasowej (`m2s_backup`).
+- Profil parowania `otaprovider` w `m2s_pair`: dostawca OTA nie tworzy kanałów SUPLA, bramka się nie restartuje. Numer węzła jest w NVS (`m2s/otaprov`, u64), więc wchodzi do kopii zapasowej (`m2s_backup` kopiuje całą przestrzeń `m2s`). Zrobione, opis w [Stan w bramce](#stan-w-bramce).
 - Po parowaniu bramka zapisuje na C6 listę ACL (klaster 0x001F, atrybut `ACL`, endpoint 0). Zapisuje się całą listę, więc trzeba zachować wpis administratora:
   - wpis 1: `Administer`, `CASE`, podmiot = węzeł bramki (istniejący);
   - wpis 2: `Operate`, `CASE`, pusta lista podmiotów (każdy węzeł tej sieci Matter), cel = klaster 0x0029 na endpoincie 0.
   Pusta lista podmiotów pasuje do każdego węzła z tym samym trybem uwierzytelnienia w tej samej sieci Matter (fabric): tak działa `AccessControl::CheckACL` w connectedhomeip (podmioty są sprawdzane tylko, gdy lista nie jest pusta). Niesprawdzone na sprzęcie.
-- Odłączenie dostawcy: usunięcie węzła jak przy `m2s detach`, bez kanałów.
+- Odłączenie dostawcy: bramka kasuje klucz `otaprov` i wysyła do modułu `RemoveFabric` (`unpair` z ESP-Matter). Moduł wraca do oczekiwania na parowanie.
 
 ### Atestacja przy parowaniu dostawcy
 
 Bramka sprawdza certyfikaty urządzeń w rejestrze DCL MainNet (`CONFIG_DCL_ATTESTATION_TRUST_STORE=y` w `gateway/sdkconfig.defaults.m2s`). Testowego PAA dostawcy („Matter Test PAA”, identyfikator klucza `6A:FD:22:77:1F:51:1F:EC:BF:16:41:97:67:10:DC:DC:31:A1:71:7E`) nie ma w DCL MainNet (zapytanie `dcl/pki/certificates?subjectKeyId=...` z 13.12.2026 zwraca pustą listę). Parowanie przez obecne `pairing_command` z ESP-Matter skończy się więc na etapie atestacji (`kPaaNotFound`). Testową deklarację certyfikacji bramka przyjmuje (`CONFIG_ESP_MATTER_COMMISSIONER_SUPPORT_TEST_CD` domyślnie włączone).
 
-Rozwiązanie po stronie bramki (do zrobienia): profil parowania dostawcy przekazuje do `PairDevice` parametry z `SetDeviceAttestationDelegate(...)`. Delegat w `OnDeviceAttestationCompleted` sprawdza, że VID/PID z atestacji to 0xFFF1/0x8000, i woła `ContinueCommissioningAfterDeviceAttestation(device, AttestationVerificationResult::kSuccess)`. Tak connectedhomeip pozwala kontrolerowi świadomie przyjąć urządzenie mimo błędu atestacji (`DeviceCommissioner::OnDeviceAttestationInformationVerification`). Zwykłe urządzenia dalej przechodzą pełną kontrolę. Gorsza droga to własny magazyn PAA z testowym PAA dla wszystkich parowań: testowy klucz jest publiczny, więc bramka przyjmowałaby każde urządzenie z testowym certyfikatem.
+Rozwiązanie po stronie bramki (zrobione 13.12.2026, niesprawdzone na sprzęcie): profil parowania dostawcy przekazuje do `PairDevice` parametry z `SetDeviceAttestationDelegate(...)`. Delegat w `OnDeviceAttestationCompleted` sprawdza, że VID/PID z atestacji to 0xFFF1/0x8000, i woła `ContinueCommissioningAfterDeviceAttestation(device, AttestationVerificationResult::kSuccess)`. Tak connectedhomeip pozwala kontrolerowi świadomie przyjąć urządzenie mimo błędu atestacji (`DeviceCommissioner::OnDeviceAttestationInformationVerification`). Zwykłe urządzenia dalej przechodzą pełną kontrolę. Opakowanie `pairing_command` z ESP-Matter składa `CommissioningParameters` samo i nie pozwala dodać delegata, więc profil dostawcy woła `DeviceCommissioner::PairDevice` bezpośrednio (`pair_provider` w `m2s_pair.cpp`), z odbiorcą wyników z `pairing_command`. Delegat ma `FailSafeExpiryTimeoutSecs()` = brak, więc po nieudanej kontroli atestacji connectedhomeip woła go od razu, bez przedłużania fail-safe (po udanej nie woła go wcale). VID/PID delegat bierze z odczytu BasicInformation (`AttestationDeviceInfo::BasicInformationVendorId/ProductId`). Gorsza droga to własny magazyn PAA z testowym PAA dla wszystkich parowań: testowy klucz jest publiczny, więc bramka przyjmowałaby każde urządzenie z testowym certyfikatem.
 
 ### Informacje o wersjach
 
-- `m2s_devinfo` czyta dziś `SoftwareVersionString` (napis). Do porównań potrzebny jest liczbowy `SoftwareVersion` (klaster 0x0028, atrybut 0x0009). Trzeba go dołożyć do odczytu i do NVS.
-- Czy urządzenie ma klaster 0x002A na endpoincie 0: odczyt `ServerList` z Descriptor (0x001D). Urządzenia bez niego nie dają się aktualizować przez Matter i panel nie pokazuje dla nich przycisku.
+- `m2s_devinfo` czyta dziś `SoftwareVersionString` (napis). Do porównań potrzebny jest liczbowy `SoftwareVersion` (klaster 0x0028, atrybut 0x0009). Zrobione: odczyt razem z resztą BasicInformation, zapis w osobnym kluczu NVS `devota`.
+- Czy urządzenie ma klaster 0x002A na endpoincie 0: odczyt `ServerList` z Descriptor (0x001D). Urządzenia bez niego nie dają się aktualizować przez Matter i panel nie pokazuje dla nich przycisku. Zrobione (ten sam odczyt).
 - Dostępna wersja do pokazania w panelu: bramka sama pyta DCL o VID i PID (lekkie zapytanie JSON, bufory w PSRAM, w tym samym zadaniu co sprawdzanie aktualizacji bramki, raz na dobę). Dzięki temu bramka nie musi pytać C6, a C6 nie potrzebuje własnego klastra.
 
 ### Rozpoczęcie aktualizacji
@@ -175,17 +175,62 @@ Nie wpisujemy `DefaultOTAProviders`. Wtedy urządzenia nie aktualizują się sam
 - Zdarzenia `StateTransition`, `DownloadError` i `VersionApplied` do dziennika (`m2s_log`) i do panelu.
 - Po restarcie urządzenia: nowy odczyt `SoftwareVersion` i porównanie z oczekiwaną wersją. To jest jedyny pewny dowód sukcesu.
 - Jedna aktualizacja naraz w całej bramce (kolejka). Tak samo robi Home Assistant.
-- Opcjonalnie powiadomienie Pushover o zakończeniu (`m2s_notify`).
+- Powiadomienie Pushover o zakończeniu (`m2s_notify`, zdarzenie „nowa wersja firmware”). Zrobione.
 
 ### Panel i konsola
 
-- Strona „Aktualizacje urządzeń”. Może to być nowa sekcja `/ota` albo osobna strona. Zawartość: stan dostawcy (sparowany, online), lista urządzeń z obecną i dostępną wersją, przycisk „Aktualizuj”, pasek postępu, ostatni błąd.
-- Konsola: `m2s ota list`, `m2s ota check`, `m2s ota start <węzeł>`, `m2s ota status`, `m2s ota stop`. Opis w [Konsola szeregowa](../informacje/konsola.md), gdy funkcja powstanie.
-- Dane diagnostyczne (`/dev/diag.txt`): węzeł dostawcy, ostatnie aktualizacje i ich wynik.
+- Strona „Aktualizacje urządzeń”. Zrobiona jako osobna strona `/ota-urzadzenia` (odnośnik na `/ota`). Zawartość: stan dostawcy (sparowany, online), lista urządzeń z obecną i dostępną wersją, przycisk „Aktualizuj”, pasek postępu, ostatni błąd.
+- Konsola: `m2s ota list`, `m2s ota check`, `m2s ota start <węzeł>`, `m2s ota status`, `m2s ota stop`. Zrobione (także `m2s ota forget`), opis w [Konsola szeregowa](../informacje/konsola.md).
+- Dane diagnostyczne (`/dev/diag.txt`): węzeł dostawcy, ostatnie aktualizacje i ich wynik. Zrobione (sekcja „Aktualizacje urządzeń (dostawca OTA)”, także wynik DCL i stan każdego urządzenia).
 
 ### Pamięć bramki
 
-Szacunek: niewielki koszt w pamięci wewnętrznej. Polecenia i subskrypcje idą przez istniejący kontroler, a jego alokacje są w PSRAM (`CONFIG_CHIP_MEM_ALLOC_MODE_EXTERNAL`). Odpowiedzi DCL i bufory TLS trzymamy w PSRAM. Logika aktualizacji działa na stosie Matter albo w zadaniu ze stosem w PSRAM, o ile nie dotyka flash. Po wdrożeniu trzeba zmierzyć `m2s mem` i dopisać wynik w [Pamięć RAM](pamiec.md).
+Szacunek: niewielki koszt w pamięci wewnętrznej. Polecenia i subskrypcje idą przez istniejący kontroler, a jego alokacje są w PSRAM (`CONFIG_CHIP_MEM_ALLOC_MODE_EXTERNAL`). Odpowiedzi DCL i bufory TLS trzymamy w PSRAM. Logika aktualizacji działa na stosie Matter albo w zadaniu ze stosem w PSRAM, o ile nie dotyka flash. Pomiar po wdrożeniu: [Pamięć RAM](pamiec.md#stan-bieżący).
+
+## Stan w bramce
+
+Kod z 13.12.2026 (wersja następna po 0.1.28). Pliki:
+
+| Plik | Zawartość |
+| --- | --- |
+| `gateway/main/m2s_ota.cpp`, `m2s_ota.h` | dostawca (węzeł, subskrypcja stanu online, ACL), sprawdzanie DCL, kolejka i przebieg aktualizacji, historia, konsola, sekcja danych diagnostycznych |
+| `gateway/main/m2s_pair.cpp` | profil `otaprovider`: `PairDevice` z delegatem atestacji ([Atestacja przy parowaniu dostawcy](#atestacja-przy-parowaniu-dostawcy)) |
+| `gateway/main/m2s_devinfo.cpp` | odczyt `SoftwareVersion`, `ServerList` z endpointu 0 i trybu ICD; rekordy `devota` |
+| `gateway/main/m2s_web.cpp` | strona `/ota-urzadzenia`, ramka z odnośnikiem na `/ota`, sekcja w `/dev/diag.txt`, sprawdzanie DCL w zadaniu `m2s_upd` |
+| `gateway/main/m2s_supla.cpp` | zgłoszenia do `m2s_ota`: urządzenie online, zdarzenie pilota (budzi urządzenie LIT), poziom baterii |
+| `gateway/main/m2s_notify.cpp` | powiadomienie Pushover o wyniku (zdarzenie „nowa wersja firmware”, bez zmiany formatu NVS) |
+
+**NVS** (przestrzeń `m2s`, więc w kopii zapasowej):
+
+- `otaprov` (u64): numer węzła dostawcy; brak klucza = brak dostawcy.
+- `devota` (blob, rekordy po 16 B, do 48): `node` u64, `version` u32 (`SoftwareVersion`), `flags` u8, 3 B zapasu. Bity `flags`: 0x01 wersja odczytana, 0x02 odczytano `ServerList` endpointu 0, 0x04 jest klaster 0x002A (OTA Requestor), 0x08 jest klaster 0x0046 (ICD Management), 0x10 urządzenie LIT (`OperatingMode` = LIT, a bez tego atrybutu bit LITS w `FeatureMap`). Rekord `devinfo` (96 B) bez zmian, więc edytor kopii (`webflasher/site/file.js`) dostał tylko opisy nowych kluczy.
+
+Stan aktualizacji, wynik DCL, historia (8 ostatnich) i poziomy baterii są tylko w RAM (PSRAM) i giną przy restarcie.
+
+**Wątki.** Logika działa w wątku Matter: zegar `SystemLayer` co 1 s i odpowiedzi kontrolera. Panel i konsola tylko zlecają (kolejka, flagi pod muteksem rekurencyjnym). Zapytania do DCL idą w zadaniu ze stosem w PSRAM (`m2s_upd` raz na dobę po sprawdzeniu wersji bramki, stos zwiększony z 6 do 8 KB; `m2s_dcl`, 8 KB, na żądanie). Te zadania nie dotykają flash: wynik trafia tylko do RAM. Zapis NVS (`otaprov`) robi wątek Matter po parowaniu albo serwer WWW przy odłączaniu.
+
+**Dostawca.** Subskrypcja `SoftwareVersion` dostawcy (bez automatycznego wznawiania) wyznacza stan online: nawiązana = online, zerwana albo brak połączenia = offline, nowa próba co 30 s. Gdy dostawca jest online, a stan ACL nieznany, bramka czyta listę ACL (0x001F/0x0000), pomija wpisy innych sieci Matter (odczyt bez filtra sieci zwraca je bez pól), sprawdza, czy jest jej wpis `Administer` i czy wpis dla urządzeń już jest, i zapisuje całą listę z dopisanym wpisem `Operate`/`CASE`/bez podmiotów/cel 0x0029 na endpoincie 0. Bez wpisu administratora bramki nie zapisuje (zapis odebrałby jej dostęp). Po błędzie ponawia co 10 min, najwyżej 5 razy od startu.
+
+**DCL.** Modele urządzeń z klastrem OTA Requestor (albo jeszcze bez odczytu listy klastrów), bez testowych VID 0xFFF1-0xFFF4, najwyżej 16 modeli. Dla modelu: lista wersji, potem szczegóły najwyżej 4 najnowszych, nowszych niż najstarsza wersja urządzeń tego modelu (najnowszej zawsze). JSON jest czytany ręcznie (bez cJSON, które bierze małe bloki z pamięci wewnętrznej). Wersja dostępna dla urządzenia: najnowsza z `softwareVersionValid`, niepustym `otaUrl` i obecną wersją w zakresie min-max (ta sama reguła co w dostawcy). Chwilowy błąd nie kasuje poprzedniego wyniku.
+
+**Przebieg aktualizacji.** Przed startem: dostawca sparowany, online, ACL zapisane; urządzenie z odczytaną listą klastrów i klastrem 0x002A. Potem:
+
+1. Urządzenie LIT: czekanie do 15 min na zdarzenie z urządzenia (zdarzenie pilota albo nawiązana subskrypcja), wtedy `StayActiveRequest` (30000 ms), w jego odpowiedzi `AnnounceOTAProvider`. Brak odpowiedzi na `AnnounceOTAProvider` wraca do czekania na przycisk.
+2. Subskrypcja `UpdateState`, `UpdateStateProgress` i zdarzeń klastra 0x002A (zdarzenia pilne, automatyczne wznawianie, bo urządzenie restartuje się po wgraniu). Zdarzenia z pierwszego raportu (sprzed tej aktualizacji) są pomijane po numerze zdarzenia.
+3. `AnnounceOTAProvider`: `ProviderNodeID` = dostawca, `VendorID` = `CONFIG_ESP_MATTER_CONTROLLER_VENDOR_ID`, `AnnouncementReason` = 1, `Endpoint` = 0.
+4. Urządzenie LIT: `StayActiveRequest` co 15 s (albo po połowie obiecanego czasu) aż do wgrywania.
+5. `UpdateState` Querying/DelayedOnQuery/Downloading: etap „w toku”; Applying albo zdarzenie `VersionApplied`: odczyt `SoftwareVersion` co 20 s. Wersja wyższa niż przed aktualizacją = sukces (także gdy przyjdzie z odczytu co minutę przy zerwanej subskrypcji). Powrót do Idle bez wgrywania = porażka z opisem (powód ze `StateTransition`, `DownloadError`).
+6. Limity: 10 min od ogłoszenia do pierwszego zapytania urządzenia, 20 min od wgrywania do nowej wersji, 60 min całość. Po sukcesie bramka odczytuje opis urządzenia od nowa (nowa wersja w panelu, w `m2s info` i w NVS).
+
+Jedna aktualizacja naraz, kolejka do 8 węzłów. „Przerwij” kończy śledzenie i czyści kolejkę; urządzenie, które już pobiera, może dokończyć samo. Ostrzeżenie o baterii w panelu przy urządzeniu LIT z baterią do 30%.
+
+**Odstępstwa od planu.**
+
+- Przycisk „Aktualizuj” jest też przy urządzeniach bez wyniku DCL, z błędem DCL albo bez pliku w DCL: dostawca i tak pyta DCL sam, a odpowiedź „brak aktualizacji” wraca do panelu jako wynik. Gdy dostawca nie jest gotowy, przycisk zostaje, a bramka odrzuca zlecenie z powodem.
+- Strona jest osobna (`/ota-urzadzenia`, odnośnik na `/ota`), bez pozycji w nawigacji.
+- Powiadomienie o wyniku używa istniejącego zdarzenia „nowa wersja firmware” (bit 0x08), żeby nie zmieniać formatu `NotifyConfig`.
+- Bramka nie sprawdza rozmiaru pliku względem płytki dostawcy (nie zna jej); panel pokazuje rozmiar z DCL i limity obu płytek.
+- Historia aktualizacji jest tylko w RAM.
 
 ## Rozpoznanie (etap 0)
 
@@ -227,6 +272,10 @@ Stan na 13.12.2026. Źródła ESP-Matter z obrazu `espressif/esp-matter:release-
 | Start, Wi-Fi, BLE, parowanie, antena XIAO | | niesprawdzone na sprzęcie |
 | `QueryImage`, pobieranie do partycji, BDX | | niesprawdzone na sprzęcie |
 | Wgrywanie ze strony wgrywania | | niesprawdzone na sprzęcie |
+| Bramka: `SoftwareVersion`, klaster 0x002A, tryb LIT w `devota` | bramka testowa, 16 urządzeń IKEA i Sonoff | sprawdzone 13.12.2026 |
+| Bramka: sprawdzanie DCL i wybór dostępnej wersji | bramka testowa, 9 modeli (np. KAJPLATS E27 1.0.28 -> 1.1.0, GU10 1.1.0 -> 1.2.0, BILRESA -> 1.9.15) | sprawdzone 13.12.2026 |
+| Bramka: strona `/ota-urzadzenia` bez dostawcy, odmowy z powodem, dane diagnostyczne | bramka testowa | sprawdzone 13.12.2026 |
+| Bramka: parowanie dostawcy z delegatem atestacji, ACL, `AnnounceOTAProvider`, `StayActiveRequest`, postęp, kolejka, potwierdzenie wersji, powiadomienie | tylko budowa i analiza kodu | niesprawdzone na sprzęcie |
 
 ## Etapy
 
@@ -236,10 +285,10 @@ Każdy etap kończy się sprawdzeniem na sprzęcie.
 | --- | --- | --- | --- |
 | 0. Rozpoznanie | przykład dostawcy w ESP-Matter 1.6, zapytanie do DCL o BILRESA i żarówkę IKEA, rozmiary plików | wiadomo, z czego budujemy i ile flash trzeba na C6 | zrobione 13.12.2026 ([Rozpoznanie](#rozpoznanie-etap-0)) |
 | 1. Dostawca na C6 | `ota-provider/` buduje się i startuje, Wi-Fi, ogłoszenie do parowania | C6 sparowany przez `chip-tool` albo bramkę | firmware napisany, budowa przechodzi lokalnie (krok w workflow `firmware` dodany, jeszcze nie uruchomiony); **niesprawdzone na sprzęcie** |
-| 2. Ręczna aktualizacja | bramka: zapis ACL na C6, `m2s ota start` wysyła `AnnounceOTAProvider` | żarówka zasilana z sieci aktualizuje się, nowa wersja widoczna w `m2s info` | nie zaczęte |
-| 3. Postęp | subskrypcja `UpdateState` i zdarzeń, `m2s ota status`, kolejka | postęp i błędy widać na konsoli, druga aktualizacja czeka na pierwszą | nie zaczęte |
-| 4. Urządzenia bateryjne | wykrycie LIT, start po naciśnięciu przycisku, `StayActiveRequest` | BILRESA aktualizuje się do końca | nie zaczęte |
-| 5. Panel i wydanie | strona w panelu, wersje z DCL, kopia zapasowa, dokumentacja w „Instrukcji”, wgrywanie C6 ze strony wgrywania | funkcja opisana i dostępna dla użytkowników | zrobione tylko wgrywanie C6 ze strony (sekcja z ostrzeżeniem „w przygotowaniu”, pliki w wydaniu); wgrywanie niesprawdzone na płytce |
+| 2. Ręczna aktualizacja | bramka: parowanie dostawcy, zapis ACL na C6, `m2s ota start` wysyła `AnnounceOTAProvider` | żarówka zasilana z sieci aktualizuje się, nowa wersja widoczna w `m2s info` | kod napisany 13.12.2026; odczyt `SoftwareVersion` i klastrów sprawdzony na bramce testowej; parowanie, ACL i `AnnounceOTAProvider` **niesprawdzone na sprzęcie** (brak modułu C6) |
+| 3. Postęp | subskrypcja `UpdateState` i zdarzeń, `m2s ota status`, kolejka | postęp i błędy widać na konsoli, druga aktualizacja czeka na pierwszą | kod napisany 13.12.2026; **niesprawdzone na sprzęcie** |
+| 4. Urządzenia bateryjne | wykrycie LIT, start po naciśnięciu przycisku, `StayActiveRequest` | BILRESA aktualizuje się do końca | kod napisany 13.12.2026; wykrycie LIT sprawdzone (4 piloty BILRESA); budzenie i `StayActiveRequest` **niesprawdzone na sprzęcie** |
+| 5. Panel i wydanie | strona w panelu, wersje z DCL, kopia zapasowa, dokumentacja w „Instrukcji”, wgrywanie C6 ze strony wgrywania | funkcja opisana i dostępna dla użytkowników | strona `/ota-urzadzenia`, sprawdzanie DCL, dane diagnostyczne i opis w „Instrukcji” zrobione 13.12.2026 (panel i DCL sprawdzone na bramce testowej bez dostawcy); wgrywanie C6 ze strony zrobione (sekcja „w przygotowaniu”), niesprawdzone na płytce |
 
 ## Ryzyka i otwarte pytania
 
@@ -250,7 +299,8 @@ Każdy etap kończy się sprawdzeniem na sprzęcie.
 - **Czas.** Urządzenia bateryjne pobierają plik przez Thread wolno, BILRESA (858 KB) może zająć kilkanaście minut lub więcej. Przerwanie łączności zaczyna pobieranie od zera.
 - **Znane problemy BILRESA:** przerwanie na 452 bajtach przy słabych bateriach, nieudane wgrywanie po pobraniu. Pomagały świeże baterie alkaliczne, pilot blisko routera granicznego i wyjęcie baterii na 30 s. Uwzględnić w komunikatach panelu.
 - **Bezpieczeństwo.** Urządzenie samo sprawdza podpis pliku, więc zły plik nie zostanie wgrany. Sumę z DCL i tak sprawdzamy na C6, żeby nie wysyłać uszkodzonego pliku.
-- **Dostępność C6.** Gdy C6 jest offline, panel blokuje „Aktualizuj” i pokazuje stan dostawcy.
+- **Dostępność C6.** Gdy C6 jest offline, bramka odrzuca „Aktualizuj” z powodem, a panel pokazuje stan dostawcy.
+- **Zapis ACL.** Bramka zapisuje całą listę ACL jednym zapisem (mieści się w jednej wiadomości). Gdyby lista była dłuższa i kontroler podzielił zapis na części, pierwsza część (pusta lista) odebrałaby bramce prawo administratora przed dopisaniem reszty. Przy dwóch-trzech wpisach to nie grozi; niesprawdzone na sprzęcie.
 
 ## Źródła
 

@@ -24,6 +24,7 @@ namespace {
 const char* TAG = "m2s_devinfo";
 const char kNs[] = "m2s";
 const char kKey[] = "devinfo";
+const char kKeyOta[] = "devota";  // DevOta: osobny klucz, żeby rekord DevInfo (i edytor kopii) zostały bez zmian
 constexpr int kMax = 48;              // jak liczba sesji CASE i zapamiętanych adresów
 constexpr int kQueue = 16;            // węzły czekające na odczyt
 constexpr int kWaitMs = 30 * 1000;    // odpowiedź (urządzenie właśnie nawiązało subskrypcję, więc nie śpi)
@@ -31,6 +32,8 @@ constexpr int64_t kStartDelayUs = 45 * 1000000LL;  // po starcie bramki najpierw
 
 DevInfo* g_list = nullptr;  // PSRAM
 int g_count = 0;
+DevOta* g_ota = nullptr;  // PSRAM
+int g_ota_count = 0;
 uint32_t g_seq = 0;
 uint64_t g_queue[kQueue];
 int g_queue_len = 0;
@@ -43,7 +46,12 @@ constexpr int kIdleExit = 30;     // po tylu pustych przebiegach (co 2 s, czyli 
 // Wynik bieżącego odczytu (wypełniany w wątku Matter).
 DevInfo g_cur;
 uint8_t g_cur_fields = 0;
+DevOta g_cur_ota;
+uint32_t g_cur_icd_features = 0;
+int g_cur_icd_mode = -1;  // OperatingMode ICD Management: 0 SIT, 1 LIT, -1 nie odczytano
 volatile int g_result = 0;  // 1 = koniec odczytu, 2 = błąd
+
+int find(uint64_t node);
 
 void load() {
   nvs_handle_t h;
@@ -57,6 +65,49 @@ void load() {
     g_list[i].product[sizeof(g_list[i].product) - 1] = 0;
     g_list[i].software[sizeof(g_list[i].software) - 1] = 0;
   }
+  if (nvs_open(kNs, NVS_READONLY, &h) != ESP_OK) return;
+  size = sizeof(DevOta) * kMax;
+  if (nvs_get_blob(h, kKeyOta, g_ota, &size) == ESP_OK && size % sizeof(DevOta) == 0) g_ota_count = size / sizeof(DevOta);
+  nvs_close(h);
+}
+
+void save_ota() {
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return;
+  if (nvs_set_blob(h, kKeyOta, g_ota, g_ota_count * sizeof(DevOta)) == ESP_OK) nvs_commit(h);
+  nvs_close(h);
+}
+
+int find_ota(uint64_t node) {
+  for (int i = 0; i < g_ota_count; i++)
+    if (g_ota[i].node == node) return i;
+  return -1;
+}
+
+// Zapis danych OTA węzła; true, gdy coś się zmieniło. Lista klastrów, która tym razem nie przyszła, zostaje z poprzedniego odczytu.
+bool store_ota(DevOta d) {
+  int i = find_ota(d.node);
+  if (i >= 0 && !(d.flags & kDevOtaServerList) && (g_ota[i].flags & kDevOtaServerList))
+    d.flags |= g_ota[i].flags & (kDevOtaServerList | kDevOtaRequestor | kDevOtaIcd | kDevOtaLit);
+  if (i >= 0 && !(d.flags & kDevOtaVersion) && (g_ota[i].flags & kDevOtaVersion)) {
+    d.flags |= kDevOtaVersion;
+    d.version = g_ota[i].version;
+  }
+  if (i >= 0) {
+    if (memcmp(&g_ota[i], &d, sizeof(d)) == 0) return false;
+  } else if (g_ota_count < kMax) {
+    i = g_ota_count++;
+  } else {
+    // Komplet: wypada wpis węzła, którego nie ma już na liście opisów (albo pierwszy).
+    i = 0;
+    for (int k = 0; k < g_ota_count; k++)
+      if (find(g_ota[k].node) < 0) {
+        i = k;
+        break;
+      }
+  }
+  g_ota[i] = d;
+  return true;
 }
 
 void save() {
@@ -113,12 +164,46 @@ void copy_str(char* out, size_t size, chip::TLV::TLVReader* data) {
   out[n] = 0;
 }
 
+// Lista klastrów endpointu 0 (Descriptor.ServerList): OTA Requestor i ICD Management.
+void on_server_list(chip::TLV::TLVReader* data) {
+  if (data->GetType() != chip::TLV::kTLVType_Array) return;
+  chip::TLV::TLVReader inner;
+  if (data->OpenContainer(inner) != CHIP_NO_ERROR) return;
+  g_cur_ota.flags |= kDevOtaServerList;
+  while (inner.Next() == CHIP_NO_ERROR) {
+    uint32_t cluster = 0;
+    if (inner.Get(cluster) != CHIP_NO_ERROR) continue;
+    if (cluster == 0x002A) g_cur_ota.flags |= kDevOtaRequestor;
+    if (cluster == 0x0046) g_cur_ota.flags |= kDevOtaIcd;
+  }
+}
+
 void on_attr(uint64_t node, const chip::app::ConcreteDataAttributePath& p, chip::TLV::TLVReader* data, const chip::app::StatusIB& status) {
-  if (node != g_cur.node || p.mEndpointId != 0 || p.mClusterId != 0x0028 || data == nullptr || !status.IsSuccess()) return;
+  if (node != g_cur.node || p.mEndpointId != 0 || data == nullptr || !status.IsSuccess()) return;
+  if (p.mClusterId == 0x001D && p.mAttributeId == 0x0001) {
+    on_server_list(data);
+    return;
+  }
+  if (p.mClusterId == 0x0046) {
+    uint32_t v = 0;
+    if (data->Get(v) != CHIP_NO_ERROR) return;
+    if (p.mAttributeId == 0xFFFC) g_cur_icd_features = v;
+    if (p.mAttributeId == 0x0007) g_cur_icd_mode = static_cast<int>(v);
+    return;
+  }
+  if (p.mClusterId != 0x0028) return;
   switch (p.mAttributeId) {
     case 1: copy_str(g_cur.vendor, sizeof(g_cur.vendor), data); g_cur_fields |= 1; break;
     case 3: copy_str(g_cur.product, sizeof(g_cur.product), data); g_cur_fields |= 2; break;
     case 10: copy_str(g_cur.software, sizeof(g_cur.software), data); break;
+    case 9: {
+      uint32_t v = 0;
+      if (data->Get(v) == CHIP_NO_ERROR) {
+        g_cur_ota.version = v;
+        g_cur_ota.flags |= kDevOtaVersion;
+      }
+      break;
+    }
     case 2:
     case 4: {
       chip::TLV::TLVReader r;
@@ -136,11 +221,25 @@ bool read_node(uint64_t node) {
   g_cur = {};
   g_cur.node = node;
   g_cur_fields = 0;
+  g_cur_ota = {};
+  g_cur_ota.node = node;
+  g_cur_icd_features = 0;
+  g_cur_icd_mode = -1;
   g_result = 0;
   {
     lock::ScopedChipStackLock lock(portMAX_DELAY);
+    // Jeden odczyt, cztery ścieżki na endpoincie 0: cały BasicInformation, ServerList z Descriptor, FeatureMap i OperatingMode klastra
+    // ICD Management. Urządzenie bez ICD Management odpowiada na dwie ostatnie statusem błędu ścieżki, a reszta odczytu przechodzi.
+    chip::Platform::ScopedMemoryBufferWithSize<chip::app::AttributePathParams> attrs;
+    chip::Platform::ScopedMemoryBufferWithSize<chip::app::EventPathParams> events;
+    attrs.Alloc(4);
+    if (!attrs.Get()) return false;
+    attrs[0] = chip::app::AttributePathParams(static_cast<chip::EndpointId>(0), 0x0028);
+    attrs[1] = chip::app::AttributePathParams(static_cast<chip::EndpointId>(0), 0x001D, 0x0001);
+    attrs[2] = chip::app::AttributePathParams(static_cast<chip::EndpointId>(0), 0x0046, 0xFFFC);
+    attrs[3] = chip::app::AttributePathParams(static_cast<chip::EndpointId>(0), 0x0046, 0x0007);
     auto* cmd = chip::Platform::New<read_command>(
-        node, static_cast<uint16_t>(0), static_cast<uint32_t>(0x0028), static_cast<uint32_t>(0xFFFFFFFF), READ_ATTRIBUTE,
+        node, std::move(attrs), std::move(events),
         attribute_report_cb_t(on_attr), read_command::read_done_cb_t([](uint64_t n, const auto&, const auto&) {
           if (n == g_cur.node) g_result = 1;
         }),
@@ -185,16 +284,26 @@ void task(void*) {
     const bool ok = read_node(node);
     xSemaphoreTake(g_mutex, portMAX_DELAY);
     bool changed = false;
+    DevOta o = g_cur_ota;
     if (ok) {
       const DevInfo d = g_cur;
       changed = store(d);
       if (changed) save();
-      if (g_done_len < kMax) g_done[g_done_len++] = node;
+      // LIT: tryb pracy odczytany wprost, a bez atrybutu OperatingMode sama funkcja LITS (bit 2 FeatureMap ICD Management).
+      if ((o.flags & kDevOtaIcd) && (g_cur_icd_mode == 1 || (g_cur_icd_mode < 0 && (g_cur_icd_features & 0x4)))) o.flags |= kDevOtaLit;
+      if (store_ota(o)) {
+        save_ota();
+        changed = true;
+      }
+      bool done = false;
+      for (int i = 0; i < g_done_len && !done; i++) done = g_done[i] == node;
+      if (!done && g_done_len < kMax) g_done[g_done_len++] = node;
     }
     xSemaphoreGive(g_mutex);
     if (ok) {
-      ESP_LOGI(TAG, "węzeł %llu: %s %s (VID 0x%04x, PID 0x%04x), fw %s%s", (unsigned long long)node, g_cur.vendor, g_cur.product, g_cur.vendor_id,
-               g_cur.product_id, g_cur.software[0] ? g_cur.software : "?", changed ? "" : " (bez zmian)");
+      ESP_LOGI(TAG, "węzeł %llu: %s %s (VID 0x%04x, PID 0x%04x), fw %s (%lu)%s%s%s", (unsigned long long)node, g_cur.vendor, g_cur.product,
+               g_cur.vendor_id, g_cur.product_id, g_cur.software[0] ? g_cur.software : "?", (unsigned long)o.version,
+               (o.flags & kDevOtaRequestor) ? ", OTA Requestor" : "", (o.flags & kDevOtaLit) ? ", LIT" : "", changed ? "" : " (bez zmian)");
     } else {
       ESP_LOGW(TAG, "węzeł %llu: nie odczytano marki i modelu (ponowienie przy następnym połączeniu)", (unsigned long long)node);
     }
@@ -213,7 +322,8 @@ void start_task() {
 void devinfo_start() {
   if (g_mutex != nullptr) return;
   g_list = static_cast<DevInfo*>(heap_caps_calloc(kMax, sizeof(DevInfo), MALLOC_CAP_SPIRAM));
-  if (g_list == nullptr) return;
+  g_ota = static_cast<DevOta*>(heap_caps_calloc(kMax, sizeof(DevOta), MALLOC_CAP_SPIRAM));
+  if (g_list == nullptr || g_ota == nullptr) return;
   g_mutex = xSemaphoreCreateMutex();
   load();
   ESP_LOGI(TAG, "zapisane opisy urządzeń: %d", g_count);
@@ -239,6 +349,27 @@ bool devinfo_get(uint64_t node, DevInfo* out) {
   return i >= 0;
 }
 
+bool devinfo_ota(uint64_t node, DevOta* out) {
+  if (g_mutex == nullptr) return false;
+  xSemaphoreTake(g_mutex, portMAX_DELAY);
+  const int i = find_ota(node);
+  if (i >= 0) *out = g_ota[i];
+  xSemaphoreGive(g_mutex);
+  return i >= 0;
+}
+
+void devinfo_refresh(uint64_t node) {
+  if (g_mutex == nullptr || node == 0) return;
+  xSemaphoreTake(g_mutex, portMAX_DELAY);
+  for (int i = 0; i < g_done_len; i++)
+    if (g_done[i] == node) {
+      g_done[i] = g_done[--g_done_len];
+      break;
+    }
+  xSemaphoreGive(g_mutex);
+  devinfo_request(node);
+}
+
 void devinfo_text(uint64_t node, char* buf, size_t size) {
   buf[0] = 0;
   DevInfo d;
@@ -258,8 +389,14 @@ void devinfo_dump() {
   xSemaphoreTake(g_mutex, portMAX_DELAY);
   for (int i = 0; i < g_count; i++) {
     const DevInfo& d = g_list[i];
-    printf("wezel %llu: %s %s, VID 0x%04x, PID 0x%04x, fw %s%s\n", (unsigned long long)d.node, d.vendor, d.product, d.vendor_id, d.product_id,
-           d.software[0] ? d.software : "?", done_this_boot(d.node) ? "" : " (nieodczytane od startu)");
+    const int k = find_ota(d.node);
+    char ota[64] = "";
+    if (k >= 0)
+      snprintf(ota, sizeof(ota), " (%lu)%s%s", (unsigned long)g_ota[k].version,
+               !(g_ota[k].flags & kDevOtaServerList) ? "" : (g_ota[k].flags & kDevOtaRequestor) ? ", OTA Requestor" : ", bez OTA Requestor",
+               (g_ota[k].flags & kDevOtaLit) ? ", LIT" : "");
+    printf("wezel %llu: %s %s, VID 0x%04x, PID 0x%04x, fw %s%s%s\n", (unsigned long long)d.node, d.vendor, d.product, d.vendor_id, d.product_id,
+           d.software[0] ? d.software : "?", ota, done_this_boot(d.node) ? "" : " (nieodczytane od startu)");
   }
   printf("razem: %d, w kolejce: %d\n", g_count, g_queue_len);
   xSemaphoreGive(g_mutex);

@@ -40,6 +40,7 @@ Kolumna „Po anonimizacji” mówi, co z danej sekcji zostaje w wysyłanej wers
 | Pamięć | zadania systemu (nazwa, stos, zapas) i rozkład sterty wewnętrznej | bez zmian |
 | Kanały SUPLA | numer kanału, rodzaj, numer węzła, endpoint, znacznik „odłączony”, lokalna nazwa, bieżący stan (online lub offline, wartości, dla licznika energii także pomiary, których urządzenie nie podało) | nazwa zastąpiona, reszta zostaje |
 | Urządzenia | numer węzła, producent, model, VID, PID, wersja firmware urządzenia | bez zmian |
+| Aktualizacje urządzeń (dostawca OTA) | numer węzła dostawcy, czy jest online, stan uprawnień (ACL) z ewentualnym błędem; bieżąca aktualizacja (węzeł, producent i model, etap, stan urządzenia, postęp, opis), kolejka i ostatnie wyniki od startu bramki; czas ostatniego sprawdzenia rejestru DCL i odpowiedzi dla modeli (VID/PID, kod HTTP, wersje z rozmiarem pliku i zakresem); dla każdego urządzenia numer wersji, znacznik LIT i zasilania z baterii, stan aktualizacji | bez zmian |
 | Grupy świateł | rodzaj grupy i lista żarówek (węzeł/endpoint) | bez zmian |
 | Piloty | rodzaj, numer węzła, liczba endpointów, bateria, stan połączenia, nazwa; gesty z przypisanym kanałem i akcją | nazwa zastąpiona, reszta zostaje |
 | Reguły czujników, Reguły progowe | kanał źródłowy, zdarzenie albo pomiar z progiem i czasem, kanał docelowy, akcja, warunek, czy włączona | bez zmian |

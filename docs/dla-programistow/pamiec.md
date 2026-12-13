@@ -18,6 +18,8 @@ Pomiar 2026-12-12, wersja testowa 0.1.27 z powiadomieniami Pushover, bramka na X
 - Zapasy stosów w 0.1.27-dev2: CHIP 9,2 KB z 15 KB, SUPLA 5,3 KB z 10 KB, serwer WWW 1,8 KB z 6 KB.
 - **Stos serwera WWW jest najciaśniejszy.** Strona, która trzyma na stosie kilka buforów po kilkaset bajtów, przepełnia go (tak wywróciła się pierwsza wersja strony `/powiadomienia`). Większe bufory stron bierz z PSRAM (`heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`).
 
+**Aktualizacje urządzeń (`m2s_ota`, 13.12.2026, wersja rozwojowa po 0.1.28, ta sama bramka, 16 urządzeń, bez dostawcy):** 129 s po starcie (restart programowy) wolne 139 KB, minimum 116 KB, największy blok 76 KB, PSRAM wolna 7468 KB; po starcie z włączenia zasilania minimum 111 KB, największy blok 72 KB, po 11 min wolne 141 KB. To w granicach rozrzutu między startami (0.1.27 po 9,5 h pracy: wolne 150 KB, minimum 114 KB, największy blok 76 KB). Stosy w pamięci wewnętrznej bez zmian (80 KB stałych zadań). Stan modułu (dostawca, kolejka, historia, wyniki DCL dla 16 modeli, ok. 7 KB) jest w PSRAM, bufory stron, konsoli i odpowiedzi DCL też. Stos `m2s_upd` urósł z 6 do 8 KB (PSRAM): po sprawdzeniu wersji bramki, zgłoszeniu do licznika i zapytaniach do DCL o 9 modeli (6,2 s) zostało 3960 B zapasu. Zadanie `m2s_dcl` (sprawdzanie na żądanie, 8 KB w PSRAM) kończy się po pracy. Zapas stosu serwera WWW po wyświetleniu `/ota-urzadzenia` i `/dev/diag.txt`: 1,9 KB. Pomiaru w czasie parowania dostawcy i aktualizacji jeszcze nie ma.
+
 Po 11 minutach pracy 0.1.27-dev3 (bez wysyłek): wolne 147 KB, minimum 116 KB, największy blok 78 KB; zapasy stosów CHIP 8,9 KB, SUPLA 5,3 KB, serwer WWW 1,9 KB. Pomiaru po wielu godzinach pracy z włączonymi powiadomieniami i udaną wysyłką jeszcze nie ma.
 
 ## Jak mierzyć
@@ -32,7 +34,8 @@ Po 11 minutach pracy 0.1.27-dev3 (bez wysyłek): wolne 147 KB, minimum 116 KB, n
 - Matter: wszystkie alokacje do PSRAM, także te do 64 B (`CONFIG_CHIP_MEM_ALLOC_MODE_EXTERNAL`).
 - Kolejka zdarzeń CHIP (80 pozycji, ok. 5 KB) jako bufor statyczny w PSRAM (`CHIP_CONFIG_FREERTOS_USE_STATIC_QUEUE` w `matter_project_config.h`).
 - Pamięć podręczna NVS do PSRAM (`CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM`).
-- Stos zadania sprawdzania aktualizacji (6 KB) w PSRAM.
+- Stos zadania sprawdzania aktualizacji (8 KB, także zapytania do DCL o wersje urządzeń) i zadania `m2s_dcl` (8 KB, sprawdzanie DCL na żądanie) w PSRAM.
+- Aktualizacje urządzeń (`m2s_ota`): stan dostawcy, kolejka, historia, wyniki DCL i bufor listy ACL w jednym bloku PSRAM; bufory strony `/ota-urzadzenia` i konsoli też.
 - Zadanie odczytu marki i modelu (stos 8 KB) kończy się po minucie bez pracy i startuje przy kolejnym żądaniu.
 - Dziennik w RAM, mapa sieci (ok. 8 KB), zrzut urządzenia (bufor 128 KB), bufory wgrywania pliku firmware i kopii zapasowej.
 - Powiadomienia: reguły, tablica stanu urządzeń, kolejka wiadomości, bufory zapytania i stos zadania `m2s_push`.

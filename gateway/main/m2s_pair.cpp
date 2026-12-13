@@ -22,11 +22,14 @@
 #include <openthread/dataset_ftd.h>
 #include <openthread/ip6.h>
 #include <openthread/thread.h>
+#include <controller/CHIPDeviceController.h>
+#include <credentials/attestation_verifier/DeviceAttestationDelegate.h>
 #include <platform/CHIPDeviceLayer.h>
 #include <setup_payload/ManualSetupPayloadParser.h>
 #include <setup_payload/QRCodeSetupPayloadParser.h>
 #include <string.h>
 
+#include "m2s_ota.h"
 #include "m2s_supla.h"
 
 using namespace esp_matter;
@@ -426,10 +429,75 @@ void detect_task(void*) {
 }
 }  // namespace
 
+static bool provider_profile() { return strcmp(g_profile, "otaprovider") == 0; }
+
+const char* pair_profile() { return g_profile; }
+
+// ---- dostawca OTA (moduł ESP32-C6, ota-provider/) ---------------------------------------------------------------------------
+// Dostawca ma testowy certyfikat urządzenia z connectedhomeip (PAA „Matter Test PAA”), którego nie ma w rejestrze DCL MainNet, więc
+// zwykła kontrola atestacji go odrzuca (kPaaNotFound). Tylko przy profilu "otaprovider", wybranym świadomie przez użytkownika, delegat
+// atestacji przepuszcza błąd, gdy BasicInformation urządzenia podaje VID/PID dostawcy (0xFFF1/0x8000). Testowego PAA nie dodajemy do
+// magazynu zaufania: zwykłe parowanie nadal odrzuca każde urządzenie z testowym certyfikatem.
+class ProviderAttestation : public chip::Credentials::DeviceAttestationDelegate {
+ public:
+  chip::Optional<uint16_t> FailSafeExpiryTimeoutSecs() const override { return chip::NullOptional; }
+  void OnDeviceAttestationCompleted(chip::Controller::DeviceCommissioner* commissioner, chip::DeviceProxy* device,
+                                    const chip::Credentials::DeviceAttestationVerifier::AttestationDeviceInfo& info,
+                                    chip::Credentials::AttestationVerificationResult result) override {
+    const uint16_t vid = info.BasicInformationVendorId(), pid = info.BasicInformationProductId();
+    const bool accept = provider_profile() && vid == kOtaProviderVid && pid == kOtaProviderPid;
+    if (accept) {
+      ESP_LOGW(TAG, "dostawca OTA: atestacja nieudana (wynik %u), przyjęta, bo wybrano parowanie dostawcy i VID/PID to 0x%04x/0x%04x",
+               static_cast<unsigned>(result), vid, pid);
+    } else {
+      ESP_LOGW(TAG, "parowanie dostawcy OTA: urządzenie VID 0x%04x PID 0x%04x nie jest dostawcą, atestacja nieudana (wynik %u)", vid, pid,
+               static_cast<unsigned>(result));
+    }
+    const CHIP_ERROR err = commissioner->ContinueCommissioningAfterDeviceAttestation(
+        device, accept ? chip::Credentials::AttestationVerificationResult::kSuccess : result);
+    if (err != CHIP_NO_ERROR) ESP_LOGW(TAG, "dostawca OTA: nie wznowiono parowania (0x%lx)", static_cast<unsigned long>(err.AsInteger()));
+  }
+};
+static ProviderAttestation g_provider_attestation;
+
+// Odpowiednik pairing_command::pairing_code_wifi_thread z ESP-Matter z dodanym delegatem atestacji (wrapper nie daje go ustawić),
+// bez rejestracji ICD (dostawca jest zasilany z sieci). Wywoływane w wątku Matter. Wynik zgłasza ten sam odbiorca co zwykłe parowanie.
+static esp_err_t pair_provider(uint64_t node, const char* ssid, const char* password, const char* payload, uint8_t* dataset, uint8_t dataset_len) {
+  auto* commissioner = controller::matter_controller_client::get_instance().get_commissioner();
+  if (commissioner->GetPairingDelegate() != nullptr) return ESP_ERR_INVALID_STATE;
+  chip::Controller::CommissioningParameters params;
+  params.SetDeviceAttestationDelegate(&g_provider_attestation);
+  if (ssid[0] != 0)
+    params.SetWiFiCredentials(chip::Controller::WiFiCredentials(chip::ByteSpan(reinterpret_cast<const uint8_t*>(ssid), strlen(ssid)),
+                                                                chip::ByteSpan(reinterpret_cast<const uint8_t*>(password), strlen(password))));
+  if (dataset_len > 0) params.SetThreadOperationalDataset(chip::ByteSpan(dataset, dataset_len));
+  commissioner->RegisterPairingDelegate(&controller::pairing_command::get_instance());
+  const CHIP_ERROR err = commissioner->PairDevice(node, payload, params, chip::Controller::DiscoveryType::kAll);
+  if (err != CHIP_NO_ERROR) {
+    commissioner->RegisterPairingDelegate(nullptr);
+    ESP_LOGW(TAG, "dostawca OTA: PairDevice 0x%lx", static_cast<unsigned long>(err.AsInteger()));
+    return ESP_FAIL;
+  }
+  return ESP_OK;
+}
+
 static void on_success(chip::ScopedNodeId peer) {
   g_last_payload[0] = 0;  // urządzenie sparowane: ponowienie tym samym kodem nie ma sensu
   const uint64_t node = peer.GetNodeId();
   bool added = false;
+  // Dostawca OTA: bez kanałów i bez restartu; uprawnienia (ACL) zapisuje na nim m2s_ota, gdy będzie online.
+  if (provider_profile()) {
+    char msg[200];
+    if (ota_provider_set(node))
+      snprintf(msg, sizeof(msg), "Sparowano dostawcę aktualizacji (węzeł %llu). Bramka zapisze na nim uprawnienia dla urządzeń; stan na stronie "
+               "Aktualizacje urządzeń.", (unsigned long long)node);
+    else
+      snprintf(msg, sizeof(msg), "Sparowano dostawcę aktualizacji (węzeł %llu), ale nie zapisano go w pamięci bramki: po restarcie zniknie.",
+               (unsigned long long)node);
+    ESP_LOGI(TAG, "%s", msg);
+    set_status(PairState::Success, node, msg);
+    return;
+  }
   // Bez kanału: urządzenie na zapas (do późniejszej zamiany w Zaawansowanych); rejestr bez zmian, więc bez restartu.
   if (strcmp(g_profile, "none") == 0 && g_replace_node == 0) {
     spare_add(node);
@@ -499,6 +567,11 @@ static void on_failure(chip::ScopedNodeId peer, CHIP_ERROR error, chip::Controll
       break;
     case CommissioningStage::kRequestThreadCredentials:
       hint = "Urządzenie łączy się przez Thread, a bramka nie ma aktywnej sieci Thread.";
+      break;
+    case CommissioningStage::kAttestationVerification:
+    case CommissioningStage::kAttestationRevocationCheck:
+      hint = provider_profile() ? "To nie jest moduł dostawcy aktualizacji Matter2Supla (inny VID/PID albo certyfikat)."
+                                : "Certyfikat urządzenia nie przeszedł kontroli w rejestrze DCL.";
       break;
     default:
       break;
@@ -613,7 +686,10 @@ static void pair_work(intptr_t) {
   memcpy(ssid, g_job.wifi.sta.ssid, sizeof(g_job.wifi.sta.ssid));
   memcpy(password, g_job.wifi.sta.password, sizeof(g_job.wifi.sta.password));
   esp_err_t result;
-  if (ssid[0] != 0) {
+  if (strcmp(g_profile, "otaprovider") == 0) {
+    ESP_LOGI(TAG, "parowanie dostawcy OTA jako węzeł %llu (sieć Wi-Fi %s)", (unsigned long long)node, ssid[0] ? ssid : "-");
+    result = pair_provider(node, ssid, password, g_job.payload, g_job.tlvs.mTlvs, g_job.tlvs.mLength);
+  } else if (ssid[0] != 0) {
     ESP_LOGI(TAG, "parowanie węzła %llu (dla urządzeń Wi-Fi: sieć %s)", (unsigned long long)node, ssid);
     result = controller::pairing_command::pairing_code_wifi_thread(node, ssid, password, g_job.payload, g_job.tlvs.mTlvs, g_job.tlvs.mLength);
   } else {
@@ -627,6 +703,17 @@ static void pair_work(intptr_t) {
 
 esp_err_t pair_start(const char* payload, const char* profile, int group, uint64_t replace_node) {
   if (pair_status().state == PairState::Running) return ESP_ERR_INVALID_STATE;
+  if (profile && strcmp(profile, "otaprovider") == 0) {
+    if (ota_provider_node() != 0) {
+      char msg[160];
+      snprintf(msg, sizeof(msg), "Dostawca aktualizacji jest już sparowany (węzeł %llu). Najpierw go odłącz na stronie Aktualizacje urządzeń.",
+               (unsigned long long)ota_provider_node());
+      set_status(PairState::Failed, 0, msg);
+      return ESP_ERR_INVALID_STATE;
+    }
+    group = -1;
+    replace_node = 0;
+  }
   g_pair_group = replace_node ? -1 : group;
   g_replace_node = replace_node;
   bool digits = payload != nullptr && payload[0] != 0;
@@ -644,11 +731,18 @@ esp_err_t pair_start(const char* payload, const char* profile, int group, uint64
   esp_openthread_lock_acquire(portMAX_DELAY);
   otError err = otDatasetGetActiveTlvs(esp_openthread_get_instance(), &g_job.tlvs);
   esp_openthread_lock_release();
-  if (err != OT_ERROR_NONE) {
+  const bool provider = profile && strcmp(profile, "otaprovider") == 0;
+  if (err != OT_ERROR_NONE && provider) {
+    g_job.tlvs.mLength = 0;  // dostawca łączy się przez Wi-Fi: sieć Thread niepotrzebna
+  } else if (err != OT_ERROR_NONE) {
     set_status(PairState::Failed, 0, "Brak aktywnej sieci Thread. Utwórz sieć Thread i spróbuj ponownie.");
     return ESP_FAIL;
   }
   if (esp_wifi_get_config(WIFI_IF_STA, &g_job.wifi) != ESP_OK) memset(&g_job.wifi, 0, sizeof(g_job.wifi));
+  if (provider && g_job.wifi.sta.ssid[0] == 0) {
+    set_status(PairState::Failed, 0, "Dostawca aktualizacji łączy się przez Wi-Fi, a bramka nie jest połączona z siecią Wi-Fi (Ethernet?).");
+    return ESP_FAIL;
+  }
   snprintf(g_job.payload, sizeof(g_job.payload), "%s", payload);
   snprintf(g_profile, sizeof(g_profile), "%s", profile ? profile : "auto");
   // Numer zapisany od razu: urządzenie może skończyć sparowane, ale bez kanału, a jego numer w fabric jest już zajęty.

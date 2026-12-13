@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "m2s_ota.h"
 #include "m2s_pair.h"
 #include "m2s_remote.h"
 #include "m2s_rules.h"
@@ -33,7 +34,7 @@ using namespace esp_matter;
 
 static esp_err_t cmd_pair(int argc, char** argv) {
   if (argc < 2) {
-    printf("uzycie: m2s pair <MT:kod|11 cyfr> [auto|cover2|grillplats|relay|light|rgb|none] [group <numer>] [replace <wezel>]   (cover2 = dwa przekazniki jako roleta gora/dol; none = bez kanalu, na zapas; group = do grupy swiatel; replace = zamiana urzadzenia)\n");
+    printf("uzycie: m2s pair <MT:kod|11 cyfr> [auto|cover2|grillplats|relay|light|rgb|none|otaprovider] [group <numer>] [replace <wezel>]   (cover2 = dwa przekazniki jako roleta gora/dol; none = bez kanalu, na zapas; otaprovider = dostawca aktualizacji ESP32-C6; group = do grupy swiatel; replace = zamiana urzadzenia)\n");
     return ESP_ERR_INVALID_ARG;
   }
   // m2s pair <kod> [profil] [group <numer grupy>] [replace <węzeł>]
@@ -276,7 +277,44 @@ static esp_err_t cmd_rule(int argc, char** argv) {
   return ESP_OK;
 }
 
+// m2s ota list|check|start <węzeł>|status|stop|forget: aktualizacje firmware urządzeń przez dostawcę OTA (moduł ESP32-C6).
+static esp_err_t cmd_ota(int argc, char** argv) {
+  const char* sub = argc >= 2 ? argv[1] : "status";
+  if (strcmp(sub, "list") == 0) {
+    m2s::ota_print_list();
+    return ESP_OK;
+  }
+  if (strcmp(sub, "check") == 0) {
+    const bool ok = m2s::ota_dcl_check_async();
+    printf(ok ? "m2s: sprawdzam rejestr DCL; wynik: m2s ota list\n" : "m2s: sprawdzanie DCL juz trwa albo brak pamieci\n");
+    return ok ? ESP_OK : ESP_FAIL;
+  }
+  if (strcmp(sub, "start") == 0 && argc >= 3) {
+    char msg[200];
+    const int r = m2s::ota_request_start(strtoull(argv[2], nullptr, 10), msg, sizeof(msg));
+    printf("m2s: %s\n", msg);
+    return r == 0 ? ESP_OK : ESP_FAIL;
+  }
+  if (strcmp(sub, "stop") == 0) {
+    m2s::ota_request_stop();
+    printf("m2s: przerywam biezaca aktualizacje i czyszcze kolejke\n");
+    return ESP_OK;
+  }
+  if (strcmp(sub, "forget") == 0) {  // odłączenie dostawcy: węzeł znika z NVS, bramka usuwa swoją sieć Matter z modułu
+    const bool ok = m2s::ota_provider_forget();
+    printf(ok ? "m2s: dostawca odlaczony\n" : "m2s: trwa aktualizacja; najpierw m2s ota stop\n");
+    return ok ? ESP_OK : ESP_FAIL;
+  }
+  if (strcmp(sub, "status") == 0) {
+    m2s::ota_print_status();
+    return ESP_OK;
+  }
+  printf("uzycie: m2s ota list | check | start <wezel> | status | stop | forget   (dostawca: m2s pair <kod> otaprovider)\n");
+  return ESP_ERR_INVALID_ARG;
+}
+
 static esp_err_t cmd_m2s(int argc, char** argv) {
+  if (argc >= 1 && strcmp(argv[0], "ota") == 0) return cmd_ota(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "remote") == 0) return cmd_remote(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "rule") == 0) return cmd_rule(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "pair") == 0) return cmd_pair(argc, argv);
@@ -372,7 +410,7 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     m2s::supla_request_config_mode();
     return ESP_OK;
   }
-  printf("m2s pair <MT:kod> [auto|cover2|grillplats|relay|light|rgb|none] | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover|<ep gora> cover2 <ep dol> | detect <wezel> [dry] [cover2] | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | info | mem | push [test|on|off] | stats [on|off] | passwd | list | supla server|email|status|restart\n");
+  printf("m2s pair <MT:kod> [auto|cover2|grillplats|relay|light|rgb|none|otaprovider] | ota list|check|start <wezel>|status|stop|forget | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover|<ep gora> cover2 <ep dol> | detect <wezel> [dry] [cover2] | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | info | mem | push [test|on|off] | stats [on|off] | passwd | list | supla server|email|status|restart\n");
   return ESP_OK;
 }
 

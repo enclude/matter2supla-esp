@@ -23,7 +23,7 @@ constexpr uint8_t kNotifyRuleEnabled = 0x01;
 constexpr uint8_t kNotifyEvOffline = 0x01;  // urządzenie niedostępne dłużej niż offline_min i jego powrót
 constexpr uint8_t kNotifyEvBattery = 0x02;  // bateria czujnika albo pilota nie wyższa niż battery_pct
 constexpr uint8_t kNotifyEvCrash = 0x04;    // restart bramki po awarii (wyjątek, watchdog, spadek napięcia)
-constexpr uint8_t kNotifyEvUpdate = 0x08;   // dostępna nowa wersja firmware
+constexpr uint8_t kNotifyEvUpdate = 0x08;   // dostępna nowa wersja firmware bramki i wynik aktualizacji urządzenia (m2s_ota)
 
 struct NotifyRule {
   uint8_t type;
@@ -89,6 +89,8 @@ void notify_on_gesture(uint64_t node, int gesture);
 void notify_on_online(uint64_t node, bool online);
 void notify_on_battery(uint64_t node, int percent);
 void notify_on_update(const char* version);
+// Wynik aktualizacji firmware urządzenia (m2s_ota); wysyłany przy zdarzeniu kNotifyEvUpdate. Pamiętany jest tylko ostatni.
+void notify_on_device_update(const char* text);
 // Wołane z pętli zadania SUPLA: progi pomiarów, urządzenia niedostępne, baterie, odroczone zapisy.
 void notify_tick(uint32_t now_ms);
 

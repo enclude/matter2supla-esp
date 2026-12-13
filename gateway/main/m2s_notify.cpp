@@ -85,6 +85,8 @@ static bool g_crash_pending = false;
 static uint8_t g_crash_reason = 0;
 static char g_update_pending[24] = {};
 static char g_update_reported[24] = {};
+static char* g_device_update = nullptr;  // wynik aktualizacji urządzenia do wysłania (PSRAM, kDeviceUpdateLen); "" = brak
+constexpr size_t kDeviceUpdateLen = 200;
 
 struct Lock {
   Lock() { if (g_lock) xSemaphoreTake(g_lock, portMAX_DELAY); }
@@ -459,6 +461,11 @@ void notify_on_battery(uint64_t node, int percent) {
   if (s) s->battery = static_cast<int8_t>(percent);
 }
 
+void notify_on_device_update(const char* text) {
+  Lock lock;
+  if (g_device_update) snprintf(g_device_update, kDeviceUpdateLen, "%s", text ? text : "");
+}
+
 void notify_on_update(const char* version) {
   Lock lock;
   snprintf(g_update_pending, sizeof(g_update_pending), "%s", version ? version : "");
@@ -612,6 +619,15 @@ void notify_tick(uint32_t now) {
     }
     g_update_pending[0] = 0;
   }
+  char device[kDeviceUpdateLen] = "";
+  {
+    Lock lock;
+    if (g_device_update && g_device_update[0]) {
+      memcpy(device, g_device_update, sizeof(device));
+      g_device_update[0] = 0;
+    }
+  }
+  if (device[0] && (cfg.events & kNotifyEvUpdate)) emit(device, -1);
   if (version[0]) {
     // Zapamiętana także wtedy, gdy powiadomienia są wyłączone: po ich włączeniu nie przychodzi zaległa informacja o starej wersji.
     save_blob(kKeyVersion, version, strlen(version) + 1);
@@ -797,6 +813,7 @@ void notify_start() {
   g_cfg.events = kNotifyEvOffline | kNotifyEvBattery | kNotifyEvCrash | kNotifyEvUpdate;
   g_rules = static_cast<NotifyRule*>(heap_caps_calloc(kMaxNotifyRules, sizeof(NotifyRule), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   g_nodes = static_cast<NodeState*>(heap_caps_calloc(kMaxNodes, sizeof(NodeState), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  g_device_update = static_cast<char*>(heap_caps_calloc(1, kDeviceUpdateLen, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   uint8_t* storage = static_cast<uint8_t*>(heap_caps_malloc(kQueueLen * sizeof(Msg), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   static StaticQueue_t queue_buf;
   if (!g_rules || !g_nodes || !storage) {

@@ -18,10 +18,13 @@ struct PairStatus {
 };
 
 PairStatus pair_status();
+// Profil bieżącej albo ostatniej próby parowania ("auto", "otaprovider"...); pusty przed pierwszą próbą.
+const char* pair_profile();
 
 // Rozpoczyna parowanie (asynchronicznie). profile: "auto" (rozpoznanie typu), "cover2" (jak auto, ale dwa przekaźniki = jedna roleta
 // góra/dół), "grillplats" (przekaźnik + licznik), "relay" (przekaźnik, endpoint 1), "light"/"rgb" albo "none" (bez kanału: urządzenie
-// na zapas do późniejszej zamiany, bez restartu).
+// na zapas do późniejszej zamiany, bez restartu) albo "otaprovider" (dostawca aktualizacji OTA: moduł ESP32-C6 z ota-provider/, przez
+// Wi-Fi, bez kanałów i bez restartu; tylko przy tym profilu bramka przyjmuje testowy certyfikat urządzenia o VID/PID 0xFFF1/0x8000).
 // Węzłowi nadawany jest kolejny wolny numer. Po sukcesie kanały trafiają do rejestru, a bramka restartuje się, żeby je
 // zarejestrować w SUPLA.
 // group >= 0: nowa żarówka trafia do tej grupy świateł zamiast dostawać własny kanał.

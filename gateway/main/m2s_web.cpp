@@ -42,6 +42,7 @@
 #include "m2s_map.h"
 #include "m2s_matter.h"
 #include "m2s_notify.h"
+#include "m2s_ota.h"
 #include "m2s_pair.h"
 #include "m2s_remote.h"
 #include "m2s_rules.h"
@@ -153,12 +154,14 @@ static void check_update_now() {
 }
 
 // Raz na dobę (pierwszy raz 10 min po starcie) sprawdza, czy jest nowsze wydanie. Tylko informuje, nic nie instaluje.
-// W tym samym cyklu idzie zgłoszenie do licznika bramek (m2s_stats; ręczne "Sprawdź dostępną wersję" go nie wysyła).
+// W tym samym cyklu idzie zgłoszenie do licznika bramek (m2s_stats; ręczne "Sprawdź dostępną wersję" go nie wysyła) i sprawdzenie
+// wersji firmware urządzeń w rejestrze DCL (m2s_ota).
 static void update_check_task(void*) {
   vTaskDelay(pdMS_TO_TICKS(10 * 60 * 1000));
   while (true) {
     check_update_now();
     stats_ping();
+    ota_dcl_check();  // wersje firmware urządzeń w rejestrze DCL (m2s_ota; tylko RAM, bez flash)
     vTaskDelay(pdMS_TO_TICKS(24 * 60 * 60 * 1000));
   }
 }
@@ -1437,6 +1440,16 @@ static esp_err_t ota_get(httpd_req_t* req, void*) {
        "s.textContent='Błąd: '+e.message;b.disabled=false})}})();</script>"
        "<p class=muted>Pobierany jest plik aplikacji (bez bootloadera i ustawień). Po zapisaniu bramka restartuje się; "
        "przy błędzie zostaje dotychczasowe firmware. Pobieranie trwa ok. minutę.</p></div>");
+  {
+    // Aktualizacje urządzeń Matter (dostawca OTA): krótki stan i odnośnik.
+    OtaProviderStatus prov;
+    ota_provider_status(&prov);
+    send(req, "<div class=box><h2>Aktualizacje urządzeń</h2><p>");
+    if (prov.node == 0) send(req, "Firmware żarówek, pilotów i czujników Matter można aktualizować przez osobny moduł ESP32-C6 (dostawca aktualizacji). "
+                                  "Dostawca nie jest sparowany.");
+    else send(req, prov.online ? "Dostawca aktualizacji: <b class=ok>online</b>." : "Dostawca aktualizacji: <b class=err>offline</b>.");
+    send(req, "</p><a class=b href=\"/ota-urzadzenia\">Aktualizacje urządzeń</a></div>");
+  }
   send_stats_box(req);
   send(req, "</main></body></html>");
   return httpd_resp_sendstr_chunk(req, nullptr);
@@ -1687,6 +1700,269 @@ static esp_err_t ota_post(httpd_req_t* req, const Supla::EspIdfWebServer::Custom
   }
   httpd_resp_set_status(req, "303 See Other");
   httpd_resp_set_hdr(req, "Location", "/ota");
+  return httpd_resp_send(req, nullptr, 0);
+}
+
+// ------------------------------------------------------------------------------------------------------- /ota-urzadzenia
+// Aktualizacje firmware urządzeń Matter przez dostawcę OTA (moduł ESP32-C6 z ota-provider/; logika w m2s_ota).
+
+static char g_otad_msg[220] = {};
+static bool g_otad_err = false;
+
+static void otad_set(bool err, const char* text) {
+  g_otad_err = err;
+  snprintf(g_otad_msg, sizeof(g_otad_msg), "%s", text);
+}
+
+static void send_kb(char* b, size_t size, uint32_t bytes) {
+  if (bytes == 0) snprintf(b, size, "?");
+  else snprintf(b, size, "%lu KB", (unsigned long)((bytes + 1023) / 1024));
+}
+
+// Bufory strony w PSRAM (stos serwera WWW jest mały).
+struct OtadScratch {
+  char b[900];
+  char esc[200];
+  OtaProviderStatus prov;
+  OtaJobStatus job;
+  OtaDevice dev;
+  OtaHistory hist[8];
+  uint64_t nodes[96];
+};
+
+static esp_err_t otad_get(httpd_req_t* req, void*) {
+  auto* x = static_cast<OtadScratch*>(heap_caps_malloc(sizeof(OtadScratch), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!x) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "brak pamieci");
+  char* b = x->b;
+  const size_t kB = sizeof(x->b);
+  ota_provider_status(&x->prov);
+  ota_job_status(&x->job);
+  const PairStatus pst = pair_status();
+  const bool pairing = pst.state == PairState::Running && strcmp(pair_profile(), "otaprovider") == 0;
+  const bool refresh = pairing || x->job.state != kJobIdle || x->job.queued > 0 || ota_dcl_busy();
+  httpd_resp_set_type(req, "text/html; charset=utf-8");
+  send_page_start(req, "aktualizacje urządzeń", "/ota", refresh ? "<meta http-equiv=refresh content=5>" : nullptr);
+  if (g_otad_msg[0]) {
+    send(req, g_otad_err ? "<div class=box><p class=err>" : "<div class=box><p class=ok>");
+    send_escaped(req, g_otad_msg);
+    send(req, "</p></div>");
+    g_otad_msg[0] = 0;  // komunikat pokazujemy raz
+  }
+
+  // --- dostawca
+  const OtaProviderStatus& p = x->prov;
+  send(req, "<div class=box><h2>Dostawca aktualizacji</h2>");
+  if (pst.state != PairState::Idle && strcmp(pair_profile(), "otaprovider") == 0) {
+    send(req, pst.state == PairState::Success ? "<p class=ok>" : pst.state == PairState::Failed ? "<p class=err>" : "<p>");
+    send_escaped(req, pst.message);
+    send(req, "</p>");
+  }
+  if (p.node == 0) {
+    send(req, "<p>Brak dostawcy. Aktualizacje urządzeń Matter pobiera i wysyła osobny moduł <b>ESP32-C6</b> z programem dostawcy "
+              "Matter2Supla (wgrywany ze strony instalatora). Bramka tylko wskazuje go urządzeniu i pokazuje postęp.</p>"
+              "<p>Kod parowania dostawcy (11 cyfr) wypisuje konsola modułu po starcie; moduł łączy się z tą samą siecią Wi-Fi co bramka.</p>"
+              "<form method=post>");
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=pairprov><p>Kod parowania dostawcy<input name=code maxlength=40 inputmode=numeric "
+              "autocomplete=off></p><button>Sparuj dostawcę</button></form>"
+              "<p class=muted>Dostawca ma testowy certyfikat urządzenia, którego nie ma w rejestrze DCL. Tylko przy tym przycisku bramka przyjmuje "
+              "taki certyfikat, i to wyłącznie od urządzenia, które podaje się jako dostawca Matter2Supla (VID 0xFFF1, PID 0x8000). "
+              "Zwykłe parowanie na stronie Urządzenia nadal go odrzuci.</p>");
+  } else {
+    static const char* const kAcl[] = {"jeszcze nie sprawdzone", "zapis w toku", "zapisane", "błąd"};
+    char since[40];
+    snprintf(since, sizeof(since), p.since_s >= 3600 ? "%lu h" : "%lu min", (unsigned long)(p.since_s >= 3600 ? p.since_s / 3600 : p.since_s / 60));
+    snprintf(b, kB, "<p>Węzeł <b>%llu</b>: %s (od %s).<br>Uprawnienia urządzeń do pytania dostawcy (ACL): <b class=%s>%s</b>",
+             (unsigned long long)p.node, p.online ? "<b class=ok>online</b>" : "<b class=err>offline</b>", since,
+             p.acl == kAclOk ? "ok" : p.acl == kAclError ? "err" : "muted", kAcl[p.acl & 3]);
+    send(req, b);
+    if (p.acl_error[0]) {
+      send(req, " (");
+      send_escaped(req, p.acl_error);
+      send(req, ")");
+    }
+    send(req, ".</p>");
+    if (DevInfo d; devinfo_get(p.node, &d) && d.software[0]) {
+      escape_to(x->esc, sizeof(x->esc), d.software);
+      snprintf(b, kB, "<p class=muted>Program dostawcy: %s.</p>", x->esc);
+      send(req, b);
+    }
+    if (!p.online)
+      send(req, "<p class=err>Dostawca nie odpowiada. Sprawdź zasilanie modułu i zasięg Wi-Fi; bramka łączy się z nim co 30 s.</p>");
+    send(req, "<p class=muted>Plik aktualizacji musi zmieścić się w pamięci modułu: XIAO ESP32-C6 do 1600 KB, ESP32-C6-DevKitC-1 do 3392 KB. "
+              "Bramka nie wie, jaką płytkę ma dostawca; za duży plik dostawca odrzuci (opis na jego konsoli: <code>otap status</code>).</p>"
+              "<form method=post onsubmit=\"return confirm('Odłączyć dostawcę? Bramka usunie z modułu swoją sieć Matter; ponowne użycie wymaga "
+              "parowania.')\">");
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=unprov><button class=s2>Odłącz dostawcę</button></form>");
+  }
+  send(req, "</div>");
+
+  // --- bieżąca aktualizacja
+  const OtaJobStatus& j = x->job;
+  if (j.state != kJobIdle || j.queued > 0) {
+    send(req, "<div class=box><h2>Bieżąca aktualizacja</h2>");
+    if (j.state != kJobIdle) {
+      escape_to(x->esc, sizeof(x->esc), j.name);
+      char from[24], to[24], prog[24] = "";
+      ota_version_text(j.from, nullptr, from, sizeof(from));
+      if (j.target) ota_version_text(j.target, nullptr, to, sizeof(to));
+      else snprintf(to, sizeof(to), "?");
+      if (j.progress >= 0) snprintf(prog, sizeof(prog), ", %d%%", j.progress);
+      snprintf(b, kB, "<p><b>%s</b> (węzeł %llu): wersja %s &rarr; %s.<br>Stan urządzenia: <b>%s%s</b>, trwa %lu min %lu s.</p>", x->esc,
+               (unsigned long long)j.node, from, to, ota_update_state_name(j.update_state), prog, (unsigned long)(j.elapsed_s / 60),
+               (unsigned long)(j.elapsed_s % 60));
+      send(req, b);
+      if (j.progress >= 0) {
+        snprintf(b, kB, "<progress max=100 value=%d style=\"width:100%%\"></progress>", j.progress);
+        send(req, b);
+      }
+      send(req, "<p>");
+      send_escaped(req, j.message);
+      send(req, "</p>");
+    }
+    for (int i = 0; i < j.queued; i++) {
+      snprintf(b, kB, "<p class=muted>W kolejce: węzeł %llu</p>", (unsigned long long)j.queue[i]);
+      send(req, b);
+    }
+    send(req, "<form method=post>");
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=stop><button class=s2>Przerwij i wyczyść kolejkę</button></form>"
+              "<p class=muted>Strona odświeża się co 5 s. Limit całej aktualizacji to 60 minut. Urządzenie, które już pobiera plik, może dokończyć "
+              "aktualizację mimo przerwania w bramce.</p></div>");
+  }
+
+  // --- urządzenia
+  send(req, "<div class=box><h2>Urządzenia</h2>");
+  const uint32_t age = ota_dcl_age_s();
+  if (ota_dcl_busy()) send(req, "<p>Sprawdzam dostępne wersje w rejestrze DCL...</p>");
+  else if (age == UINT32_MAX)
+    send(req, "<p>Dostępnych wersji jeszcze nie sprawdzano (bramka robi to raz na dobę, pierwszy raz ok. 10 min po starcie).</p>");
+  else {
+    snprintf(b, kB, "<p>Dostępne wersje sprawdzone w rejestrze DCL %lu h %lu min temu.</p>", (unsigned long)(age / 3600), (unsigned long)(age / 60 % 60));
+    send(req, b);
+  }
+  send(req, "<form method=post>");
+  send_csrf(req);
+  send(req, "<input type=hidden name=action value=check><button>Sprawdź dostępne wersje</button></form>"
+            "<table><tr><th>Urządzenie</th><th>Wersja</th><th>Dostępna</th><th></th></tr>");
+  const bool ready = p.node != 0 && p.online && p.acl == kAclOk;
+  const int n = ota_nodes(x->nodes, 96);
+  for (int i = 0; i < n; i++) {
+    OtaDevice& d = x->dev;
+    ota_device(x->nodes[i], &d);
+    escape_to(x->esc, sizeof(x->esc), d.name);
+    char cur[80];
+    if (d.current[0]) {
+      char e[48];
+      escape_to(e, sizeof(e), d.current);
+      snprintf(cur, sizeof(cur), "%s", e);
+    } else {
+      snprintf(cur, sizeof(cur), "?");
+    }
+    char avail[160] = "";
+    switch (d.state) {
+      case kDevAvailable: {
+        char kb[16];
+        send_kb(kb, sizeof(kb), d.avail_size);
+        snprintf(avail, sizeof(avail), "<b class=ok>%s</b><br><small>plik %s</small>", d.avail_str[0] ? d.avail_str : "?", kb);
+        break;
+      }
+      case kDevUpToDate: snprintf(avail, sizeof(avail), "aktualna"); break;
+      case kDevNoFiles:
+        snprintf(avail, sizeof(avail), "<small>%s%s%sproducent nie udostępnia pliku w DCL</small>", d.newest_str[0] ? "najnowsza " : "", d.newest_str,
+                 d.newest_str[0] ? ", " : "");
+        break;
+      case kDevNotChecked: snprintf(avail, sizeof(avail), "<small>nie sprawdzano</small>"); break;
+      case kDevDclMissing: snprintf(avail, sizeof(avail), "<small>producent nie publikuje modelu w DCL</small>"); break;
+      case kDevDclError: snprintf(avail, sizeof(avail), "<small class=err>błąd zapytania do DCL</small>"); break;
+      case kDevNoRequestor: snprintf(avail, sizeof(avail), "<small>bez aktualizacji przez Matter (brak OTA Requestor)</small>"); break;
+      case kDevUnknownList: snprintf(avail, sizeof(avail), "<small>urządzenie jeszcze nie odpowiedziało</small>"); break;
+      default: snprintf(avail, sizeof(avail), "<small>brak danych</small>"); break;
+    }
+    char extra[120] = "";
+    if (d.lit && d.battery >= 0 && d.battery <= 30)
+      snprintf(extra, sizeof(extra), "<br><small class=warn>bateria %d%%: wymień przed aktualizacją</small>", d.battery);
+    else if (d.lit)
+      snprintf(extra, sizeof(extra), "<br><small>na baterii: po starcie naciśnij przycisk na urządzeniu</small>");
+    const bool busy = (j.state != kJobIdle && j.node == d.node);
+    const bool can = d.state == kDevAvailable || d.state == kDevNotChecked || d.state == kDevDclError || d.state == kDevNoFiles;
+    char num[16] = "";
+    if (d.has_version) snprintf(num, sizeof(num), "%lu", (unsigned long)d.version);
+    if (d.state == kDevNoInfo) snprintf(x->esc, sizeof(x->esc), "(bez opisu)");
+    snprintf(b, kB, "<tr><td>%s<br><small>węzeł %llu</small>%s</td><td>%s<br><small>%s</small></td><td>%s</td><td>", x->esc,
+             (unsigned long long)d.node, extra, cur, num, avail);
+    send(req, b);
+    if (busy) {
+      send(req, "<small>trwa</small>");
+    } else if (can) {
+      send(req, "<form method=post>");
+      send_csrf(req);
+      snprintf(b, kB, "<input type=hidden name=action value=start><input type=hidden name=node value=%llu><button class=%s%s>Aktualizuj</button></form>",
+               (unsigned long long)d.node, d.state == kDevAvailable ? "s" : "\"s s2\"", ready ? "" : " title=\"brak gotowego dostawcy\"");
+      send(req, b);
+    }
+    send(req, "</td></tr>");
+  }
+  send(req, "</table><p class=muted>Wersja: nazwa z urządzenia, pod nią numer (SoftwareVersion). Dostępna: najnowsza wersja z rejestru DCL "
+            "(CSA), którą producent udostępnia do pobrania i która pasuje do obecnej wersji urządzenia. Gdy rejestr nie podaje pliku, "
+            "„Aktualizuj” zostaje: dostawca zapyta DCL ponownie i odpowie urządzeniu, że nie ma aktualizacji. Naraz trwa jedna aktualizacja, "
+            "kolejne czekają w kolejce.</p></div>");
+
+  // --- historia
+  const int hn = ota_history(x->hist, 8);
+  if (hn > 0) {
+    send(req, "<div class=box><h2>Ostatnie aktualizacje</h2><table>");
+    for (int i = 0; i < hn; i++) {
+      const OtaHistory& h = x->hist[i];
+      escape_to(x->esc, sizeof(x->esc), h.name);
+      snprintf(b, kB, "<tr><td>%s<br><small>węzeł %llu, %lu min temu, trwała %lu min</small></td><td class=%s>", x->esc, (unsigned long long)h.node,
+               (unsigned long)(h.ago_s / 60), (unsigned long)(h.took_s / 60), h.ok ? "ok" : "err");
+      send(req, b);
+      send_escaped(req, h.message);
+      send(req, "</td></tr>");
+    }
+    send(req, "</table><p class=muted>Historia jest tylko w pamięci RAM: znika po restarcie bramki.</p></div>");
+  }
+  heap_caps_free(x);
+  send(req, "</main></body></html>");
+  return httpd_resp_sendstr_chunk(req, nullptr);
+}
+
+static esp_err_t otad_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, void*) {
+  char action[12] = {}, value[48] = {};
+  post.getValue("action", action, sizeof(action));
+  if (strcmp(action, "pairprov") == 0) {
+    post.getValue("code", value, sizeof(value));
+    // Kod ręczny bywa wpisywany z myślnikami i spacjami.
+    char code[48];
+    size_t n = 0;
+    for (const char* c = value; *c && n < sizeof(code) - 1; c++)
+      if (*c != '-' && *c != ' ') code[n++] = *c;
+    code[n] = 0;
+    if (pair_start(code, "otaprovider") == ESP_OK) otad_set(false, "Parowanie dostawcy w toku (do 2 minut). Moduł musi być blisko bramki (Bluetooth).");
+    else otad_set(true, pair_status().message);
+  } else if (strcmp(action, "unprov") == 0) {
+    if (ota_provider_node() == 0) otad_set(true, "Brak dostawcy.");
+    else if (ota_provider_forget()) otad_set(false, "Dostawca odłączony. Jeśli moduł był online, bramka usunęła z niego swoją sieć Matter.");
+    else otad_set(true, "Trwa aktualizacja: najpierw ją przerwij.");
+  } else if (strcmp(action, "check") == 0) {
+    if (ota_dcl_check_async()) otad_set(false, "Sprawdzam dostępne wersje (zwykle kilkanaście sekund).");
+    else otad_set(true, "Sprawdzanie już trwa.");
+  } else if (strcmp(action, "start") == 0) {
+    post.getValue("node", value, sizeof(value));
+    char msg[200];
+    const int r = ota_request_start(strtoull(value, nullptr, 10), msg, sizeof(msg));
+    otad_set(r != 0, msg);
+  } else if (strcmp(action, "stop") == 0) {
+    OtaJobStatus js;
+    ota_job_status(&js);
+    ota_request_stop();
+    if (js.state == kJobIdle && js.queued == 0) otad_set(true, "Żadna aktualizacja nie trwa.");
+    else otad_set(false, "Aktualizacja przerwana, kolejka wyczyszczona.");
+  }
+  httpd_resp_set_status(req, "303 See Other");
+  httpd_resp_set_hdr(req, "Location", "/ota-urzadzenia");
   return httpd_resp_send(req, nullptr, 0);
 }
 
@@ -2426,7 +2702,7 @@ static esp_err_t notify_get(httpd_req_t* req, void*) {
            "<p><label class=cb><input type=checkbox name=e2%s>słaba bateria czujnika albo pilota</label> od "
            "<input name=bp inputmode=numeric value=%u style=\"width:70px;display:inline-block\"> %% w dół</p>"
            "<p><label class=cb><input type=checkbox name=e4%s>restart bramki po awarii</label></p>"
-           "<p><label class=cb><input type=checkbox name=e8%s>dostępna nowa wersja firmware</label></p>"
+           "<p><label class=cb><input type=checkbox name=e8%s>dostępna nowa wersja firmware bramki, wynik aktualizacji urządzenia</label></p>"
            "<button>Zapisz ustawienia</button></form>"
            "<p class=muted>Urządzenie niedostępne: liczy się brak połączenia z bramką przez podany czas (1-240 min); przez pierwsze 5 minut po starcie "
            "bramki nic nie jest zgłaszane. Limit: najwyżej 240 powiadomień na godzinę.</p></div>",
@@ -2835,6 +3111,8 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
         sendf(req, "węzeł %llu: brak danych\n", (unsigned long long)dnodes[i]);
     }
   }
+  send(req, "\n=== Aktualizacje urządzeń (dostawca OTA) ===\n");
+  ota_diag([](void* r, const char* line) { send(static_cast<httpd_req_t*>(r), line); }, req);
   send(req, "\n=== Grupy świateł ===\n");
   for (int g = 0; g < group_count(); g++) {
     const Group* grp = group_get(g);
@@ -3250,6 +3528,7 @@ class M2sLinks : public Supla::HtmlElement {
 
 static Supla::EspIdfWebServer::CustomPage g_page_matter;
 static Supla::EspIdfWebServer::CustomPage g_page_ota;
+static Supla::EspIdfWebServer::CustomPage g_page_otad;
 static Supla::EspIdfWebServer::CustomPage g_page_jsqr;
 static Supla::EspIdfWebServer::CustomPage g_page_haslo;
 static Supla::EspIdfWebServer::CustomPage g_page_advanced;
@@ -3340,8 +3619,12 @@ void web_register(Supla::EspIdfWebServer* server) {
   if (!server->registerCustomPage(&g_page_jsqr)) ESP_LOGW(TAG, "nie zarejestrowano /jsqr.js");
   if (!server->registerCustomPage(&g_page_matter)) ESP_LOGW(TAG, "nie zarejestrowano /matter");
   if (!server->registerCustomPage(&g_page_ota)) ESP_LOGW(TAG, "nie zarejestrowano /ota");
+  g_page_otad.uri = "/ota-urzadzenia";
+  g_page_otad.getHandler = otad_get;
+  g_page_otad.postHandler = otad_post;
+  if (!server->registerCustomPage(&g_page_otad)) ESP_LOGW(TAG, "nie zarejestrowano /ota-urzadzenia");
   // Stos w PSRAM: zadanie działa cały czas, a robi tylko zapytanie HTTPS (bez operacji na flash, których nie wolno robić ze stosem w PSRAM).
-  xTaskCreateWithCaps(update_check_task, "m2s_upd", 6144, nullptr, 3, nullptr, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  xTaskCreateWithCaps(update_check_task, "m2s_upd", 8192, nullptr, 3, nullptr, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   new M2sLinks;
 }
 

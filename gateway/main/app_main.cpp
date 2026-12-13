@@ -14,6 +14,7 @@
 #include "m2s_addr.h"
 #include "m2s_backup.h"
 #include "m2s_devinfo.h"
+#include "m2s_ota.h"
 #include "m2s_console.h"
 #include "m2s_boot.h"
 #include "m2s_log.h"
@@ -275,6 +276,8 @@ extern "C" void app_main()
     m2s_console_register();
     // Marka i model urządzeń (odczyt po połączeniu węzła; przed supla_start, bo stamtąd przychodzą zgłoszenia połączenia).
     m2s::devinfo_start();
+    // Aktualizacje urządzeń przez dostawcę OTA (moduł ESP32-C6): węzeł dostawcy z NVS, zegar w wątku Matter (pod blokadą stosu).
+    m2s::ota_start();
     // Licznik bramek: ustawienie i losowy identyfikator z NVS (zgłoszenie wysyła cykl sprawdzania aktualizacji).
     m2s::stats_start();
     m2s::supla_start();

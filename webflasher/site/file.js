@@ -63,7 +63,7 @@
   };
   const LEVEL_ABOVE = 1, LEVEL_BELOW = 2, LEVEL_MAX_MINUTES = 240;
   const PRIORITIES = { '-1': 'cichy', 0: 'zwykły', 1: 'ważny', 2: 'alarmowy' };
-  const NOTIFY_EVENTS = [[0x01, 'urządzenie niedostępne i jego powrót'], [0x02, 'niska bateria'], [0x04, 'restart po awarii'], [0x08, 'nowa wersja firmware']];
+  const NOTIFY_EVENTS = [[0x01, 'urządzenie niedostępne i jego powrót'], [0x02, 'niska bateria'], [0x04, 'restart po awarii'], [0x08, 'nowa wersja firmware bramki, wynik aktualizacji urządzenia']];
   // Limity pól (firmware: clean_name z rozmiarem bufora, maxlength w panelu; supla-device: MAX_SSID_SIZE, SUPLA_SERVER_NAME_MAXSIZE...).
   const LIMITS = {
     channelName: { chars: 32, bytes: 71 }, remoteName: { chars: 30, bytes: 65 }, notifyText: { chars: 64, bytes: 67 },
@@ -650,6 +650,8 @@
       naddr: 'zapamiętane adresy urządzeń Thread', mapext: 'mapa sieci: adresy rozszerzone węzłów', loose: 'żarówki bez grupy i bez kanału',
       spare: 'urządzenia zapasowe (bez kanału)', vstate: 'stan przełączników wirtualnych (bit = kanał)', sstate: 'ostatnie wartości czujników',
       cloud: 'pozostałość po starszej wersji firmware (identyfikatory SUPLA Cloud), nieużywana',
+      otaprov: 'dostawca aktualizacji urządzeń: numer węzła Matter modułu ESP32-C6',
+      devota: 'wersje firmware urządzeń i obsługa aktualizacji (rekordy po 16 B)',
     },
     supla: {
       wifissid: 'nazwa sieci Wi-Fi', wifipasswd: 'hasło Wi-Fi', suplaserver: 'serwer SUPLA', email: 'e-mail konta SUPLA', guid: 'GUID urządzenia SUPLA',

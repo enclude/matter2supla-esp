@@ -36,12 +36,12 @@ Włącza się je polami wyboru, bez reguł.
 | urządzenie znów dostępne | wróciło urządzenie, o którym bramka wysłała „niedostępne” | ciche |
 | słaba bateria | bateria czujnika albo pilota spadła do ustawionego progu (domyślnie 15 %) | zwykłe |
 | restart bramki po awarii | bramka uruchomiła się po błędzie programu, zadziałaniu watchdoga albo spadku napięcia | zwykłe |
-| nowa wersja firmware | bramka wykryła nowsze wydanie (sprawdza raz na dobę) | ciche |
+| nowa wersja firmware bramki, wynik aktualizacji urządzenia | bramka wykryła nowsze wydanie (sprawdza raz na dobę) albo skończyła się [aktualizacja urządzenia](aktualizacje-urzadzen.md) (udana lub nie) | ciche |
 
 - Przez pierwsze 5 minut po starcie bramki „niedostępne” nie jest zgłaszane: urządzenia dopiero się łączą.
 - Gdy kilka urządzeń przestaje odpowiadać w tym samym czasie, przychodzi jedna wiadomość z listą.
 - Słaba bateria jest zgłaszana raz. Kolejne zgłoszenie tego samego urządzenia przyjdzie dopiero wtedy, gdy bateria wzrośnie o 10 punktów ponad próg (wymiana) i znów spadnie, albo po restarcie bramki.
-- Nowa wersja jest zgłaszana raz na wersję, także po restarcie.
+- Nowa wersja jest zgłaszana raz na wersję, także po restarcie. Wynik aktualizacji urządzenia jest zgłaszany raz, po jej zakończeniu.
 - Zwykły restart (aktualizacja, zmiana ustawień, odłączenie zasilania) nie wysyła niczego.
 
 ## Reguły

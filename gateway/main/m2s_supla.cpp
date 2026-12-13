@@ -5,6 +5,7 @@
 #include "m2s_devinfo.h"
 #include "m2s_level.h"
 #include "m2s_notify.h"
+#include "m2s_ota.h"
 #include "m2s_supla.h"
 
 #include <SuplaDevice.h>
@@ -2220,6 +2221,7 @@ static void OnSensor(uint64_t node, uint16_t endpoint, int what, double value, b
   if (what == kSensorBattery && valid) {
     remote_on_battery(node, static_cast<int>(value + 0.5));
     notify_on_battery(node, static_cast<int>(value + 0.5));
+    ota_on_battery(node, static_cast<int>(value + 0.5));
   }
   for (int i = 0; i < g_count; i++) {
     SensorBase* s = g_sensors[i];
@@ -2247,10 +2249,17 @@ static void OnCover(uint64_t node, uint16_t endpoint, int what, int32_t value) {
     if (g_covers[i] && g_covers[i]->node() == node && g_covers[i]->endpoint() == endpoint) g_covers[i]->setFromMatter(what, value);
 }
 
+// Zdarzenie pilota: akcje lokalne, a dla aktualizacji urządzenia na baterii (LIT) sygnał, że urządzenie nie śpi.
+static void OnSwitch(uint64_t node, uint16_t endpoint, uint8_t event, uint8_t count) {
+  ota_on_activity(node);
+  remote_on_switch(node, endpoint, event, count);
+}
+
 static void OnOnline(uint64_t node, bool online) {
   remote_on_online(node, online);
   notify_on_online(node, online);
   if (online) devinfo_request(node);  // marka i model (raz na start bramki; odczyt w osobnym zadaniu)
+  if (online) ota_on_activity(node);
   for (int i = 0; i < g_count; i++) {
     if (g_lights[i]) {   // światło (też grupa): stan online liczony per członek
       g_lights[i]->setOnline(node, online);
@@ -2464,7 +2473,7 @@ void supla_start() {
   notify_start();
   g_config = new M2sConfig();
   g_config->init();
-  MatterCallbacks callbacks = {OnOnOff, OnOnline, OnMeter, OnLight, OnSensor, remote_on_switch, OnCover};
+  MatterCallbacks callbacks = {OnOnOff, OnOnline, OnMeter, OnLight, OnSensor, OnSwitch, OnCover};
   matter_set_callbacks(callbacks);
   xTaskCreate(supla_task, "supla", 10240, nullptr, 5, nullptr);
 }
