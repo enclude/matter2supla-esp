@@ -8,7 +8,7 @@ Strona opisuje, jakie dane mogą trafić od Ciebie na serwer projektu `matter2su
 | --- | --- | --- | --- | --- |
 | „Wyślij na matter2supla-esp.zjawa.tech” | panel bramki, strona `/dev` | tekst z podglądu: dane diagnostyczne bramki po anonimizacji i opcjonalny opis problemu | zawsze, w przeglądarce, z podglądem przed wysłaniem | autor projektu; plik na serwerze, usuwany po 90 dniach |
 | „Wyślij sam zrzut” | panel bramki, strona `/dev` | zrzut atrybutów jednego urządzenia Matter i opcjonalny opis problemu | zawsze, w przeglądarce, bez podglądu | jak wyżej |
-| „Wyślij do nas” | strona wgrywania, zakładka Debug | zapis konsoli szeregowej płytki i opcjonalny opis | opcjonalna (pole domyślnie zaznaczone), w przeglądarce: wartości rozpoznane w znanych wierszach (sieć Wi-Fi, serwer i e-mail SUPLA, nazwy, identyfikatory, hasła i kody z wpisanych poleceń) i wzorce adresów jak w panelu; bez podglądu | jak wyżej |
+| „Wyślij do nas” | strona wgrywania, zakładka Debug | zapis konsoli szeregowej płytki i opcjonalny opis | opcjonalna (pole domyślnie zaznaczone), w przeglądarce: wartości rozpoznane w znanych wierszach (sieć Wi-Fi, serwer i e-mail SUPLA, nazwy, identyfikatory, hasła i kody z wpisanych poleceń, kod parowania modułu aktualizacji) i wzorce adresów jak w panelu; bez podglądu | jak wyżej |
 | „Udostępnij podgląd na żywo” | strona wgrywania, zakładka Debug | zapis konsoli szeregowej, na bieżąco | ta sama opcja co wyżej | każdy, kto ma link; tylko w pamięci serwera, najwyżej 2 godziny i 10 minut |
 
 Plików pobieranych na dysk (`/dev/diag.txt`, „Pobierz zanonimizowane”, `/dev/zrzut.json`, `/dev/coredump.bin`, `/logi.txt`, „Pobierz plik” w zakładce Debug) nikt nie wysyła: zostają u Ciebie, dopóki sam ich komuś nie przekażesz.
@@ -125,6 +125,8 @@ Konsola bramki zawiera więcej niż dziennik w panelu, bo nie pomija żadnych wp
 
 Konsola radia (C5 albo C6) zawiera baner z wersją ESP-IDF, układem i pinami oraz logi ESP-IDF tej płytki.
 
+Konsola modułu aktualizacji urządzeń (dostawca OTA na ESP32-C5 albo C6) zawiera jego **kod parowania**: niesparowany moduł wypisuje go co 30 s w banerze (`otap: kod parowania QR MT:...  kod reczny <11 cyfr>`), także po poleceniu `otap code`; przy starcie dziennik connectedhomeip podaje dyskryminator (`discriminator=...`), a przy parowaniu nazwę sieci Wi-Fi od bramki. Kto zna kod, może sparować niesparowany moduł z własnym kontrolerem, dlatego przy włączonej anonimizacji kod, dyskryminator i nazwa sieci znikają z wysyłki, pliku i podglądu na żywo (tabela niżej). Ramka „Kod parowania modułu” na zakładce Debug pokazuje kod tylko na Twoim ekranie; strona nigdzie go nie wysyła, a przycisk „Otwórz panel bramki” przekazuje go bramce w adresie po znaku „#”, którego przeglądarka nie wysyła do żadnego serwera.
+
 ### Opcja ukrywania danych
 
 Pole „ukryj dane prywatne” jest domyślnie zaznaczone i dotyczy wysyłki, pobranego pliku i podglądu na żywo. Działa w przeglądarce. Strona nie ma dostępu do ustawień bramki (rozmawia z nią tylko przez port szeregowy), więc nie korzysta z listy `/dev/prywatne.json`. Zamiast tego rozpoznaje wartości w znanych wierszach dziennika i w odpowiedziach poleceń oraz w poleceniach wpisanych w polu konsoli. Każdą tak rozpoznaną wartość (od 3 znaków) zastępuje też w całym zapisie, jako `[ukryte]`, także tam, gdzie pojawi się w innym wierszu. Wartości są zapamiętywane od otwarcia strony, także po „Wyczyść”. Potem stosuje wzorce adresów i identyfikatorów jak panel bramki. Kolejność jak w tabeli.
@@ -138,7 +140,11 @@ Pole „ukryj dane prywatne” jest domyślnie zaznaczone i dotyczy wysyłki, po
 | identyfikator licznika bramek | odpowiedź `m2s stats` | `[id]` |
 | nazwa sieci Thread | wiersz `Network Name: ...` (polecenia OpenThread) | `[sieć Thread]` |
 | treść powiadomienia | wpis `m2s_push: do wysłania (...)` (zawiera nazwy kanałów i własne teksty) | `[treść powiadomienia]` |
+| nazwa sieci Wi-Fi przy parowaniu modułu aktualizacji | wpis bramki `parowanie dostawcy OTA jako węzeł N (sieć Wi-Fi ...)` i wpis modułu `NetworkCommissioningDelegate: SSID: ...` | `[sieć Wi-Fi]` |
+| kod parowania modułu aktualizacji (QR i ręczny) | wiersz modułu `otap: kod parowania QR ...  kod reczny ...` (baner co 30 s i `otap code`), wpis connectedhomeip `Manual pairing code: [...]`; ten sam kod w każdym innym wierszu | `[kod parowania]` (w innych wierszach `[ukryte]`) |
 | argumenty wpisanych poleceń: hasło (`m2s passwd`), kod parowania (`m2s pair`), serwer i e-mail (`m2s supla server`, `m2s supla email`), nazwa (`m2s name`, `m2s remote name`), sieć i hasło (`matter esp wifi connect`), dane parowania (`matter esp controller pairing`) | echo polecenia w zapisie i wpis w polu konsoli | `[ukryte]` |
+| kod QR Matter `MT:...` w dowolnym wierszu, także w adresie z `MT%3A...` | wzorzec (od 19 znaków po `MT:`; opis `<MT:kod>` z pomocy polecenia zostaje) | `[kod parowania]` |
+| dyskryminator i kod z dziennika connectedhomeip | wzorce `discriminator=...`, `Setup Discriminator (...): ...`, `Setup Pin Code (...): ...` | `[ukryte]` |
 | adres e-mail | wzorzec | `[e-mail]` |
 | adres MAC zapisany z dwukropkami albo myślnikami | wzorzec | zostają trzy pierwsze bajty (producent), reszta to `xx:xx:xx` |
 | adres IPv6 | wzorzec jak w panelu | `[adres]` |

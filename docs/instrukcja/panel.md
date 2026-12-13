@@ -77,6 +77,8 @@ Aktualizacje urządzeń (`/ota-urzadzenia`, przycisk „Aktualizacje urządzeń�
 
 ![Panel: aktualizacje urządzeń](../img/panel-ota-urzadzenia.png)
 
+**Kod modułu z adresu strony.** Strona wgrywania po odczytaniu kodu z konsoli modułu otwiera `http://<adres bramki>/ota-urzadzenia#kod=<kod>` (przycisk „Otwórz panel bramki”, [Aktualizacje urządzeń](aktualizacje-urzadzen.md#wgranie-i-parowanie-modułu)). Kod jest we fragmencie adresu (po „#”), który przeglądarka zostawia u siebie: nie trafia do bramki ani do jej dzienników. Skrypt strony wpisuje go do pola „Kod parowania dostawcy” tylko wtedy, gdy modułu jeszcze nie ma i kod ma format kodu ręcznego (11 albo 21 cyfr, mogą być myślniki i spacje) albo kodu QR (`MT:...`), najwyżej 40 znaków; potem usuwa fragment z paska adresu. Przy złym formacie pole zostaje puste z prośbą o przepisanie kodu, przy sparowanym module strona informuje, że kod pominięto. Samo otwarcie adresu niczego nie paruje: trzeba być zalogowanym i kliknąć „Sparuj dostawcę” (formularz z tokenem). Logowanie hasłem panelu (okno przeglądarki) nie zmienia adresu, więc kod zostaje w nim do zalogowania. Bramka bez ustawionego hasła przekierowuje na stronę `/haslo` i kodu nie używa: po ustawieniu hasła wklej kod skopiowany na stronie wgrywania. Sprawdzone 13.12.2026 w Chromium na bramce testowej (wypełnienie, usunięcie fragmentu, zły format, sparowany moduł, parowanie modułu ESP32-C5); przekierowanie na `/haslo` tylko analizą kodu.
+
 Strona `/` (ustawienia SUPLA i Wi-Fi) pochodzi z portu `supla-device`. Biblioteka ma ją po angielsku; polskie teksty (także wpisy „Ostatni stan”: statusy połączenia z siecią i serwerem SUPLA) nakłada przy budowie łatka `patches/supla-web-polish.py`.
 
 ## Dane diagnostyczne (`/dev`)
