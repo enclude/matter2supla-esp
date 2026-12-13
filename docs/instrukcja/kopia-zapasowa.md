@@ -73,7 +73,7 @@ Urządzenie, które traci wszystkie kanały, zostaje sparowane i trafia na list�
 - w SUPLA Cloud powstaje **nowe urządzenie**; na koncie musi być włączona rejestracja nowych urządzeń,
 - stare urządzenie zostaje na koncie jako niepołączone: **usuń je ręcznie** w SUPLA Cloud,
 - przepadają nazwy, lokalizacje, ikony, sceny, harmonogramy, linki bezpośrednie, powiązania w aplikacji i historia pomiarów wszystkich kanałów oraz ustawienia kanałów z SUPLA Cloud (np. czasy przejazdu rolet); edytor usuwa też z pliku ustawienia kanałów zapisane przez supla-device (przestrzeń `supla`, klucze z numerem kanału),
-- urządzenia Matter zostają sparowane z bramką i nie trzeba ich parować ponownie; nazwy kanałów z panelu zostają i firmware nowsze niż 0.1.28 wysyła je do SUPLA jako [nazwy początkowe](kanaly.md#nazwy-początkowe-w-supla) nowych kanałów.
+- urządzenia Matter zostają sparowane z bramką i nie trzeba ich parować ponownie; nazwy kanałów z panelu zostają i firmware od 0.1.29 wysyła je do SUPLA jako [nazwy początkowe](kanaly.md#nazwy-początkowe-w-supla) nowych kanałów.
 
 Przycisk „Usuń kanały i utwórz nowe urządzenie w SUPLA” działa dopiero po zaznaczeniu „Rozumiem skutki”. W sekcji „Konto SUPLA” jest też osobna operacja **„Nadaj nowy GUID i AuthKey”** bez zmiany kanałów (np. żeby zacząć w SUPLA od czystego urządzenia); skutki w SUPLA Cloud są te same.
 

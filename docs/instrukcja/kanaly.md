@@ -34,7 +34,7 @@ W Zaawansowanych (sekcja „Nazwy kanałów”) każdy kanał może dostać nazw
 
 ### Nazwy początkowe w SUPLA
 
-Od wydania następnego po 0.1.28 bramka wysyła do SUPLA **nazwę początkową** każdego kanału. Serwer SUPLA ustawia ją tylko kanałowi, który nie ma jeszcze nazwy, czyli w praktyce przy pierwszej rejestracji kanału (nowy kanał po sparowaniu, nowe urządzenie w SUPLA Cloud po [nowym GUID w edytorze kopii](kopia-zapasowa.md#odłączanie-i-usuwanie-kanałów)). Nazwy nadanej w aplikacji albo w SUPLA Cloud bramka nie zmienia; zmiana nazwy w panelu nie zmienia też nazwy kanału, który już jest w SUPLA. Nazwa początkowa to, w tej kolejności:
+Od wersji 0.1.29 bramka wysyła do SUPLA **nazwę początkową** każdego kanału. Serwer SUPLA ustawia ją tylko kanałowi, który nie ma jeszcze nazwy, czyli w praktyce przy pierwszej rejestracji kanału (nowy kanał po sparowaniu, nowe urządzenie w SUPLA Cloud po [nowym GUID w edytorze kopii](kopia-zapasowa.md#odłączanie-i-usuwanie-kanałów)). Nazwy nadanej w aplikacji albo w SUPLA Cloud bramka nie zmienia; zmiana nazwy w panelu nie zmienia też nazwy kanału, który już jest w SUPLA. Nazwa początkowa to, w tej kolejności:
 
 1. nazwa kanału z panelu bramki,
 2. dla licznika energii bez własnej nazwy: nazwa kanału przekaźnika tego samego urządzenia z panelu z dopiskiem „- licznik”, np. „Lampa salon - licznik”,

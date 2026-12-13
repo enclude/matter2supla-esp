@@ -9,7 +9,7 @@ Aktualizacja firmware samej bramki jest opisana w [Wydania i aktualizacje firmwa
 
 ## Co jest potrzebne
 
-- Bramka z firmware z wydania następnego po 0.1.28 albo nowszego.
+- Bramka z firmware w wersji 0.1.29 albo nowszego.
 - Dodatkowa płytka, jedna z:
     - **ESP32-C5** z flash co najmniej 8 MB (plik aktualizacji do 3392 KB), najlepiej z PSRAM. Jedyny wariant sprawdzony na sprzęcie: płytka ESP32-C5 rev 1.0 z 16 MB flash, 8 MB PSRAM i mostkiem USB-UART CH340. Konsola z poleceniami na UART0 (TX = GPIO11, RX = GPIO12), przycisk BOOT na GPIO28. Innych płytek C5 nie sprawdzaliśmy.
     - **ESP32-C6** (tylko zbudowany, na płytce jeszcze nieuruchomiony): ESP32-C6-DevKitC-1 N8 (8 MB flash, plik do 3392 KB) albo Seeed Studio XIAO ESP32-C6 (4 MB flash, plik do 1600 KB).

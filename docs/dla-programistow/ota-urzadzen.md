@@ -2,7 +2,7 @@
 
 Plan funkcji w budowie. Opisuje, co trzeba zrobić, żeby bramka aktualizowała firmware sparowanych urządzeń Matter (żarówek, gniazdek, czujników, pilotów BILRESA). Dostawcą plików jest osobny moduł ESP32-C6.
 
-Stan (13.12.2026): **pierwsza aktualizacja przeszła do końca na sprzęcie.** Bramka testowa sparowała dostawcę (na ESP32-C5, [Wariant ESP32-C5](#wariant-esp32-c5)), zapisała mu ACL, a dwie żarówki IKEA KAJPLATS E27 przeszły z 1.0.28 na 1.1.0 po kliknięciu w panelu (druga po czekaniu zlecenia na jej powrót do sieci); bramka potwierdziła nową wersję odczytem `SoftwareVersion` ([Pierwsza aktualizacja na sprzęcie](#pierwsza-aktualizacja-na-sprzęcie)). Żarówki KAJPLATS 1.0.28 często przestają pobierać w połowie pliku (błąd po stronie urządzenia); obejście w dostawcy ma nieznaną skuteczność, a bramka ponawia nieudaną aktualizację (do 5 prób, sprawdzone tylko czekanie na urządzenie offline). Od wydania następnego po 0.1.28 wariant C5 jest oficjalny: w wydaniach i na stronie wgrywania obok C6. **Na ESP32-C6 program dostawcy nie był jeszcze uruchamiany** (tylko budowa), urządzenia na baterii (BILRESA, `StayActiveRequest`) i wgrywanie ze strony wgrywania też są niesprawdzone. Postęp: [Etapy](#etapy). Opis dla użytkownika: [Aktualizacje urządzeń](../instrukcja/aktualizacje-urzadzen.md).
+Stan (13.12.2026): **pierwsza aktualizacja przeszła do końca na sprzęcie.** Bramka testowa sparowała dostawcę (na ESP32-C5, [Wariant ESP32-C5](#wariant-esp32-c5)), zapisała mu ACL, a dwie żarówki IKEA KAJPLATS E27 przeszły z 1.0.28 na 1.1.0 po kliknięciu w panelu (druga po czekaniu zlecenia na jej powrót do sieci); bramka potwierdziła nową wersję odczytem `SoftwareVersion` ([Pierwsza aktualizacja na sprzęcie](#pierwsza-aktualizacja-na-sprzęcie)). Żarówki KAJPLATS 1.0.28 często przestają pobierać w połowie pliku (błąd po stronie urządzenia); obejście w dostawcy ma nieznaną skuteczność, a bramka ponawia nieudaną aktualizację (do 5 prób, sprawdzone tylko czekanie na urządzenie offline). Od wersji 0.1.29 wariant C5 jest oficjalny: w wydaniach i na stronie wgrywania obok C6. **Na ESP32-C6 program dostawcy nie był jeszcze uruchamiany** (tylko budowa), urządzenia na baterii (BILRESA, `StayActiveRequest`) i wgrywanie ze strony wgrywania też są niesprawdzone. Postęp: [Etapy](#etapy). Opis dla użytkownika: [Aktualizacje urządzeń](../instrukcja/aktualizacje-urzadzen.md).
 
 Strona `/ota` w panelu aktualizuje tylko firmware samej bramki i tego planu nie dotyczy.
 
@@ -175,7 +175,7 @@ Nadal niesprawdzone (także na C5): przycisk BOOT, odłączenie w bramce, cokolw
 
 ### Pierwsza aktualizacja na sprzęcie
 
-13.12.2026: bramka testowa (ESP32-S3, firmware następny po 0.1.28), dostawca na ESP32-C5 (jak wyżej, Wi-Fi tej samej sieci), żarówki IKEA KAJPLATS E27 WS G60 (VID 0x117C, PID 0x900A, Thread, zasilane z sieci) w wersji 1.0.28 (16777256). Plik 1.1.0 (16842752) z DCL ma 751 728 B.
+13.12.2026: bramka testowa (ESP32-S3, firmware 0.1.29), dostawca na ESP32-C5 (jak wyżej, Wi-Fi tej samej sieci), żarówki IKEA KAJPLATS E27 WS G60 (VID 0x117C, PID 0x900A, Thread, zasilane z sieci) w wersji 1.0.28 (16777256). Plik 1.1.0 (16842752) z DCL ma 751 728 B.
 
 Przebieg udanej aktualizacji (druga żarówka, zlecona przyciskiem w panelu, dostawca miał już plik w partycji):
 
@@ -263,7 +263,7 @@ Szacunek: niewielki koszt w pamięci wewnętrznej. Polecenia i subskrypcje idą 
 
 ## Stan w bramce
 
-Kod z 13.12.2026 (wersja następna po 0.1.28). Pliki:
+Kod z 13.12.2026 (wersja 0.1.29). Pliki:
 
 | Plik | Zawartość |
 | --- | --- |

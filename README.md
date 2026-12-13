@@ -76,7 +76,7 @@ Częściowo sprawdzone albo niesprawdzone na sprzęcie:
 - roleta na dwóch przekaźnikach, grupy żarówek RGB, akcje lokalne z czujników ruchu i otwarcia, akcje i powiadomienia z progów pomiarów (moc, napięcie, natężenie, czas trwania), sterowanie kanałami wirtualnymi z aplikacji SUPLA (w panelu sprawdzone): **niesprawdzone na sprzęcie**.
 
 Nowe, sprawdzone tylko częściowo:
-- [aktualizacje firmware urządzeń Matter](docs/instrukcja/aktualizacje-urzadzen.md) przez osobny moduł ESP32-C6 (od wydania następnego po 0.1.28): dwie żarówki IKEA KAJPLATS E27 zaktualizowane z modułem na próbnej płytce ESP32-C5; program modułu na ESP32-C6, urządzenia na baterii (piloty BILRESA) i wgrywanie modułu ze strony wgrywania niesprawdzone,
+- [aktualizacje firmware urządzeń Matter](docs/instrukcja/aktualizacje-urzadzen.md) przez osobny moduł ESP32-C5 albo ESP32-C6 (od wersji 0.1.29): dwie żarówki IKEA KAJPLATS E27 zaktualizowane z modułem na ESP32-C5; program modułu na ESP32-C6, urządzenia na baterii (piloty BILRESA) i wgrywanie modułu ze strony wgrywania niesprawdzone,
 - [edytor pliku kopii zapasowej](docs/instrukcja/kopia-zapasowa.md#podgląd-i-zmiana-pliku-w-przeglądarce) w przeglądarce: odczyt i zapis pliku sprawdzone, odtworzenie zmienionego pliku na bramce niesprawdzone.
 
 Nie ma jeszcze: podpisu obrazów OTA. Szczegóły, zasady i ograniczenia: [Obsługiwane urządzenia](docs/informacje/urzadzenia.md).  

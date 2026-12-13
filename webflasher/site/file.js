@@ -16,7 +16,7 @@
 
 (function () {
   // ---- zgodność z firmware ---------------------------------------------------------------------------------------------------
-  // Najnowsza wersja firmware, której układy rekordów zna ten edytor (sprawdzone na kodzie wydania v0.1.28). Plik z nowszej wersji
+  // Najnowsza wersja firmware, której układy rekordów zna ten edytor (sprawdzone na kodzie wydania v0.1.29). Plik z nowszej wersji
   // (X.Y.Z z nagłówka większe) jest pokazywany tylko w widoku surowym, bez rozpoznanych sekcji i bez edycji.
   // Po zmianie firmware, która dotyka zapisu w NVS, sprawdź i popraw poniżej:
   //  - rozmiary rekordów w REC (Entry, Group, Remote, SensorRule, LevelRule, NotifyRule, NotifyConfig, DevInfo; static_assert
@@ -24,7 +24,7 @@
   //  - nowe klucze przestrzeni m2s w KEYS i ich sekcje, numery rodzajów kanałów (KINDS), akcji (ACTIONS), pomiarów (MEASURES),
   //  - zakresy z firmware: level_valid (m2s_level.cpp), długości nazw (clean_name, maxlength w m2s_web.cpp), limity supla-device,
   //  - potem podnieś KNOWN_FIRMWARE do wersji wydania, z którą sprawdzono układ.
-  const KNOWN_FIRMWARE = '0.1.28';
+  const KNOWN_FIRMWARE = '0.1.29';
 
   const T = { U8: 0x01, I8: 0x11, U16: 0x02, I16: 0x12, U32: 0x04, I32: 0x14, U64: 0x08, I64: 0x18, STR: 0x21, BLOB: 0x42 };
   const TYPE_NAMES = { 0x01: 'u8', 0x11: 'i8', 0x02: 'u16', 0x12: 'i16', 0x04: 'u32', 0x14: 'i32', 0x08: 'u64', 0x18: 'i64', 0x21: 'napis', 0x42: 'blob' };
@@ -1223,7 +1223,7 @@
       return el('div', { class: 'callout bad' },
         el('p', {}, el('strong', { text: 'W SUPLA Cloud powstanie NOWE urządzenie.' }), ' Stare zostanie na koncie jako niepołączone: usuń je ręcznie w SUPLA Cloud. Na koncie musi być włączona rejestracja nowych urządzeń.'),
         el('p', { text: 'Przepadają nazwy, lokalizacje, ikony, sceny, harmonogramy, linki bezpośrednie, powiązania w aplikacji i historia pomiarów WSZYSTKICH kanałów oraz ustawienia kanałów z SUPLA Cloud (np. czasy przejazdu rolet, korekty pomiarów). Trzeba je ustawić od nowa.' }),
-        el('p', { text: 'Urządzenia Matter zostają sparowane z bramką, a nazwy kanałów z panelu bramki zostają w pliku (firmware nowsze niż 0.1.28 wysyła je do SUPLA jako nazwy początkowe kanałów). Plik odtwarzasz jak zwykłą kopię, na wymazanej bramce; oryginalnego pliku nie odtwarzaj już na innej bramce działającej równocześnie.' }));
+        el('p', { text: 'Urządzenia Matter zostają sparowane z bramką, a nazwy kanałów z panelu bramki zostają w pliku (firmware od 0.1.29 wysyła je do SUPLA jako nazwy początkowe kanałów). Plik odtwarzasz jak zwykłą kopię, na wymazanej bramce; oryginalnego pliku nie odtwarzaj już na innej bramce działającej równocześnie.' }));
     }
 
     function devLabel(inf, node) {
@@ -1256,7 +1256,7 @@
               onclick: () => detachAsk(inf, c.index, e) })
             : null)));
       box.append(table(['Nr', 'Nazwa w panelu', 'Rodzaj', 'Urządzenie (węzeł)', 'Endpoint', 'Stan', 'Działania'], rows), e);
-      box.append(muted('Nazwy z panelu: firmware nowsze niż 0.1.28 wysyła je do SUPLA jako nazwy początkowe kanałów (SUPLA przyjmuje je tylko dla kanału bez nazwy, np. przy pierwszej rejestracji). Numer kanału, rodzaj i urządzenie są tylko do odczytu.'));
+      box.append(muted('Nazwy z panelu: firmware od 0.1.29 wysyła je do SUPLA jako nazwy początkowe kanałów (SUPLA przyjmuje je tylko dla kanału bez nazwy, np. przy pierwszej rejestracji). Numer kanału, rodzaj i urządzenie są tylko do odczytu.'));
       box.append(muted('„Odłącz” działa jak w panelu bramki: kanał zostaje w SUPLA jako wolny (offline), numery kanałów się nie zmieniają. Urządzenie odłącza się w całości (wszystkie jego kanały i miejsca w grupach). Usunięcie kanału wirtualnego usuwa też jego reguły, akcje pilotów i reguły powiadomień.'));
       if (lock) box.append(muted(lock));
       box.append(deleteBox(inf, chLock));
