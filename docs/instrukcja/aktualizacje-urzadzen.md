@@ -5,7 +5,7 @@ Bramka może zlecić aktualizację firmware sparowanych urządzeń Matter: żar�
 Aktualizacja firmware samej bramki jest opisana w [Wydania i aktualizacje firmware](aktualizacje.md).
 
 !!! warning "Stan: funkcja nowa, niesprawdzona na sprzęcie"
-    Część bramki powstała 13.12.2026. Na bramce testowej (bez modułu C6) sprawdzone są: odczyt wersji i klastrów urządzeń, sprawdzanie wersji w rejestrze DCL, strona w panelu bez dostawcy i dane diagnostyczne. **Parowanie dostawcy, zapis uprawnień na module, samo zlecenie aktualizacji, postęp i budzenie urządzeń na baterii nie były jeszcze uruchamiane z prawdziwym modułem.** Program modułu też nie był jeszcze uruchamiany na płytce. Szczegóły i postęp: [Plan: OTA urządzeń przez C6](../dla-programistow/ota-urzadzen.md#etapy).
+    Część bramki powstała 13.12.2026. Na bramce testowej (bez modułu C6) sprawdzone są: odczyt wersji i klastrów urządzeń, sprawdzanie wersji w rejestrze DCL, strona w panelu bez dostawcy i dane diagnostyczne. **Parowanie dostawcy, zapis uprawnień na module, samo zlecenie aktualizacji, postęp i budzenie urządzeń na baterii nie były jeszcze uruchamiane z prawdziwym modułem.** Program modułu był uruchomiony tylko próbnie, na płytce ESP32-C5 (start, ogłaszanie przez Bluetooth, kod parowania, konsola); na ESP32-C6 jeszcze nie. Szczegóły i postęp: [Plan: OTA urządzeń przez C6](../dla-programistow/ota-urzadzen.md#etapy).
 
 ## Co jest potrzebne
 

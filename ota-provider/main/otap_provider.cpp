@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_timer.h>
 
@@ -410,7 +411,6 @@ esp_err_t provider_init(uint16_t endpoint) {
 }
 
 void provider_print_status() {
-  DeviceLayer::PlatformMgr().LockChipStack();
   const StoredFile f = store_file();
   if (f.valid) {
     printf("otap: plik: VID %04x PID %04x wersja %" PRIu32 " (%s), %" PRIu32 " B, dla wersji %" PRIu32 "-%" PRIu32 "\n", f.vid,
@@ -427,7 +427,15 @@ void provider_print_status() {
   g_bdx.PrintStatus();
   printf("otap: sparowany: %s (fabric: %u)\n", Server::GetInstance().GetFabricTable().FabricCount() ? "tak" : "nie",
          (unsigned)Server::GetInstance().GetFabricTable().FabricCount());
-  DeviceLayer::PlatformMgr().UnlockChipStack();
+  printf("otap: pamiec wewnetrzna: wolne %u KB, najmniej od startu %u KB, najwiekszy blok %u KB",
+         (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+         (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
+         (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
+  if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0) {
+    printf("; PSRAM: wolne %u z %u KB", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
+           (unsigned)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024));
+  }
+  printf("\n");
 }
 
 }  // namespace otap

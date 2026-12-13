@@ -2,7 +2,7 @@
 
 Plan funkcji w budowie. Opisuje, co trzeba zrobić, żeby bramka aktualizowała firmware sparowanych urządzeń Matter (żarówek, gniazdek, czujników, pilotów BILRESA). Dostawcą plików jest osobny moduł ESP32-C6.
 
-Stan (13.12.2026): firmware dostawcy (`ota-provider/`) jest napisany i się buduje, a strona wgrywania umie go wgrać. **Nie był uruchamiany na płytce.** Część bramki (parowanie dostawcy, ACL, wersje z DCL, `AnnounceOTAProvider`, postęp, urządzenia LIT, panel, konsola) jest napisana i działa na bramce testowej bez modułu C6: sprawdzone są odczyt wersji, sprawdzanie DCL i panel bez dostawcy. Wszystko, co wymaga modułu, jest **niesprawdzone na sprzęcie** ([Stan w bramce](#stan-w-bramce)). Postęp: [Etapy](#etapy). Opis dla użytkownika: [Aktualizacje urządzeń](../instrukcja/aktualizacje-urzadzen.md).
+Stan (13.12.2026): firmware dostawcy (`ota-provider/`) jest napisany i się buduje, a strona wgrywania umie go wgrać. Na płytce był uruchomiony tylko testowo, na ESP32-C5 ([Wariant testowy ESP32-C5](#wariant-testowy-esp32-c5)): startuje, ogłasza się przez Bluetooth, wypisuje kod parowania i przyjmuje polecenia konsoli. **Na C6 nie był uruchamiany, parowania, `QueryImage` i BDX nikt jeszcze nie sprawdzał.** Część bramki (parowanie dostawcy, ACL, wersje z DCL, `AnnounceOTAProvider`, postęp, urządzenia LIT, panel, konsola) jest napisana i działa na bramce testowej bez modułu C6: sprawdzone są odczyt wersji, sprawdzanie DCL i panel bez dostawcy. Wszystko, co wymaga modułu, jest **niesprawdzone na sprzęcie** ([Stan w bramce](#stan-w-bramce)). Postęp: [Etapy](#etapy). Opis dla użytkownika: [Aktualizacje urządzeń](../instrukcja/aktualizacje-urzadzen.md).
 
 Strona `/ota` w panelu aktualizuje tylko firmware samej bramki i tego planu nie dotyczy.
 
@@ -58,7 +58,7 @@ flowchart LR
 | XIAO ESP32-C6 | 4 MB | brak | program w jednym slocie (bez OTA samego C6), na plik 1,56 MB; mieści pliki IKEA z DCL (750-840 KB), większe mogą się nie zmieścić |
 | ESP32-C6-DevKitC-1 N8 | 8 MB | brak | dwa sloty programu (miejsce na OTA samego C6), na plik 3,31 MB, zalecana |
 
-Program dostawcy ma 1 953 488 B (1,86 MB; budowa z 13.12.2026, ESP-Matter 1.6, ESP-IDF 5.5.5). To jeden program dla obu płytek. Tabele partycji:
+Program dostawcy ma 1 954 192 B (1,86 MB; budowa z 13.12.2026, ESP-Matter 1.6, ESP-IDF 5.5.5). To jeden program dla obu płytek. Tabele partycji:
 
 | Partycja | DevKitC-1 N8 (`partitions_otap.csv`) | XIAO (`partitions_otap_xiao.csv`) |
 | --- | --- | --- |
@@ -76,6 +76,24 @@ Plik trzymamy w partycji danych we flash, bo C6 nie ma PSRAM. Naraz trzymamy jed
 
 **Antena XIAO ESP32-C6.** Wi-Fi i Bluetooth idą przez ten sam przełącznik antenowy co radio Thread. Działa dopiero po ustawieniu GPIO3 = 0 (GPIO14 = 0: antena na płytce, 1: gniazdo u.FL). Program rozpoznaje XIAO tak samo jak obraz radia (`webflasher/build-rcp.sh`, po rezystorach na GPIO3 i GPIO14) i włącza antenę na płytce. Gniazdo u.FL nie jest obsługiwane. Na DevKitC te piny zostają wejściami.
 
+### Wariant testowy ESP32-C5
+
+Do prób bez wolnej płytki C6 jest wariant na ESP32-C5: ten sam program, inny układ docelowy (nakładka `sdkconfig.overlay.c5`, budowa `scripts/build-ota-provider.sh c5`, wynik `out/ota-provider/ota-provider-esp32c5.bin`, [Budowanie](budowanie.md#dostawca-ota-esp32-c6)). **Nie trafia do wydań ani na stronę wgrywania.** ESP-Matter 1.6 obsługuje C5 z Wi-Fi (przykład `light` ma konfigurację dla `esp32c5`), budowa przechodzi bez zmian w kodzie poza wymienionymi niżej.
+
+| Co | C5 | C6 |
+| --- | --- | --- |
+| Flash w nagłówku, tabela partycji | 8 MB, `partitions_otap.csv` (jak DevKitC C6), więc obraz pasuje do płytek z flash 8 MB i większym | jak wyżej |
+| Bootloader w obrazie scalonym | od `0x2000` | od `0x0` |
+| Konsola z poleceniami (UART0) | TX = GPIO11, RX = GPIO12 (ESP32-C5-DevKitC-1: gniazdo z mostkiem USB-UART) | TX = GPIO16, RX = GPIO17 |
+| Przycisk BOOT | GPIO28 | GPIO9 |
+| Rozpoznanie XIAO i antena | brak | jak wyżej |
+| PSRAM | używana, jeśli jest (`CONFIG_SPIRAM_IGNORE_NOTFOUND`), bloki od 4 KB idą do PSRAM | brak |
+| Pamięć wewnętrzna wolna po starcie (bez Wi-Fi) | ok. 56 KB | niezmierzona |
+
+C5 ma mniej pamięci wewnętrznej niż C6 (statycznie zajęte 214 KB z 313 KB wg `idf.py size`; program C5 ma 2 010 944 B). Dlatego wariant C5 używa PSRAM, jeśli płytka ją ma: bufor TLS przy pobieraniu pliku (ok. 16 KB) trafia wtedy do PSRAM. Bez PSRAM pobieranie przez TLS może nie zmieścić się w pamięci; niesprawdzone.
+
+Wgrywanie: `esptool --chip esp32c5 write-flash 0x0 out/ota-provider/ota-provider-esp32c5.bin` (gniazdo UART). Obraz scalony obejmuje też pusty obszar NVS, więc po wgraniu moduł jest niesparowany i ma nowy kod parowania.
+
 ## Firmware dostawcy (`ota-provider/`)
 
 Katalog w repo obok `gateway/`. Budowa: `scripts/build-ota-provider.sh` (opis w [Budowanie](budowanie.md#dostawca-ota-esp32-c6)). Szkielet (węzeł Matter, parowanie, Wi-Fi, ogłaszanie w sieci, ACL, serwer klastra 0x0029, sesja BDX) jest gotowy z ESP-Matter i connectedhomeip. Własny kod to decyzja, co odpowiedzieć na `QueryImage`, rejestr DCL, pobieranie do partycji, wysyłka z partycji i kod parowania (szczegóły w [Rozpoznanie](#rozpoznanie-etap-0)).
@@ -87,9 +105,9 @@ Katalog w repo obok `gateway/`. Budowa: `scripts/build-ota-provider.sh` (opis w 
 | `main/otap_store.cpp` | zapytania do DCL, wybór wersji, pobieranie HTTPS do partycji, kontrola rozmiaru, sumy i nagłówka pliku |
 | `main/otap_code.cpp` | losowy kod parowania zapisany w NVS |
 
-Co robi (wszystko niesprawdzone na sprzęcie):
+Co robi (na sprzęcie sprawdzony tylko start, ogłaszanie przez Bluetooth, kod parowania i konsola, na ESP32-C5: [Pierwsze uruchomienie](#pierwsze-uruchomienie-esp32-c5); reszta niesprawdzona):
 
-1. **Wi-Fi i parowanie.** Przy pierwszym starcie ogłasza się przez BLE do parowania. Kod parowania (QR i kod ręczny) wypisuje na konsoli co 30 s, dopóki nie jest sparowany (po sparowaniu baner co 10 min). Kod jest losowany przy pierwszym starcie i zapisany w NVS (przestrzeń `otap`), więc każdy moduł ma własny kod do naklejki. Przywrócenie ustawień fabrycznych Matter go nie zmienia, zmienia go dopiero wgranie z wymazaniem flash. Bramka paruje C6 tak jak urządzenie Wi-Fi (`m2s_pair`, sieć Wi-Fi bramki).
+1. **Wi-Fi i parowanie.** Przy pierwszym starcie ogłasza się przez BLE do parowania. Kod parowania (QR i kod ręczny) wypisuje na konsoli co 30 s, dopóki nie jest sparowany (po sparowaniu baner co 10 min). Kod jest losowany przy pierwszym starcie i zapisany w NVS (przestrzeń `otap`), więc każdy moduł ma własny kod do naklejki. Przywrócenie ustawień fabrycznych Matter go nie zmienia. Zmienia go wymazanie flash albo wgranie obrazu scalonego od adresu 0 (obraz obejmuje pusty obszar NVS). Okno parowania po starcie jest otwarte 15 min (`CONFIG_CHIP_DISCOVERY_TIMEOUT_SECS`); niesparowany moduł otwiera je od nowa, więc da się go sparować w dowolnej chwili. Po odłączeniu w bramce (usunięcie ostatniej sieci Matter) moduł restartuje się, bo Bluetooth jest zwolniony po parowaniu, i znów czeka na parowanie z tym samym kodem. Bramka paruje C6 tak jak urządzenie Wi-Fi (`m2s_pair`, sieć Wi-Fi bramki).
 2. **Certyfikat urządzenia (DAC).** Testowy z connectedhomeip (`CONFIG_EXAMPLE_DAC_PROVIDER`): DAC „Matter Dev DAC 0xFFF1/0x8000”, PAI „Matter Dev PAI 0xFFF1 no PID”, PAA „Matter Test PAA” oraz testowa deklaracja certyfikacji. Dlatego VID/PID dostawcy to 0xFFF1/0x8000. Sieć Matter jest prywatna, więc certyfikacja CSA nie jest potrzebna. Komisarz bramki **odrzuci** ten certyfikat bez zmiany w bramce: patrz [Atestacja przy parowaniu dostawcy](#atestacja-przy-parowaniu-dostawcy).
 3. **Obsługa `QueryImage`:**
    - zapytanie do DCL o wersje modelu: `GET https://on.dcl.csa-iot.org/dcl/model/versions/{vid}/{pid}`, potem szczegóły wybranej wersji: `.../{vid}/{pid}/{softwareVersion}`;
@@ -120,16 +138,37 @@ Rezerwacja sesji BDX: po `UpdateAvailable` sesja czeka na urządzenie 90 s. Trwa
 
 ### Konsola dostawcy
 
-UART0 (115200 bodów, DevKitC: gniazdo „UART”, piny TX = GPIO16, RX = GPIO17) przyjmuje polecenia. Wbudowany port USB (DevKitC: gniazdo „USB”, XIAO: jedyne gniazdo) pokazuje ten sam dziennik, ale poleceń nie przyjmuje. Dlatego kod parowania pojawia się na konsoli sam.
+UART0 (115200 bodów, DevKitC: gniazdo „UART”, piny TX = GPIO16, RX = GPIO17; na C5: TX = GPIO11, RX = GPIO12) przyjmuje polecenia. Wbudowany port USB (DevKitC: gniazdo „USB”, XIAO: jedyne gniazdo) pokazuje ten sam dziennik, ale poleceń nie przyjmuje. Dlatego kod parowania pojawia się na konsoli sam. Linię kończy znak CR (Enter); po każdym poleceniu konsola wypisuje `Done` i znak zachęty `>`. Znaki wysłane w pierwszych sekundach po restarcie, zanim konsola wystartuje, giną.
 
 | Polecenie | Działanie |
 | --- | --- |
-| `otap status` | plik w partycji (VID, PID, wersja, rozmiar, zakres wersji), postęp pobierania, sesja BDX, czy sparowany |
+| `otap status` | plik w partycji (VID, PID, wersja, rozmiar, zakres wersji), postęp pobierania, sesja BDX, czy sparowany, wolna pamięć (wewnętrzna i PSRAM) |
 | `otap code` | kod parowania (QR i ręczny) |
 | `otap erase` | usuwa plik z listy (następne zapytanie pobierze go od nowa) |
-| `matter ...` | polecenia ESP-Matter (`matter wifi`, `matter device factoryreset` i inne) |
+| `matter help`, `matter esp help` | polecenia connectedhomeip i ESP-Matter, np. `matter onboardingcodes ble`, `matter esp wifi connect <sieć> <hasło>`, `matter esp factoryreset`; `otap ...` działa też jako `matter esp otap ...` |
 
 Przycisk BOOT przytrzymany 10 s przywraca ustawienia fabryczne Matter (moduł znika z sieci bramki i czeka na parowanie).
+
+Polecenia konsoli wykonuje wątek Matter (connectedhomeip przekazuje linię przez `ScheduleWork`), więc ich obsługa działa pod blokadą stosu CHIP i nie może jej brać drugi raz.
+
+### Pierwsze uruchomienie (ESP32-C5)
+
+13.12.2026, płytka ESP32-C5 (rev. v1.0, flash 16 MB, PSRAM 8 MB, mostek USB-UART CH340 na UART0), obraz `ota-provider-esp32c5.bin` wgrany po wymazaniu flash. Sprawdzone na konsoli UART0:
+
+- start bez awarii i bez restartów: bootloader, tabela partycji (`otafile` 3392 KB od `0x4A0000`), PSRAM 8 MB, nowy kod parowania zapisany w NVS, Wi-Fi w trybie stacji (bez zapisanej sieci), serwer Matter, `dostawca OTA gotowy: klaster 0x0029 na endpoincie 0`;
+- ogłaszanie do parowania: `CHIPoBLE advertising started` (przez 30 s co 25 ms, potem co 500 ms) i DNS-SD `_matterc._udp` z VID 0xFFF1, PID 0x8000 i dyskryminatorem z NVS;
+- baner co 30 s z kodem QR i ręcznym; kod QR rozkodowany ręcznie zgadza się z kodem ręcznym i ogłaszanym dyskryminatorem (przepływ standardowy, parowanie przez BLE);
+- polecenia `otap status`, `otap code`, `otap`, `matter esp otap status`, `matter help`, `matter esp help`.
+
+Błędy znalezione przy tym i poprawione (dotyczą też C6):
+
+- polecenia `otap ...` brały blokadę stosu CHIP, którą wątek Matter już trzymał: każde polecenie zawiesiłoby cały stos Matter;
+- polecenie `otap` było dostępne tylko jako `matter esp otap` (konsola ESP-Matter dodaje polecenia pod `matter esp`); teraz jest też samo `otap`;
+- okno parowania zamykało się 15 min po starcie i moduł przestawał się ogłaszać, choć baner dalej podawał kod; poprawka sprawdzona na C5 (okno otwiera się od razu ponownie, ogłaszanie przez Bluetooth wraca);
+- po odłączeniu w bramce moduł nie wróciłby do parowania przez Bluetooth (Bluetooth zwolniony po pierwszym parowaniu); poprawka (restart) niesprawdzona, bo wymaga parowania;
+- `scripts/build-ota-provider.sh` kopiował źródła z zachowaną datą (`cp -p`), więc budowa przyrostowa potrafiła pominąć zmieniony plik.
+
+Nadal niesprawdzone (także na C5): Wi-Fi, parowanie z bramką, zapis ACL, `QueryImage`, zapytania do DCL i pobieranie do partycji, BDX, `ApplyUpdateRequest`, przycisk BOOT, cokolwiek na C6.
 
 ## Zmiany w bramce
 
@@ -266,10 +305,12 @@ Stan na 13.12.2026. Źródła ESP-Matter z obrazu `espressif/esp-matter:release-
 | Co | Jak | Stan |
 | --- | --- | --- |
 | Budowa `ota-provider` dla obu płytek, obrazy scalone | `scripts/build-ota-provider.sh` | sprawdzone (lokalnie) |
+| Budowa wariantu testowego ESP32-C5 | `scripts/build-ota-provider.sh c5` | sprawdzone (lokalnie) |
 | Pola i ścieżki DCL, pliki IKEA, suma SHA-256 | zapytania `curl` | sprawdzone |
 | Brak testowego PAA w DCL MainNet | zapytanie `dcl/pki` | sprawdzone |
 | Pusta lista podmiotów w ACL | kod connectedhomeip | sprawdzone w kodzie, niesprawdzone na sprzęcie |
-| Start, Wi-Fi, BLE, parowanie, antena XIAO | | niesprawdzone na sprzęcie |
+| Start, ogłaszanie BLE i DNS-SD, kod parowania, konsola | ESP32-C5, konsola UART0 ([Pierwsze uruchomienie](#pierwsze-uruchomienie-esp32-c5)) | sprawdzone 13.12.2026 (tylko C5) |
+| Start na C6, Wi-Fi, parowanie, antena XIAO | | niesprawdzone na sprzęcie |
 | `QueryImage`, pobieranie do partycji, BDX | | niesprawdzone na sprzęcie |
 | Wgrywanie ze strony wgrywania | | niesprawdzone na sprzęcie |
 | Bramka: `SoftwareVersion`, klaster 0x002A, tryb LIT w `devota` | bramka testowa, 16 urządzeń IKEA i Sonoff | sprawdzone 13.12.2026 |
@@ -284,7 +325,7 @@ Każdy etap kończy się sprawdzeniem na sprzęcie.
 | Etap | Zakres | Gotowe, gdy | Stan |
 | --- | --- | --- | --- |
 | 0. Rozpoznanie | przykład dostawcy w ESP-Matter 1.6, zapytanie do DCL o BILRESA i żarówkę IKEA, rozmiary plików | wiadomo, z czego budujemy i ile flash trzeba na C6 | zrobione 13.12.2026 ([Rozpoznanie](#rozpoznanie-etap-0)) |
-| 1. Dostawca na C6 | `ota-provider/` buduje się i startuje, Wi-Fi, ogłoszenie do parowania | C6 sparowany przez `chip-tool` albo bramkę | firmware napisany, budowa przechodzi lokalnie (krok w workflow `firmware` dodany, jeszcze nie uruchomiony); **niesprawdzone na sprzęcie** |
+| 1. Dostawca na C6 | `ota-provider/` buduje się i startuje, Wi-Fi, ogłoszenie do parowania | C6 sparowany przez `chip-tool` albo bramkę | firmware napisany, budowa przechodzi lokalnie (krok w workflow `firmware` dodany, jeszcze nie uruchomiony); wariant testowy na ESP32-C5 startuje, ogłasza się przez BLE i przyjmuje polecenia (13.12.2026); parowanie i C6 **niesprawdzone na sprzęcie** |
 | 2. Ręczna aktualizacja | bramka: parowanie dostawcy, zapis ACL na C6, `m2s ota start` wysyła `AnnounceOTAProvider` | żarówka zasilana z sieci aktualizuje się, nowa wersja widoczna w `m2s info` | kod napisany 13.12.2026; odczyt `SoftwareVersion` i klastrów sprawdzony na bramce testowej; parowanie, ACL i `AnnounceOTAProvider` **niesprawdzone na sprzęcie** (brak modułu C6) |
 | 3. Postęp | subskrypcja `UpdateState` i zdarzeń, `m2s ota status`, kolejka | postęp i błędy widać na konsoli, druga aktualizacja czeka na pierwszą | kod napisany 13.12.2026; **niesprawdzone na sprzęcie** |
 | 4. Urządzenia bateryjne | wykrycie LIT, start po naciśnięciu przycisku, `StayActiveRequest` | BILRESA aktualizuje się do końca | kod napisany 13.12.2026; wykrycie LIT sprawdzone (4 piloty BILRESA); budzenie i `StayActiveRequest` **niesprawdzone na sprzęcie** |
@@ -293,7 +334,7 @@ Każdy etap kończy się sprawdzeniem na sprzęcie.
 ## Ryzyka i otwarte pytania
 
 - **Własny kod dostawcy.** Przykład z ESP-Matter był za słaby (patrz [Rozpoznanie](#rozpoznanie-etap-0)), więc logika `QueryImage`, pobieranie i BDX z partycji są napisane od nowa na bazie `OTAProviderDelegate` i `bdx::Responder`. Nic z tego nie działało jeszcze na płytce.
-- **Pamięć RAM C6.** Statycznie zajęte 228 KB z 452 KB (raport `idf.py size`). Ile zostaje na stercie przy Wi-Fi, Matter i połączeniu TLS w trakcie pobierania, trzeba zmierzyć na płytce.
+- **Pamięć RAM C6.** Statycznie zajęte 228 KB z 452 KB (raport `idf.py size`). Ile zostaje na stercie przy Wi-Fi, Matter i połączeniu TLS w trakcie pobierania, trzeba zmierzyć na płytce (`otap status` pokazuje wolną pamięć). Na C5 po starcie, bez Wi-Fi i przed parowaniem, zostaje ok. 56 KB pamięci wewnętrznej.
 - **Producenci spoza DCL.** Urządzenia, których producent nie publikuje `otaUrl`, nie dostaną aktualizacji tą drogą. Panel powinien to mówić wprost („producent nie udostępnia aktualizacji w DCL”).
 - **Rozmiar plików.** Na XIAO C6 plik większy niż 1600 KB się nie zmieści (DevKitC: 3392 KB). Dostawca odrzuca taki plik przed pobraniem (komunikat na konsoli, potem `NotAvailable`). Panel powinien to sprawdzić przed startem (`otaFileSize` z DCL), ale nie zna płytki dostawcy: C6 musiałby ją podawać (np. w `NodeLabel`).
 - **Czas.** Urządzenia bateryjne pobierają plik przez Thread wolno, BILRESA (858 KB) może zająć kilkanaście minut lub więcej. Przerwanie łączności zaczyna pobieranie od zera.

@@ -1,0 +1,14 @@
+# Dostawca OTA - wariant testowy ESP32-C5 (np. ESP32-C5-DevKitC-1). Nakładka na sdkconfig.defaults, osobna budowa
+# (scripts/build-ota-provider.sh c5, katalog /cache/otap-c5). Układ flash 8 MB i tabela partycji jak na ESP32-C6-DevKitC-1 N8
+# (partitions_otap.csv), więc obraz działa na płytkach z flash 8 MB i większym. Konsola z poleceniami na UART0: na C5 to piny
+# TX = GPIO11, RX = GPIO12 (na DevKitC-1 przez mostek USB-UART, gniazdo „UART”). Przycisk BOOT: GPIO28.
+CONFIG_IDF_TARGET="esp32c5"
+
+# PSRAM, jeśli płytka ją ma (moduły ESP32-C5-WROOM-1 N8R4, N16R8 i podobne; płytka testowa: 8 MB); bez PSRAM program startuje
+# tak samo. Duże bloki (m.in. bufor TLS przy pobieraniu z DCL i serwera producenta) trafiają wtedy do PSRAM: bez niej po starcie
+# zostaje ok. 56 KB wolnej pamięci wewnętrznej (C5 ma jej mniej niż C6).
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_SPIRAM_USE_MALLOC=y
+# Do PSRAM idzie wszystko od 4 KB (domyślnie od 16 KB), żeby zostawić pamięć wewnętrzną dla Wi-Fi, Bluetooth i DMA.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096

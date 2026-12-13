@@ -64,6 +64,8 @@ Wynik w `out/ota-provider/`:
 
 Program jest jeden dla obu płytek (slot `ota_0` od `0x20000`, 2,25 MB). Różnią się tabele partycji (`partitions_otap.csv`, `partitions_otap_xiao.csv`) i rozmiar flash w nagłówku bootloadera. Skrypt kończy się błędem, gdy program nie mieści się w slocie albo obrazy scalone się nie zgadzają. Workflow **firmware** buduje dostawcę po bramce i dokłada oba obrazy do wydania; błąd budowy dostawcy zatrzymuje wydanie.
 
+Wariant testowy na ESP32-C5 ([opis](ota-urzadzen.md#wariant-testowy-esp32-c5)) buduje `scripts/build-ota-provider.sh c5` (oba warianty: `all`), w osobnym katalogu wolumenu (`/cache/otap-c5`). Wynik: `ota-provider-esp32c5.bin` (obraz scalony, flash 8 MB, wgrywany od adresu 0), `ota-provider-esp32c5.elf`, `sdkconfig-esp32c5.used`, `size-esp32c5.txt`. Tego obrazu nie ma w wydaniach ani na stronie wgrywania.
+
 ## Strona wgrywania
 
 Źródła strony <https://matter2supla-esp.zjawa.tech> są w `webflasher/` (statyczna strona z ESP Web Tools w kontenerze nginx). Uruchomienie własnej kopii: [webflasher/README.md](https://github.com/enclude/matter2supla-esp/blob/main/webflasher/README.md).

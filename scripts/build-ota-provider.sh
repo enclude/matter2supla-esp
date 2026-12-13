@@ -4,9 +4,13 @@
 # Buduje firmware dostawcy OTA (ESP32-C6, katalog ota-provider/) w obrazie espressif/esp-matter. Wynik: out/ota-provider/:
 # ota-provider-esp32c6.bin (ESP32-C6-DevKitC-1 N8, flash 8 MB) i ota-provider-esp32c6-xiao.bin (XIAO ESP32-C6, flash 4 MB).
 # Oba obrazy zawierają tę samą aplikację; różnią się bootloaderem (rozmiar flash) i tabelą partycji (miejsce na plik aktualizacji).
-# Użycie: scripts/build-ota-provider.sh   (wymaga Dockera; ten sam obraz i wolumin cache co scripts/build-gateway.sh,
-# własny katalog budowy /cache/otap, więc obie budowy mogą działać równolegle)
+# Wariant testowy ESP32-C5 (nie trafia do wydań ani na stronę wgrywania): ota-provider-esp32c5.bin (flash 8 MB i więcej, tabela
+# partycji jak na DevKitC C6), budowany tylko na żądanie, w osobnym katalogu /cache/otap-c5.
+# Użycie: scripts/build-ota-provider.sh [c6|c5|all]   (domyślnie c6; wymaga Dockera; ten sam obraz i wolumin cache co
+# scripts/build-gateway.sh, własne katalogi budowy /cache/otap i /cache/otap-c5, więc budowy mogą działać równolegle)
 set -euo pipefail
+VARIANT="${1:-c6}"
+case "$VARIANT" in c6|c5|all) ;; *) echo "użycie: $0 [c6|c5|all]" >&2; exit 2 ;; esac
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="${M2S_ESP_IMAGE:-espressif/esp-matter:release-v1.6_idf_v5.5.5}"
 M2S_VERSION="${M2S_VERSION:-$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null | sed 's/^v//' || true)}"
@@ -16,13 +20,47 @@ mkdir -p "$ROOT/out/ota-provider"
 CACHE_MOUNT="${M2S_CACHE_DIR:-m2s-esp-cache}"
 [ -n "${M2S_CACHE_DIR:-}" ] && mkdir -p "$M2S_CACHE_DIR"
 docker run --rm -v "$CACHE_MOUNT:/cache" -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/cache/ccache -e M2S_VERSION="$M2S_VERSION" \
-  -v "$ROOT/ota-provider:/src:ro" -v "$ROOT/out/ota-provider:/out" "$IMAGE" bash -c '
+  -e VARIANT="$VARIANT" -v "$ROOT/ota-provider:/src:ro" -v "$ROOT/out/ota-provider:/out" "$IMAGE" bash -c '
   set -euo pipefail
   git config --global --add safe.directory "*"
   # trwały katalog budowy w woluminie (kolejne budowy są przyrostowe)
-  mkdir -p /cache/otap && cd /cache/otap
-  mkdir -p main && cp -rup /src/main/. main/
-  cp -f /src/CMakeLists.txt /src/partitions*.csv /src/sdkconfig.defaults /src/sdkconfig.overlay.xiao .
+  sources() {
+    mkdir -p "$1" && cd "$1"
+    # Kopiowane tylko pliki o innej treści, z bieżącą datą: kopia z zachowaną datą (cp -p) bywała starsza niż obiekty
+    # z poprzedniej budowy i ninja nie kompilował zmienionego pliku.
+    mkdir -p main
+    for f in /src/main/*; do cmp -s "$f" "main/${f##*/}" || cp "$f" main/; done
+    cp -f /src/CMakeLists.txt /src/partitions*.csv /src/sdkconfig.defaults /src/sdkconfig.overlay.* .
+  }
+  # --- Wariant testowy ESP32-C5 (osobny katalog, ta sama aplikacja z innym układem docelowym) ---
+  if [ "$VARIANT" = c5 ] || [ "$VARIANT" = all ]; then
+    sources /cache/otap-c5
+    HASH="$(cat sdkconfig.defaults sdkconfig.overlay.c5 | md5sum | cut -c1-12)"
+    if [ ! -f .cfg-hash ] || [ "$(cat .cfg-hash)" != "$HASH" ] || [ ! -f sdkconfig ]; then
+      rm -rf sdkconfig build
+      idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.overlay.c5" set-target esp32c5
+      echo "$HASH" > .cfg-hash
+    fi
+    idf.py build
+    (cd build && python -m esptool --chip esp32c5 merge_bin -o /out/ota-provider-esp32c5.bin @flash_args)
+    # Kontrola: bootloader C5 od 0x2000 z rozmiarem flash 8 MB, aplikacja od 0x20000 mieści się w slocie ota_0.
+    python3 -I - /out/ota-provider-esp32c5.bin build/ota-provider.bin <<PY
+import struct, sys
+img, app = (open(p, "rb").read() for p in sys.argv[1:3])
+assert img[0x2000] == 0xE9 and img[0x2003] >> 4 == 3, "obraz C5: brak bootloadera od 0x2000 albo flash inny niż 8 MB"
+assert img[0x20000:0x20000 + len(app)] == app, "obraz C5: aplikacja nie leży od 0x20000"
+slot = {img[i + 12:i + 28].rstrip(b"\0").decode(): struct.unpack_from("<II", img, i + 4)
+        for i in range(0x8000, 0x8C00, 32) if struct.unpack_from("<H", img, i)[0] == 0x50AA}
+assert slot["ota_0"][0] == 0x20000 and len(app) <= slot["ota_0"][1] and "otafile" in slot, "obraz C5: zła tabela partycji"
+print("obraz C5 sprawdzony: aplikacja %d B, slot %d B, plik do %d KB" % (len(app), slot["ota_0"][1], slot["otafile"][1] // 1024))
+PY
+    cp sdkconfig /out/sdkconfig-esp32c5.used
+    cp build/ota-provider.elf /out/ota-provider-esp32c5.elf
+    idf.py size > /out/size-esp32c5.txt 2>&1 || true
+    chmod -R a+rwX /out
+    [ "$VARIANT" = c5 ] && exit 0
+  fi
+  sources /cache/otap
   HASH="$(cat sdkconfig.defaults | md5sum | cut -c1-12)"
   if [ ! -f .cfg-hash ] || [ "$(cat .cfg-hash)" != "$HASH" ] || [ ! -f sdkconfig ]; then
     rm -rf sdkconfig build

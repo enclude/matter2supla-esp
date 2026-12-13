@@ -53,7 +53,7 @@ StoredFile store_file();
 uint32_t store_capacity();
 // Odczyt fragmentu zapisanego pliku (dla BDX).
 esp_err_t store_read(uint32_t offset, void* buf, size_t len);
-// Usunięcie zapisanego pliku (polecenie konsoli). Nie wolno w trakcie pobierania ani wysyłki.
+// Usunięcie zapisanego pliku (polecenie konsoli, pod blokadą stosu CHIP). Nie wolno w trakcie pobierania ani wysyłki.
 esp_err_t store_erase();
 
 // Zadanie w tle: zapytanie DCL o (vid, pid) dla urządzenia w wersji current, wybór wersji, pobranie pliku do partycji i kontrola.
@@ -69,13 +69,13 @@ void store_job_progress(uint32_t* done_bytes, uint32_t* total_bytes);
 esp_err_t provider_init(uint16_t endpoint);
 // Delegat klastra OTA Software Update Provider (przekazywany przy tworzeniu klastra).
 void* provider_delegate();
-// Stan na konsolę.
+// Stan na konsolę. Pod blokadą stosu CHIP (polecenia konsoli działają w wątku Matter i ją już mają).
 void provider_print_status();
 
 // --- Kod parowania (otap_code.cpp) ---
 // Dostawca danych parowania z losowym kodem (NVS). Przed esp_matter::start.
 void code_init();
-// Wypisuje kod QR i kod ręczny na konsolę.
+// Wypisuje kod QR i kod ręczny na konsolę. Pod blokadą stosu CHIP (jak provider_print_status).
 void code_print();
 
 }  // namespace otap

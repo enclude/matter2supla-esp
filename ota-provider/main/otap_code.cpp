@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Kod parowania dostawcy: losowy kod (passcode) i dyskryminator generowane przy pierwszym starcie i zapisane w NVS (przestrzeń "otap",
-// poza danymi Matter, więc przywrócenie ustawień fabrycznych Matter go nie zmienia; zmienia go dopiero wgranie z wymazaniem flash).
+// poza danymi Matter, więc przywrócenie ustawień fabrycznych Matter go nie zmienia; zmienia go wymazanie flash albo wgranie obrazu
+// scalonego od adresu 0, bo obraz obejmuje też pusty obszar NVS).
 // Dzięki temu każdy moduł ma własny kod do naklejki, a nie wspólny kod testowy z przykładów ESP-Matter.
 
 #include "otap.h"
@@ -27,7 +28,7 @@ static const char* TAG = "otap_code";
 namespace otap {
 namespace {
 
-constexpr uint32_t kIterations = 1000;   // minimum ze specyfikacji; liczenie weryfikatora na C6 trwa ułamek sekundy
+constexpr uint32_t kIterations = 1000;   // minimum ze specyfikacji; liczenie weryfikatora trwa ułamek sekundy
 constexpr size_t kSaltLen = 16;
 
 class CodeProvider : public chip::DeviceLayer::CommissionableDataProvider {
@@ -111,9 +112,7 @@ void code_print() {
   char manual[32];
   chip::MutableCharSpan qr_span(qr), manual_span(manual);
   const auto flags = chip::RendezvousInformationFlags(chip::RendezvousInformationFlag::kBLE);
-  chip::DeviceLayer::PlatformMgr().LockChipStack();
   const bool ok = GetQRCode(qr_span, flags) == CHIP_NO_ERROR && GetManualPairingCode(manual_span, flags) == CHIP_NO_ERROR;
-  chip::DeviceLayer::PlatformMgr().UnlockChipStack();
   if (!ok) {
     printf("otap: nie udalo sie utworzyc kodu parowania\n");
     return;

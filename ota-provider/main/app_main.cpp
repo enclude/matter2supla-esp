@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Matter2Supla - dostawca aktualizacji OTA urządzeń Matter na osobnym ESP32-C6 (plan: docs/dla-programistow/ota-urzadzen.md).
+// Matter2Supla - dostawca aktualizacji OTA urządzeń Matter na osobnym ESP32-C6 (plan: docs/dla-programistow/ota-urzadzen.md;
+// wariant testowy na ESP32-C5: sdkconfig.overlay.c5).
 // Zwykłe urządzenie Matter na Wi-Fi: parowanie przez Bluetooth (kod na konsoli), potem klaster OTA Software Update Provider
 // (0x0029) na endpoincie 0. Węzeł, model danych, parowanie, Wi-Fi, ogłaszanie w sieci (DNS-SD) i ACL - gotowe z ESP-Matter.
 
@@ -10,13 +11,16 @@
 
 #include <driver/gpio.h>
 #include <esp_app_desc.h>
+#include <esp_console.h>
 #include <esp_err.h>
 #include <esp_log.h>
 #include <esp_matter.h>
 #include <esp_matter_console.h>
+#include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <nvs_flash.h>
+#include <sdkconfig.h>
 
 #include <app/server/Server.h>
 #include <platform/CHIPDeviceLayer.h>
@@ -31,8 +35,14 @@ namespace {
 
 constexpr uint16_t kProviderEndpoint = 0;
 constexpr uint32_t kOtaProviderDeviceType = 0x0014;   // typ urządzenia "OTA Provider" (biblioteka typów urządzeń Matter)
+#if CONFIG_IDF_TARGET_ESP32C5
+// Wariant testowy na ESP32-C5 (np. ESP32-C5-DevKitC-1): bez rozpoznawania płytki, przycisk BOOT na GPIO28.
+constexpr gpio_num_t kBootButton = GPIO_NUM_28;
+const char* g_board = "esp32c5";
+#else
 constexpr gpio_num_t kBootButton = GPIO_NUM_9;        // przycisk BOOT na XIAO ESP32-C6 i ESP32-C6-DevKitC-1
 const char* g_board = "esp32c6";
+#endif
 const char* g_antenna = "";
 
 // Seeed Studio XIAO ESP32-C6 ma przełącznik antenowy (wspólny dla Wi-Fi i Bluetooth) zasilany dopiero po podaniu stanu niskiego
@@ -40,6 +50,7 @@ const char* g_antenna = "";
 // (webflasher/build-rcp.sh): GPIO3 ma zewnętrzne podciągnięcie 10 kΩ do 3,3 V, GPIO14 ściągnięcie 5,1 kΩ do masy; oba wygrywają
 // ze słabymi rezystorami wewnętrznymi włączonymi na czas próby w przeciwną stronę. Na innych płytkach C6 te piny zostają wejściami.
 void board_init() {
+#if CONFIG_IDF_TARGET_ESP32C6
   gpio_config_t in = {};
   in.pin_bit_mask = (1ULL << 3) | (1ULL << 14);
   in.mode = GPIO_MODE_INPUT;
@@ -57,15 +68,36 @@ void board_init() {
   gpio_set_direction(GPIO_NUM_14, GPIO_MODE_OUTPUT);
   g_board = "xiao-esp32c6";
   g_antenna = ", antena na plytce wlaczona (GPIO3=0, GPIO14=0)";
+#endif
 }
 
+// Zdarzenia stosu Matter (wątek Matter, pod blokadą stosu CHIP).
+// Okno parowania po starcie jest otwarte tylko 15 min (CONFIG_CHIP_DISCOVERY_TIMEOUT_SECS), potem moduł przestaje się ogłaszać
+// przez Bluetooth, choć baner dalej pokazuje kod. Niesparowany moduł otwiera więc okno od nowa, aż ktoś go sparuje.
+// Po usunięciu ostatniej sieci Matter (odłączenie w bramce) Bluetooth jest już wyłączony (zwolniony po parowaniu,
+// CONFIG_USE_BLE_ONLY_FOR_COMMISSIONING), więc moduł restartuje się i startuje jak nowy: ogłasza się przez Bluetooth z tym samym kodem.
 void app_event_cb(const ChipDeviceEvent* event, intptr_t) {
+  const bool paired = chip::Server::GetInstance().GetFabricTable().FabricCount() > 0;
   switch (event->Type) {
     case chip::DeviceLayer::DeviceEventType::kCommissioningComplete:
       ESP_LOGI(TAG, "sparowano z kontrolerem (bramką)");
       break;
+    case chip::DeviceLayer::DeviceEventType::kCommissioningWindowClosed:
+      if (!paired) {
+        auto& window = chip::Server::GetInstance().GetCommissioningWindowManager();
+        const CHIP_ERROR err = window.IsCommissioningWindowOpen()
+                                   ? CHIP_NO_ERROR
+                                   : window.OpenBasicCommissioningWindow(
+                                         chip::System::Clock::Seconds32(CHIP_DEVICE_CONFIG_DISCOVERY_TIMEOUT_SECS));
+        ESP_LOGI(TAG, "okno parowania zamknięte bez parowania: otwieram je ponownie (%" CHIP_ERROR_FORMAT ")", err.Format());
+      }
+      break;
     case chip::DeviceLayer::DeviceEventType::kFabricRemoved:
-      ESP_LOGI(TAG, "kontroler usunął ten moduł ze swojej sieci Matter");
+      ESP_LOGI(TAG, "kontroler usunął ten moduł ze swojej sieci Matter%s", paired ? "" : ": restart za 2 s, potem czeka na parowanie");
+      if (!paired) {
+        chip::DeviceLayer::SystemLayer().StartTimer(
+            chip::System::Clock::Seconds32(2), [](chip::System::Layer*, void*) { esp_restart(); }, nullptr);
+      }
       break;
     case chip::DeviceLayer::DeviceEventType::kInterfaceIpAddressChanged:
       ESP_LOGI(TAG, "zmiana adresu IP");
@@ -89,10 +121,10 @@ void banner_task(void*) {
     if (tick >= next) {
       chip::DeviceLayer::PlatformMgr().LockChipStack();
       const bool paired = chip::Server::GetInstance().GetFabricTable().FabricCount() > 0;
-      chip::DeviceLayer::PlatformMgr().UnlockChipStack();
       printf("Matter2Supla dostawca OTA %s (%s%s): %s\n", esp_app_get_description()->version, g_board, g_antenna,
              paired ? "sparowany, polecenie konsoli: otap status" : "czeka na parowanie przez Bluetooth");
       if (!paired) otap::code_print();
+      chip::DeviceLayer::PlatformMgr().UnlockChipStack();
       next = tick + (paired ? 6000 : 300);
     }
     held = gpio_get_level(kBootButton) == 0 ? held + 1 : 0;
@@ -105,6 +137,8 @@ void banner_task(void*) {
   }
 }
 
+// Polecenia konsoli wykonuje wątek Matter (connectedhomeip: Engine::RunMainLoop przekazuje linię przez ScheduleWork), więc
+// handler działa już pod blokadą stosu CHIP i nie może jej brać drugi raz (zwykły mutex FreeRTOS: zakleszczenie całego stosu).
 esp_err_t cmd_otap(int argc, char** argv) {
   if (argc >= 1 && strcmp(argv[0], "status") == 0) {
     otap::provider_print_status();
@@ -115,14 +149,17 @@ esp_err_t cmd_otap(int argc, char** argv) {
     return ESP_OK;
   }
   if (argc >= 1 && strcmp(argv[0], "erase") == 0) {
-    chip::DeviceLayer::PlatformMgr().LockChipStack();
     const esp_err_t err = otap::store_erase();
-    chip::DeviceLayer::PlatformMgr().UnlockChipStack();
     printf("otap: %s\n", err == ESP_OK ? "plik usuniety z listy (nastepne zapytanie pobierze go od nowa)" : "trwa pobieranie, sprobuj pozniej");
     return ESP_OK;
   }
   printf("otap status | code | erase\n");
   return ESP_OK;
+}
+
+// To samo jako polecenie najwyższego poziomu konsoli ("otap status" zamiast "matter esp otap status").
+int cmd_otap_console(int argc, char** argv) {
+  return cmd_otap(argc - 1, argv + 1) == ESP_OK ? 0 : 1;
 }
 
 }  // namespace
@@ -169,6 +206,12 @@ extern "C" void app_main() {
   console::wifi_register_commands();
   console::factoryreset_register_commands();
   console::init();
+  // Konsola ESP-IDF (esp_console) jest gotowa po console::init(); obok "matter" dochodzi krótkie polecenie "otap".
+  esp_console_cmd_t otap_cmd = {};
+  otap_cmd.command = "otap";
+  otap_cmd.help = "Matter2Supla dostawca OTA: otap status | code | erase";
+  otap_cmd.func = cmd_otap_console;
+  if (esp_console_cmd_register(&otap_cmd) != ESP_OK) ESP_LOGW(TAG, "nie udało się dodać polecenia konsoli otap");
 #endif
   xTaskCreate(banner_task, "otap_banner", 3072, nullptr, 1, nullptr);
 }
