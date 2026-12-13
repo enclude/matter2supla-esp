@@ -40,6 +40,7 @@ struct OtaProviderStatus {
   uint32_t since_s;  // ile sekund trwa bieżący stan online/offline
   uint8_t acl;       // OtaAcl
   char acl_error[96];
+  char software[64];  // wersja programu modułu (SoftwareVersionString), "" = jeszcze nie odczytana
 };
 void ota_provider_status(OtaProviderStatus* out);
 

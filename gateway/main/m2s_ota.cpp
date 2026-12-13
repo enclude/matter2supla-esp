@@ -99,6 +99,7 @@ struct Provider {
   char acl_error[96];
   bool acl_write_ok;
   uint64_t forget_node;  // do usunięcia z sieci Matter (wątek Matter)
+  char software[64];     // SoftwareVersionString modułu z subskrypcji (opis w m2s_devinfo ma tylko 23 znaki)
 };
 
 struct DclVer {
@@ -274,16 +275,22 @@ void prov_established(uint64_t node) {
   devinfo_request(node);  // nazwa i wersja programu modułu (raz na start bramki)
 }
 
-// Wątek Matter. Subskrypcja jednego atrybutu (SoftwareVersion), bez automatycznego wznawiania: zerwanie zgłasza się jako koniec,
-// a zegar zakłada nową. Dzięki temu „online” znaczy: dostawca odpowiada.
+// Wątek Matter. Subskrypcja jednego atrybutu (SoftwareVersionString: przy okazji pełna wersja programu modułu), bez
+// automatycznego wznawiania: zerwanie zgłasza się jako koniec, a zegar zakłada nową. Dzięki temu „online” znaczy: dostawca odpowiada.
 void prov_subscribe() {
   Provider& p = S->prov;
   p.sub_pending = true;
   p.sub_try_us = now_us();
   auto* cmd = chip::Platform::New<subscribe_command>(
-      p.node, static_cast<uint16_t>(0), static_cast<uint32_t>(0x0028), static_cast<uint32_t>(0x0009), SUBSCRIBE_ATTRIBUTE,
+      p.node, static_cast<uint16_t>(0), static_cast<uint32_t>(0x0028), static_cast<uint32_t>(0x000A), SUBSCRIBE_ATTRIBUTE,
       static_cast<uint16_t>(0), static_cast<uint16_t>(300), /*auto_resubscribe=*/false,
-      attribute_report_cb_t([](uint64_t, const chip::app::ConcreteDataAttributePath&, chip::TLV::TLVReader*, const chip::app::StatusIB&) {}),
+      attribute_report_cb_t([](uint64_t n, const chip::app::ConcreteDataAttributePath& path, chip::TLV::TLVReader* data, const chip::app::StatusIB& st) {
+        chip::CharSpan v;
+        if (data == nullptr || !st.IsSuccess() || path.mAttributeId != 0x000A || data->Get(v) != CHIP_NO_ERROR) return;
+        Lock lock;
+        if (n != S->prov.node) return;
+        snprintf(S->prov.software, sizeof(S->prov.software), "%.*s", static_cast<int>(v.size()), v.data());
+      }),
       event_report_cb_t(), +[](uint64_t n, uint32_t) { prov_established(n); }, +[](uint64_t n, uint32_t) { prov_ended(n); },
       on_connect_failure_cb_t([](void*, const chip::ScopedNodeId& id, CHIP_ERROR) { prov_ended(id.GetNodeId()); }), /*keep_subscription=*/true);
   if (cmd == nullptr || cmd->send_command() != ESP_OK) p.sub_pending = false;
@@ -1385,6 +1392,7 @@ void ota_provider_status(OtaProviderStatus* out) {
   out->since_s = static_cast<uint32_t>((now_us() - p.since_us) / kSec);
   out->acl = p.acl;
   copy_text(out->acl_error, sizeof(out->acl_error), p.acl_error);
+  copy_text(out->software, sizeof(out->software), p.software);
 }
 
 int ota_nodes(uint64_t* out, int max) {
@@ -1763,6 +1771,10 @@ void ota_diag(void (*out)(void*, const char*), void* ctx) {
   else snprintf(line, size, "dostawca OTA: węzeł %llu, %s od %lu s, ACL: %s%s%s\n", (unsigned long long)p.node, p.online ? "online" : "offline",
                 (unsigned long)p.since_s, kAclNames[p.acl & 3], p.acl_error[0] ? ": " : "", p.acl_error);
   out(ctx, line);
+  if (p.software[0]) {
+    snprintf(line, size, "program dostawcy: %s\n", p.software);
+    out(ctx, line);
+  }
   OtaJobStatus& j = x->job;
   ota_job_status(&j);
   if (j.state != kJobIdle) {

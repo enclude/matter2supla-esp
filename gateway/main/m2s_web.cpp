@@ -1789,8 +1789,9 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
       send(req, ")");
     }
     send(req, ".</p>");
-    if (DevInfo d; devinfo_get(p.node, &d) && d.software[0]) {
-      escape_to(x->esc, sizeof(x->esc), d.software);
+    DevInfo d;
+    if (p.software[0] || (devinfo_get(p.node, &d) && d.software[0])) {
+      escape_to(x->esc, sizeof(x->esc), p.software[0] ? p.software : d.software);
       snprintf(b, kB, "<p class=muted>Program dostawcy: %s.</p>", x->esc);
       send(req, b);
     }
