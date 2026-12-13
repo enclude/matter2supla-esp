@@ -62,11 +62,13 @@ constexpr int64_t kIdleGraceUs = 2 * 60 * kSec;
 // Ponawianie po przejściowej porażce (przerwane pobieranie, DownloadError, TimeOut, restart urządzenia w trakcie, brak
 // połączenia). Ponowienie idzie na koniec kolejki, więc nie blokuje innych zleceń; przerwa liczona od zakończenia próby, a przed
 // nią bramka i tak czekała 2 min (kIdleGraceUs), czy urządzenie nie ponowi samo.
-constexpr int kAttemptsMax = 3;
+constexpr int kAttemptsMax = 5;  // decyzja właściciela 13.12.2026 (wcześniej 3)
 constexpr int64_t kRetryDelayUs = 60 * kSec;
 constexpr int64_t kOfflineWaitUs = 30 * 60 * kSec;   // zlecenie urządzenia offline czeka na powrót najwyżej tyle
 constexpr int64_t kOfflineFailUs = 5 * 60 * kSec;    // urządzenie offline tyle w trakcie zapytania/pobierania = próba przerwana
-constexpr int64_t kOrderLimitUs = 3 * 60 * 60 * kSec;  // całe zlecenie ze wszystkimi próbami i czekaniem
+// Całe zlecenie ze wszystkimi próbami i czekaniem. Typowa przerwana próba: do ok. 15 min (przestój ok. 6,5 min, 2 min czekania na
+// samo urządzenie, 60 s przerwy), więc 5 prób to ok. 75 min; zapas na kilka powrotów urządzenia po zawieszeniu (do 30 min każdy).
+constexpr int64_t kOrderLimitUs = 4 * 60 * 60 * kSec;
 constexpr int kQueueMax = 8;
 constexpr int kLinksMax = 48;
 constexpr int kHistoryMax = 8;

@@ -1850,10 +1850,11 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
     }
     send(req, "<form method=post>");
     send_csrf(req);
-    send(req, "<input type=hidden name=action value=stop><button class=s2>Przerwij i wyczyść kolejkę</button></form>"
-              "<p class=muted>Strona odświeża się co 5 s. Limit jednej próby to 60 minut. Po przerwanym pobieraniu bramka sama ponawia "
-              "aktualizację (najwyżej 3 próby, ponowienie na końcu kolejki). Urządzenie, które już pobiera plik, może dokończyć "
-              "aktualizację mimo przerwania w bramce.</p></div>");
+    snprintf(b, kB, "<input type=hidden name=action value=stop><button class=s2>Przerwij i wyczyść kolejkę</button></form>"
+                    "<p class=muted>Strona odświeża się co 5 s. Limit jednej próby to 60 minut. Po przerwanym pobieraniu bramka sama ponawia "
+                    "aktualizację (najwyżej %d prób, ponowienie na końcu kolejki). Urządzenie, które już pobiera plik, może dokończyć "
+                    "aktualizację mimo przerwania w bramce.</p></div>", j.attempts_max);
+    send(req, b);
   }
 
   // --- urządzenia (bez dostawcy: nic do aktualizowania i żadnych zapytań do DCL)
