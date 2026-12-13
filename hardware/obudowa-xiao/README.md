@@ -2,7 +2,7 @@
 
 Obudowa na [kanapkę XIAO ESP32-S3 + XIAO ESP32-C6](../../docs/pierwsze-kroki/xiao.md#kanapka): podstawa z gniazdem antenowym RP-SMA i otworem na wtyk USB-C oraz pokrywa na trzy wkręty. Model jest parametryczny (OpenSCAD), plik [`obudowa-xiao.scad`](obudowa-xiao.scad).
 
-> **Stan: projekt niewydrukowany i niesprawdzony na sprzęcie.** Model renderuje się jako zamknięte bryły w obu wariantach, ale nikt go jeszcze nie drukował ani nie przymierzał do płytek. Wysokość kanapki jest przyjęta, nie zmierzona; przed drukiem zmierz swoją i wpisz ją w parametry.
+> **Stan: poprawione gniazdo płytki niesprawdzone wydrukiem.** Pierwsza wersja (13.12.2026) była wydrukowana i przymierzona: kanapka nie mieściła się między ścianką z otworem USB a ogranicznikiem z tyłu (opis w sekcji [Gniazdo płytki](#gniazdo-płytki)). Gniazdo jest poprawione, a wymiary sprawdzone obliczeniowo (makiety płytek nie przecinają podstawy ani pokrywy), ale poprawionej wersji nikt jeszcze nie drukował. Wysokość kanapki i występ gniazda USB są przyjęte, nie zmierzone; przed drukiem zmierz swoją kanapkę i wpisz wymiary w parametry.
 
 ![Podgląd złożenia z makietami płytek](img/zlozenie.png)
 
@@ -15,7 +15,7 @@ Obudowa na [kanapkę XIAO ESP32-S3 + XIAO ESP32-C6](../../docs/pierwsze-kroki/xi
 | domyślny (`druga_antena = false`) | gniazdo RP-SMA w tylnej ściance | antena foliowa z zestawu, naklejona na wewnętrzną stronę bocznej ścianki (pole zaznaczone płytkim wgłębieniem) |
 | `druga_antena = true` | gniazdo RP-SMA w tylnej ściance | drugie gniazdo RP-SMA w tylnej ściance, 26 mm od pierwszego |
 
-Oba warianty mają te same wymiary zewnętrzne: 54,3 x 42 x 25,4 mm przy ustawieniach domyślnych. Gniazdo Thread jest przy ściance przeciwnej do anteny foliowej, żeby anteny były od siebie jak najdalej.
+Oba warianty mają te same wymiary zewnętrzne: 56,1 x 42 x 25,4 mm przy ustawieniach domyślnych (pierwsza wersja miała 54,3 mm długości). Gniazdo Thread jest przy ściance przeciwnej do anteny foliowej, żeby anteny były od siebie jak najdalej.
 
 Radio z anteną w gnieździe RP-SMA wymaga wybrania anteny zewnętrznej: obraz radia z anteną zewnętrzną albo wybór w panelu bramki ([Płytki i anteny](../../docs/pierwsze-kroki/xiao.md#płytki-i-anteny)).
 
@@ -24,6 +24,8 @@ Radio z anteną w gnieździe RP-SMA wymaga wybrania anteny zewnętrznej: obraz r
 | Parametr | Domyślnie | Co to jest |
 | --- | --- | --- |
 | `wys_kanapki` | 15 | wysokość od spodu dolnej płytki do końców pinów nad górną płytką; od niej zależy długość docisków w pokrywie |
+| `usb_wystep` | 1,5 | o ile metalowe gniazdo USB-C wystaje przed krawędź laminatu; o tyle płytki są odsunięte od przedniej ścianki |
+| `odstep_plytek` | 12,2 | odległość między górnymi powierzchniami obu płytek; od niej zależy, czy gniazdo USB górnej płytki mieści się pod pokrywą (wycięcie w wardze pokrywy) |
 | `zapas_pod` | 4 | miejsce pod dolną płytką na luty i końcówki pinów; płytka leży na podporze między rzędami pinów |
 | `usb_plytka` | `dolna` | do której płytki wchodzi kabel (bramka); dla `gorna` podaj też `odstep_plytek` |
 | `usb_wtyk_d` | 11 | średnica obudowy wtyku USB-C; otwór jest większy o luz, więc wtyk wchodzi w ściankę |
@@ -33,6 +35,41 @@ Radio z anteną w gnieździe RP-SMA wymaga wybrania anteny zewnętrznej: obraz r
 | `miejsce_za` | 29 | miejsce za płytkami na korpusy gniazd i przewody antenowe |
 
 Pozostałe parametry (grubości ścianek, luz pasowania, wkręty, wentylacja, napisy) są opisane w pliku i widoczne w oknie Customizer. Gdy parametry się wykluczają (np. otwór USB wychodzi poza dno), OpenSCAD zgłasza błąd z opisem.
+
+## Gniazdo płytki
+
+XIAO ESP32-S3, ESP32-C6 i ESP32-C5 mają według kart Seeed ten sam laminat 21 x 17,8 mm, a metalowe gniazdo USB-C (ok. 9 x 3,2 mm) wystaje przed jego krawędź o ok. 1,5 mm. W kanapce obie płytki leżą tak samo, więc przed przednią ścianką stoją dwa gniazda USB, a otwór jest tylko na jedno.
+
+**Błąd pierwszej wersji.** Laminat dolnej płytki stał przy samej ściance, a ogranicznik był 21,3 mm od niej (21 mm laminatu i 0,3 mm luzu). Gniazdo dolnej płytki wchodziło w otwór, ale gniazdo górnej trafiało w pełną ściankę nad otworem (i w wargę pokrywy), więc kanapka cofała się o występ gniazda i potrzebowała ok. 22,5 mm. Do tego luz 0,3 mm na całą długość zjada zwykła tolerancja druku FDM.
+
+**Teraz** obie płytki są odsunięte od ścianki o występ gniazda i luz, a ogranicznik stoi za laminatem z tym samym luzem:
+
+| | Pierwsza wersja | Teraz |
+| --- | --- | --- |
+| ścianka - przednia krawędź laminatu | 0 (gniazdo w otworze) | 1,8 mm (`usb_wystep` + `luz_plytki`), gniazdo 0,3 mm od ścianki |
+| ścianka - ogranicznik | 21,3 mm | 23,1 mm (`usb_wystep` + 21 + 2 x `luz_plytki`) |
+| luz laminatu z tyłu | 0,3 mm, a po cofnięciu przez gniazdo brak | 0,3 mm |
+| prowadnice boczne (rozstaw) | 18,4 mm | 18,4 mm (17,8 + 2 x `luz_plytki`) |
+| warga pokrywy przy gnieździe górnej płytki | koliduje | wycięcie 11 mm |
+
+Wtyk kabla wchodzi teraz w otwór głębiej: ścianka 2 mm plus 0,3 mm do gniazda. Kabel z obudową wtyku szerszą niż otwór (11,6 mm) nie dojdzie do gniazda.
+
+| Parametr | Domyślnie | Co to jest |
+| --- | --- | --- |
+| `luz_plytki` | 0,3 | luz montażowy płytki z przodu, z tyłu i z każdego boku; przy ciasnym druku zwiększ do 0,4-0,5 |
+| `docisk_luz` | 0,3 | luz docisków pokrywy nad końcami pinów; 0 = dotykają; z podkładką z pianki ustaw grubość podkładki minus ściśnięcie (pianka 1 mm: 0,5) |
+
+Długość gniazda sprawdzisz suwmiarką po wydruku: od wewnętrznej strony przedniej ścianki do ogranicznika powinno być 23,1 mm, a kanapka powinna mieć ok. 0,6 mm luzu wzdłuż (gniazdo USB 0,3 mm od ścianki, laminat 0,3 mm od ogranicznika).
+
+### Docisk płytki mostkiem na śrubach
+
+Rozważony i niedodany. Pomysł: osobny płaskownik przykręcany dwoma wkrętami do słupków po bokach płytki, jak odciążka przewodu we wtyczce. W tej obudowie to nie pasuje:
+
+- Dolnej płytki (bramki) nie da się docisnąć od góry, bo 12 mm nad nią leży górna płytka. Mostek dociskałby górną płytkę albo końce pinów, czyli robiłby to samo co dociski pokrywy.
+- Między końcami pinów a spodem pokrywy są 2 mm, a gniazdo USB górnej płytki sięga 0,4 mm pod pokrywę. Mostek o rozpiętości ok. 26 mm (płytka i dwa słupki) miałby tam najwyżej 1,5 mm grubości i uginałby się, zamiast dociskać.
+- Słupki po bokach płytki (po ok. 8 mm wolnego miejsca między prowadnicą a ścianką) musiałyby mieć ok. 19 mm wysokości. Z jednej strony stałyby przed polem anteny foliowej (wkręty to metal tuż przy antenie), z drugiej przy przewodzie do gniazda RP-SMA. Górą przechodzą przewody u.FL.
+
+Zamiast tego pokrywa ma dwa dociski nad rzędami pinów, a ich luz ustawia `docisk_luz`. Gdy kanapka ma się nie ruszać nawet o luz, podklej na dociski piankę (np. taśmę EVA) 1 mm i ustaw `docisk_luz = 0.5`: pokrywa dociśnie kanapkę przez listwy pinów, pianka ściśnie się o ok. 0,5 mm i zniesie różnice wysokości. Prostsza droga bez przeliczania modelu: kawałek pianki wciśnięty między górną płytkę a pokrywę obok gniazda u.FL.
 
 ## Druk i montaż
 
@@ -44,7 +81,7 @@ Pozostałe parametry (grubości ścianek, luz pasowania, wkręty, wentylacja, na
 
 ![Rysunek złożeniowy](img/rysunek-zlozeniowy.png)
 
-- Kolejność: gniazda RP-SMA przykręć do tylnej ścianki, antenę foliową naklej w zaznaczonym polu, przewody wepnij w gniazda u.FL płytek, kanapkę włóż skosem (gniazdo USB w otwór, potem tył w dół za ogranicznik), przykręć pokrywę. Dociski pokrywy mają 0,3 mm luzu nad pinami: nie ściskają płytek, tylko nie pozwalają im wyjść z gniazda.
+- Kolejność: gniazda RP-SMA przykręć do tylnej ścianki, antenę foliową naklej w zaznaczonym polu, przewody wepnij w gniazda u.FL płytek, kanapkę włóż skosem (gniazdami USB do przedniej ścianki, potem tył w dół za ogranicznik), przykręć pokrywę. Dociski pokrywy mają 0,3 mm luzu nad pinami (`docisk_luz`): nie ściskają płytek, tylko nie pozwalają im wyjść z gniazda.
 
 ## Klucz do nakrętki RP-SMA od wewnątrz
 

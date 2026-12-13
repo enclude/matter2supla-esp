@@ -45,12 +45,20 @@ usb_wtyk_d = 11;
 usb_plytka = "dolna"; // [dolna, gorna]
 // Wysokość osi gniazda USB-C nad górną powierzchnią płytki
 usb_os_nad_pcb = 1.6;
+// ZMIERZ: o ile gniazdo USB-C wystaje przed krawędź laminatu (obie płytki kanapki)
+usb_wystep = 1.5;
+// Szerokość metalowego gniazda USB-C
+usb_gn_szer = 9;
+// Wysokość metalowego gniazda USB-C nad płytką
+usb_gn_wys = 3.2;
 
 /* [Kanapka] */
-// Długość płytki XIAO
+// Długość płytki XIAO (laminat bez gniazda USB, karta Seeed: 21 x 17,8 mm)
 plytka_dl = 21;
 // Szerokość płytki XIAO
 plytka_szer = 17.8;
+// Luz montażowy płytki na tolerancję druku: z przodu, z tyłu i z każdego boku
+luz_plytki = 0.3;
 // Grubość laminatu
 pcb_gr = 1.2;
 // ZMIERZ: wysokość kanapki od spodu dolnej płytki do końców pinów nad górną płytką
@@ -69,8 +77,10 @@ scianka = 2;
 dno = 2;
 // Grubość pokrywy
 pokrywa_gr = 2.4;
-// Luz pasowania (płytka w gnieździe, pokrywa w podstawie)
+// Luz pasowania pokrywy w podstawie i otworu USB
 luz = 0.3;
+// Luz docisków pokrywy nad końcami pinów (0 = dotykają; z podkładką z pianki: grubość minus ściśnięcie)
+docisk_luz = 0.3;
 // Miejsce za płytkami na przewody antenowe i korpusy gniazd
 miejsce_za = 29;
 // Wolne miejsce nad kanapką
@@ -107,17 +117,26 @@ wargi_h = 2.5;    // głębokość wargi pokrywy wchodzącej w podstawę
 wargi_gr = 1.2;
 
 usb_r = usb_wtyk_d / 2 + luz;
-dl_wewn = plytka_dl + luz + miejsce_za;
+// Gniazda USB obu płytek wystają przed laminat, a w ściance jest otwór tylko na jedno
+// (drugie stoi przed pełną ścianką). Dlatego płytki są odsunięte od ścianki o występ
+// gniazda i luz, a ogranicznik stoi za laminatem z luzem: ścianka-ogranicznik
+// = usb_wystep + plytka_dl + 2 * luz_plytki.
+x_pcb = scianka + usb_wystep + luz_plytki;                // przednia krawędź laminatu
+x_ogr = x_pcb + plytka_dl + luz_plytki;                   // przednia ściana ogranicznika
+dl_wewn = x_ogr - scianka + miejsce_za;
 szer_wewn = rpsma_rozstaw + rpsma_korpus_d + 1;
 
 z_pcb = dno + zapas_pod;                                  // spód dolnej płytki
 z_usb = z_pcb + pcb_gr + usb_os_nad_pcb
         + (usb_plytka == "gorna" ? odstep_plytek : 0);    // oś otworu USB
+z_usb_gorne = z_pcb + odstep_plytek + pcb_gr + usb_gn_wys; // wierzch gniazda USB górnej płytki
 
-// Wysokość wnętrza: kanapka z zapasem, pole anteny foliowej, otwór USB pod wargą pokrywy.
+// Wysokość wnętrza: kanapka z zapasem, pole anteny foliowej, otwór USB pod wargą pokrywy,
+// gniazdo USB górnej płytki pod pokrywą.
 wys_wewn = max(zapas_pod + wys_kanapki + zapas_gora,
                (!druga_antena && fpc_pole) ? fpc_szer + 1 : 0,
                z_usb + usb_r + wargi_h + 0.5 - dno,
+               z_usb_gorne + 0.3 - dno,
                rpsma_korpus_d + 3);
 
 dl = dl_wewn + 2 * scianka;
@@ -142,13 +161,15 @@ assert(z_usb - usb_r >= 0.8,
        "Otwór USB wychodzi poza dno: zwiększ zapas_pod albo dno.");
 assert(!(!druga_antena && fpc_pole) || fpc_x0 >= scianka + slupek_d,
        "Pole anteny foliowej nie mieści się na ściance: zwiększ miejsce_za albo zmniejsz fpc_dl.");
-assert(y_sr - plytka_szer / 2 - luz - 1.6 >= scianka + slupek_d - 0.5,
+assert(y_sr - plytka_szer / 2 - luz_plytki - 1.6 >= scianka + slupek_d - 0.5,
        "Płytka koliduje ze słupkami: zwiększ rpsma_rozstaw.");
 assert(rpsma_rozstaw - rpsma_korpus_d >= slupek_d + 1,
        "Tylny słupek nie mieści się między gniazdami: zwiększ rpsma_rozstaw.");
 
 echo(str("Wymiary zewnętrzne: ", dl, " x ", szer, " x ", wys_podstawy + pokrywa_gr, " mm"));
 echo(str("Wnętrze: ", dl_wewn, " x ", szer_wewn, " x ", wys_wewn, " mm"));
+echo(str("Gniazdo płytki: ścianka-ogranicznik ", x_ogr - scianka, " mm, prowadnice ",
+         plytka_szer + 2 * luz_plytki, " mm"));
 
 // ---------------------------------------------------------------------------
 // Kształty pomocnicze
@@ -202,14 +223,14 @@ module podstawa() {
                 for (i = [0 : 2]) linear_extrude(wys_podstawy) slupek_2d(i);
             }
             // Podpora pod dolną płytką, między rzędami pinów
-            translate([scianka + 1.5, y_sr - 5, dno - eps])
+            translate([x_pcb + 1.5, y_sr - 5, dno - eps])
                 cube([plytka_dl - 3, 10, zapas_pod + eps]);
             // Prowadnice boczne płytki
             for (s = [-1, 1])
-                translate([scianka + 3, y_sr + s * (plytka_szer / 2 + luz) - (s < 0 ? 1.6 : 0), dno - eps])
+                translate([x_pcb + 3, y_sr + s * (plytka_szer / 2 + luz_plytki) - (s < 0 ? 1.6 : 0), dno - eps])
                     cube([plytka_dl - 6, 1.6, zapas_pod + pcb_gr + 1 + eps]);
             // Ogranicznik za tylną krawędzią płytki
-            translate([scianka + plytka_dl + luz, y_sr - 4, dno - eps])
+            translate([x_ogr, y_sr - 4, dno - eps])
                 cube([1.6, 8, zapas_pod + pcb_gr + 0.8 + eps]);
         }
         // Otwory pod wkręty
@@ -234,7 +255,7 @@ module podstawa() {
 
 module pokrywa() {
     z0 = wys_podstawy;
-    docisk_h = wys_wewn - zapas_pod - wys_kanapki - luz;
+    docisk_h = wys_wewn - zapas_pod - wys_kanapki - docisk_luz;
     difference() {
         union() {
             translate([0, 0, z0]) linear_extrude(pokrywa_gr) obrys();
@@ -244,11 +265,15 @@ module pokrywa() {
                     obrys(scianka + luz);
                     obrys(scianka + luz + wargi_gr);
                     for (i = [0 : 2]) slupek_2d(i, luz + 0.2);
+                    // Wycięcie na gniazdo USB górnej płytki, gdy sięga wysokości wargi
+                    if (z_usb_gorne > z0 - wargi_h)
+                        translate([0, y_sr - usb_gn_szer / 2 - 1])
+                            square([scianka + luz + wargi_gr + 1, usb_gn_szer + 2]);
                 }
             // Dociski nad rzędami pinów: nie pozwalają kanapce wyjść z gniazda
             if (docisk_h > 0)
                 for (s = [-1, 1])
-                    translate([scianka + 6, y_sr + s * rozstaw_pinow / 2 - 1.2, z0 - docisk_h])
+                    translate([x_pcb + 6, y_sr + s * rozstaw_pinow / 2 - 1.2, z0 - docisk_h])
                         cube([plytka_dl - 12, 2.4, docisk_h + eps]);
         }
         // Otwory na wkręty
@@ -261,7 +286,7 @@ module pokrywa() {
         // Szczeliny wentylacyjne między rzędami pinów
         if (wentylacja)
             for (i = [0 : 3])
-                translate([scianka + 4.5 + i * 3.6, y_sr - 4.5, z0 - 1])
+                translate([x_pcb + 2.5 + i * 3.6, y_sr - 4.5, z0 - 1])
                     cube([1.6, 9, pokrywa_gr + 2]);
         // Napisy nad gniazdami, czytane od strony anten
         if (napisy) {
@@ -285,11 +310,11 @@ module napis(t, y) {
 // Makiety do podglądu (nie są drukowane)
 
 module makieta_plytki(z) {
-    translate([scianka + luz / 2, y_sr - plytka_szer / 2, z]) {
+    translate([x_pcb, y_sr - plytka_szer / 2, z]) {
         color("darkgreen") cube([plytka_dl, plytka_szer, pcb_gr]);
         // gniazdo USB-C
-        color("silver") translate([-1.5, plytka_szer / 2 - 4.47, pcb_gr])
-            cube([7.3, 8.94, 3.2]);
+        color("silver") translate([-usb_wystep, plytka_szer / 2 - usb_gn_szer / 2, pcb_gr])
+            cube([7.3, usb_gn_szer, usb_gn_wys]);
         // ekran modułu
         color("gray") translate([8, plytka_szer / 2 - 5, pcb_gr]) cube([11, 10, 2]);
     }
@@ -300,7 +325,7 @@ module makieta_kanapki() {
     makieta_plytki(z_pcb + odstep_plytek);
     // listwy
     color("dimgray") for (s = [-1, 1])
-        translate([scianka + luz / 2 + 2.9, y_sr + s * rozstaw_pinow / 2 - 1.27, z_pcb])
+        translate([x_pcb + 2.9, y_sr + s * rozstaw_pinow / 2 - 1.27, z_pcb])
             cube([15.24 + 2.54 - 2.54, 2.54, wys_kanapki]);
 }
 

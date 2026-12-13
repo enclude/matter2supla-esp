@@ -17,12 +17,12 @@ POZYCJE = [
     (2, (640, 430), (250, 400), "Pokrywa (druk wierzchem do stołu)"),
     (3, (900, 565), (1300, 640), "Szczeliny wentylacyjne nad płytkami"),
     (4, (1000, 850), (1300, 840), "Kanapka XIAO ESP32-S3 + XIAO ESP32-C6"),
-    (5, (720, 950), (250, 800), "Antena foliowa Wi-Fi, naklejona w polu na ściance"),
+    (5, (650, 925), (250, 800), "Antena foliowa Wi-Fi, naklejona w polu na ściance"),
     (6, (275, 1100), (150, 1230), "Gniazdo RP-SMA anteny Thread (przewód do u.FL radia)"),
     (7, (600, 1300), (420, 1520), "Podstawa (druk dnem do stołu)"),
     (8, (1040, 1280), (1300, 1420), "Otwór na wtyk USB-C, 11,6 mm"),
 ]
-KOLEJNOSC = "Kolejność: 6 i 5 do podstawy, przewody do gniazd u.FL, 4 skosem w gniazdo (USB w otwór 8), 2, 1."
+KOLEJNOSC = "Kolejność: 6 i 5 do podstawy, przewody do gniazd u.FL, 4 skosem w gniazdo (USB do otworu 8), 2, 1."
 
 src, dst = sys.argv[1], sys.argv[2]
 widok = Image.open(src).convert("RGB")
