@@ -1448,7 +1448,7 @@ static esp_err_t ota_get(httpd_req_t* req, void*) {
     OtaProviderStatus prov;
     ota_provider_status(&prov);
     send(req, "<div class=box><h2>Aktualizacje urządzeń</h2><p>");
-    if (prov.node == 0) send(req, "Firmware żarówek, pilotów i czujników Matter można aktualizować przez osobny moduł ESP32-C6 (dostawca aktualizacji). "
+    if (prov.node == 0) send(req, "Firmware żarówek, pilotów i czujników Matter można aktualizować przez osobny moduł ESP32-C5 albo ESP32-C6 (dostawca aktualizacji). "
                                   "Dostawca nie jest sparowany.");
     else send(req, prov.online ? "Dostawca aktualizacji: <b class=ok>online</b>." : "Dostawca aktualizacji: <b class=err>offline</b>.");
     send(req, "</p><a class=b href=\"/ota-urzadzenia\">Aktualizacje urządzeń</a></div>");
@@ -1707,7 +1707,7 @@ static esp_err_t ota_post(httpd_req_t* req, const Supla::EspIdfWebServer::Custom
 }
 
 // ------------------------------------------------------------------------------------------------------- /ota-urzadzenia
-// Aktualizacje firmware urządzeń Matter przez dostawcę OTA (moduł ESP32-C6 z ota-provider/; logika w m2s_ota).
+// Aktualizacje firmware urządzeń Matter przez dostawcę OTA (moduł ESP32-C5 albo ESP32-C6 z ota-provider/; logika w m2s_ota).
 
 static char g_otad_msg[220] = {};
 static bool g_otad_err = false;
@@ -1763,7 +1763,7 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
     send(req, "</p>");
   }
   if (p.node == 0) {
-    send(req, "<p>Brak dostawcy. Aktualizacje urządzeń Matter pobiera i wysyła osobny moduł <b>ESP32-C6</b> z programem dostawcy "
+    send(req, "<p>Brak dostawcy. Aktualizacje urządzeń Matter pobiera i wysyła osobny moduł <b>ESP32-C5</b> albo <b>ESP32-C6</b> z programem dostawcy "
               "Matter2Supla (wgrywany ze strony instalatora). Bramka tylko wskazuje go urządzeniu i pokazuje postęp.</p>"
               "<p>Dopiero po sparowaniu modułu bramka sprawdza dostępne wersje firmware urządzeń w rejestrze DCL (CSA) i pokazuje "
               "listę urządzeń z przyciskiem „Aktualizuj”. Bez modułu nie wysyła w tej sprawie żadnych zapytań poza sieć domową.</p>"
@@ -1797,7 +1797,7 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
     }
     if (!p.online)
       send(req, "<p class=err>Dostawca nie odpowiada. Sprawdź zasilanie modułu i zasięg Wi-Fi; bramka łączy się z nim co 30 s.</p>");
-    send(req, "<p class=muted>Plik aktualizacji musi zmieścić się w pamięci modułu: XIAO ESP32-C6 do 1600 KB, ESP32-C6-DevKitC-1 do 3392 KB. "
+    send(req, "<p class=muted>Plik aktualizacji musi zmieścić się w pamięci modułu: XIAO ESP32-C6 do 1600 KB, ESP32-C6-DevKitC-1 i ESP32-C5 do 3392 KB. "
               "Bramka nie wie, jaką płytkę ma dostawca; za duży plik dostawca odrzuci (opis na jego konsoli: <code>otap status</code>).</p>"
               "<form method=post onsubmit=\"return confirm('Odłączyć dostawcę? Bramka usunie z modułu swoją sieć Matter; ponowne użycie wymaga "
               "parowania.')\">");

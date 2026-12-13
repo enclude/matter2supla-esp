@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Matter2Supla - dostawca aktualizacji OTA urządzeń Matter na osobnym ESP32-C6 (plan: docs/dla-programistow/ota-urzadzen.md;
-// wariant testowy na ESP32-C5: sdkconfig.overlay.c5).
+// Matter2Supla - dostawca aktualizacji OTA urządzeń Matter na osobnym ESP32-C6 albo ESP32-C5 (plan: docs/dla-programistow/ota-urzadzen.md;
+// wariant ESP32-C5: sdkconfig.overlay.c5).
 // Zwykłe urządzenie Matter na Wi-Fi: parowanie przez Bluetooth (kod na konsoli), potem klaster OTA Software Update Provider
 // (0x0029) na endpoincie 0. Węzeł, model danych, parowanie, Wi-Fi, ogłaszanie w sieci (DNS-SD) i ACL - gotowe z ESP-Matter.
 

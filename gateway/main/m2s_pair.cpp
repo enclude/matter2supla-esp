@@ -433,7 +433,7 @@ static bool provider_profile() { return strcmp(g_profile, "otaprovider") == 0; }
 
 const char* pair_profile() { return g_profile; }
 
-// ---- dostawca OTA (moduł ESP32-C6, ota-provider/) ---------------------------------------------------------------------------
+// ---- dostawca OTA (moduł ESP32-C5 albo ESP32-C6, ota-provider/) ---------------------------------------------------------------------------
 // Dostawca ma testowy certyfikat urządzenia z connectedhomeip (PAA „Matter Test PAA”), którego nie ma w rejestrze DCL MainNet, więc
 // zwykła kontrola atestacji go odrzuca (kPaaNotFound). Tylko przy profilu "otaprovider", wybranym świadomie przez użytkownika, delegat
 // atestacji przepuszcza błąd, gdy BasicInformation urządzenia podaje VID/PID dostawcy (0xFFF1/0x8000). Testowego PAA nie dodajemy do

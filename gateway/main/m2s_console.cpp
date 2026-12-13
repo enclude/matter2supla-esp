@@ -34,7 +34,7 @@ using namespace esp_matter;
 
 static esp_err_t cmd_pair(int argc, char** argv) {
   if (argc < 2) {
-    printf("uzycie: m2s pair <MT:kod|11 cyfr> [auto|cover2|grillplats|relay|light|rgb|none|otaprovider] [group <numer>] [replace <wezel>]   (cover2 = dwa przekazniki jako roleta gora/dol; none = bez kanalu, na zapas; otaprovider = dostawca aktualizacji ESP32-C6; group = do grupy swiatel; replace = zamiana urzadzenia)\n");
+    printf("uzycie: m2s pair <MT:kod|11 cyfr> [auto|cover2|grillplats|relay|light|rgb|none|otaprovider] [group <numer>] [replace <wezel>]   (cover2 = dwa przekazniki jako roleta gora/dol; none = bez kanalu, na zapas; otaprovider = dostawca aktualizacji ESP32-C5/C6; group = do grupy swiatel; replace = zamiana urzadzenia)\n");
     return ESP_ERR_INVALID_ARG;
   }
   // m2s pair <kod> [profil] [group <numer grupy>] [replace <węzeł>]
@@ -277,7 +277,7 @@ static esp_err_t cmd_rule(int argc, char** argv) {
   return ESP_OK;
 }
 
-// m2s ota list|check|start <węzeł>|status|stop|forget: aktualizacje firmware urządzeń przez dostawcę OTA (moduł ESP32-C6).
+// m2s ota list|check|start <węzeł>|status|stop|forget: aktualizacje firmware urządzeń przez dostawcę OTA (moduł ESP32-C5 albo ESP32-C6).
 static esp_err_t cmd_ota(int argc, char** argv) {
   const char* sub = argc >= 2 ? argv[1] : "status";
   if (strcmp(sub, "list") == 0) {

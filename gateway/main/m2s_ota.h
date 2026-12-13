@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Zjawa.IT - Jarosław Zjawiński <kontakt@zjawa.it>
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// Aktualizacje firmware sparowanych urządzeń Matter przez osobny moduł ESP32-C6 będący dostawcą OTA (ota-provider/). Plan i opis
+// Aktualizacje firmware sparowanych urządzeń Matter przez osobny moduł ESP32-C5 albo ESP32-C6 będący dostawcą OTA (ota-provider/). Plan i opis
 // działania: docs/dla-programistow/ota-urzadzen.md.
 //
 // Bramka zostaje samym kontrolerem: paruje dostawcę (m2s_pair, profil "otaprovider"), zapisuje na nim ACL dla urządzeń, sprawdza

@@ -1577,7 +1577,7 @@ int ota_request_start(uint64_t node, char* msg, size_t size) {
   Lock lock;
   const Provider& p = S->prov;
   if (p.node == 0) {
-    snprintf(msg, size, "Brak dostawcy OTA. Sparuj moduł ESP32-C6 z programem dostawcy na stronie Aktualizacje urządzeń.");
+    snprintf(msg, size, "Brak dostawcy OTA. Sparuj moduł ESP32-C5 albo ESP32-C6 z programem dostawcy na stronie Aktualizacje urządzeń.");
     return -1;
   }
   if (node == 0 || node == p.node) {
