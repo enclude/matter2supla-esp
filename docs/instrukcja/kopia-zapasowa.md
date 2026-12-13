@@ -27,6 +27,7 @@ Zasady:
 
 - **Stara i nowa bramka nie mogą działać jednocześnie.** Miałyby tę samą tożsamość w Matter, Thread i SUPLA.
 - **Sieci Thread nie twórz przed odtworzeniem.** Po kliknięciu „Utwórz sieć Thread” import jest już zablokowany.
+- Połączenie świeżej bramki z siecią Wi-Fi przed odtworzeniem nie blokuje importu (blokują go tylko sieć Thread i sparowane urządzenia). Można więc ustawić Wi-Fi w panelu w punkcie dostępowym albo z [konsoli](../informacje/konsola.md) przez USB (`matter esp m2s passwd <hasło>`, `matter esp wifi connect <sieć> <hasło>`) i wysłać plik na `/kopia` pod adresem z sieci domowej.
 - Plik uszkodzony, ucięty albo pochodzący z nowszego firmware bramka odrzuca i nic nie zmienia.
 - Odtworzenie wymaga działającego radia: w trybie ratunkowym panel nie jest dostępny.
 
@@ -42,11 +43,13 @@ Pod adresem <https://matter2supla-esp.zjawa.tech/file> (bez odnośnika na stroni
 - **Czego nie można:** dodawać reguł i kanałów, usuwać kanałów ani zmieniać ich kolejności, zmieniać danych Matter i Thread. Są tylko w widoku surowym.
 - „Pobierz zmieniony plik” zapisuje plik z dopiskiem `-zmieniony` w nazwie i nową sumą SHA-256. Wpisy, których edytor nie zmienia, trafiają do pliku bajt w bajt, w tej samej kolejności; plik pobrany bez zmian jest identyczny z wczytanym.
 - Plik uszkodzony (zła suma albo struktura) strona tylko pokazuje, bez edycji i zapisu. Plik z firmware nowszego niż znane edytorowi ma tylko widok surowy.
-- Zmieniony plik odtwarza się jak każdą kopię (wyżej), czyli tylko na świeżo zainstalowanej bramce.
+- Zmieniony plik odtwarza się jak każdą kopię (wyżej), czyli tylko na świeżo zainstalowanej bramce. Po odtworzeniu sprawdź w panelu, czy zmiany są widoczne.
 
 Kod: `webflasher/site/file.html` i `file.js` (stała `KNOWN_FIRMWARE` i opis, co sprawdzić po zmianie zapisu w NVS).
 
-Stan sprawdzenia (13.12.2026): logika pliku sprawdzona w Node na prawdziwej kopii z bramki testowej (suma, plik zapisany bez zmian identyczny z oryginałem, poprawna suma i struktura po zmianie nazwy kanału i progu reguły progowej, odrzucanie wartości spoza zakresu i plików uszkodzonych), a strona w Chromium (wczytanie, zmiana nazwy, pobranie; strona po wczytaniu pliku nie wysyła żadnych żądań poza plikami kroju pisma). **Niesprawdzone:** odtworzenie zmienionego pliku na bramce (bramka testowa ma sieć Thread, więc odtworzenie jest zablokowane), reguły progowe i reguły powiadomień z prawdziwej kopii (kopia testowa ich nie ma; sprawdzone na rekordach zbudowanych według układu z firmware).
+Stan sprawdzenia (13.12.2026): logika pliku sprawdzona w Node na prawdziwej kopii z bramki testowej (suma, plik zapisany bez zmian identyczny z oryginałem, poprawna suma i struktura po zmianie nazwy kanału i progu reguły progowej, odrzucanie wartości spoza zakresu i plików uszkodzonych), a strona w Chromium (wczytanie, zmiana nazwy, pobranie; strona po wczytaniu pliku nie wysyła żadnych żądań poza plikami kroju pisma).
+
+**Odtworzenie zmienionego pliku na bramce sprawdzone 13.12.2026** (bramka testowa XIAO ESP32-S3, firmware 0.1.28-24-g5f3f79f: 16 kanałów, 15 urządzeń Matter, 2 grupy świateł, 4 piloty, reguła czujnika, moduł aktualizacji urządzeń). W stronie `/file` w Chromium zmieniono nazwę kanału wirtualnego, nazwę kanału gniazdka, nadano nazwę kanałowi bez nazwy (nowy wpis `cn4` na końcu pliku), nadano nazwę pilotowi (zmiana rekordu w blobie `remotes`) i wyłączono regułę czujnika. Plik z edytora odtworzono na wymazanej bramce (177 wpisów). Wszystkie pięć zmian było widać w panelu i w danych diagnostycznych, a reszta się nie zmieniła: Wi-Fi, SUPLA (rejestracja po 7-9 s od startu), 16 kanałów tego samego rodzaju, ta sama sieć Thread (kanał 14, bramka znów routerem z tym samym RLOC16), urządzenia online bez ponownego parowania, piloty połączone, moduł aktualizacji online z zapisanymi uprawnieniami. Potem bramkę wymazano jeszcze raz i odtworzono plik oryginalny: wróciły pierwotne nazwy i włączona reguła. **Niesprawdzone:** reguły progowe i reguły powiadomień z prawdziwej kopii (kopia testowa ich nie ma; sprawdzone na rekordach zbudowanych według układu z firmware), zmiana Wi-Fi, serwera i e-maila SUPLA w edytorze.
 
 ## Jak to działa
 
@@ -61,6 +64,8 @@ Pamięć: plik jest wysyłany i odbierany porcjami, bufory są w PSRAM; wolna pa
 Sprawdzone 10.12.2026 na jednej bramce (ESP32-S3-DevKitC-1 N16R8, radio na ESP32-C6, jedno gniazdko IKEA GRILLPLATS z licznikiem): pobranie kopii, wymazanie konfiguracji, odtworzenie z pliku. Po odtworzeniu (116 wpisów, ok. 1 s) bramka wróciła do Wi-Fi i SUPLA, została liderem sieci Thread, a gniazdko zgłosiło się po ok. 1,5 min i raportowało pomiary bez ponownego parowania. Pliki uszkodzony, ucięty, z nowszą wersją firmware i przypadkowy zostały odrzucone, a import na bramce z siecią Thread został odmówiony.
 
 Sprawdzone 11.12.2026: odtworzenie tej kopii (z firmware 0.1.21) na **innym egzemplarzu i innej płytce**, XIAO ESP32-S3 z radiem na XIAO ESP32-C6 (firmware 0.1.22), przy wyłączonej pierwotnej bramce. Plik wysłano przez sieć lokalną na bramkę bez sieci Thread i urządzeń. Po odtworzeniu (116 wpisów) bramka dostała z DHCP ten sam adres IP co przed odtworzeniem, została liderem sieci Thread po ok. 19 s, a gniazdko zgłosiło się po ok. 2 min 40 s i podało stan oraz pomiary bez ponownego parowania. Sterowania z SUPLA w tej próbie nie sprawdzano.
+
+Sprawdzone 13.12.2026 na bramce z wieloma urządzeniami (XIAO ESP32-S3, radio XIAO ESP32-C6, 16 kanałów, 15 urządzeń, 4 piloty, moduł aktualizacji urządzeń): dwa pełne cykle wymazania flash, wgrania firmware i odtworzenia (plik zmieniony w edytorze, potem oryginał). Świeża bramka wystawiła punkt dostępowy `Matter2Supla-XXXX`, nie miała sieci Thread i przyjęła plik przez sieć domową po ustawieniu Wi-Fi z konsoli. Odtworzenie trwało ok. 1,1 s. Po restarcie bramka miała ten sam adres IP, po 7-9 s była zarejestrowana w SUPLA, moduł aktualizacji był online po ok. 30 s, a urządzenia zasilane z sieci i piloty wróciły w ciągu ok. 5 min (trzy urządzenia offline już przed próbą zostały offline). Kopia pobrana zaraz po odtworzeniu różni się od wysłanej tylko wpisami, które bramka zmienia sama: liczniki i sesje Matter, własny certyfikat operacyjny bramki (odnawiany przy każdym starcie), liczniki Thread i ostatnie wartości czujników.
 
 Sprawdzone przez użytkownika (stan na 11.12.2026, bez zapisanych czasów i pomiarów):
 

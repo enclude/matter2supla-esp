@@ -10,7 +10,7 @@ Matter2Supla ESP to bramka między urządzeniami **Matter** (przez Thread i prze
 - Ma własny panel WWW: kanały, parowanie z kodu QR, akcje lokalne pilotów, czujników i progów pomiarów (np. mocy gniazdka), kanały wirtualne (przełącznik, ściemniacz, żarówka), powiadomienia na telefon (Pushover), mapa sieci Thread, dziennik, kopia zapasowa.
 - Sama sprawdza nowe wydania na GitHubie; aktualizację uruchamiasz jednym przyciskiem w panelu, bez kasowania ustawień.
 - Nowość, sprawdzona tylko częściowo (od wydania następnego po 0.1.28): [aktualizuje firmware urządzeń Matter](instrukcja/aktualizacje-urzadzen.md) przez osobny moduł ESP32-C6. Przeszły aktualizacje dwóch żarówek IKEA KAJPLATS E27 z modułem na próbnej płytce ESP32-C5; moduł na ESP32-C6 i urządzenia na baterii nie były jeszcze sprawdzane.
-- Plik kopii zapasowej można przejrzeć i poprawić w przeglądarce ([edytor kopii](instrukcja/kopia-zapasowa.md#podgląd-i-zmiana-pliku-w-przeglądarce)); odtworzenia zmienionego pliku na bramce jeszcze nie sprawdzano.
+- Plik kopii zapasowej można przejrzeć i poprawić w przeglądarce ([edytor kopii](instrukcja/kopia-zapasowa.md#podgląd-i-zmiana-pliku-w-przeglądarce)); plik zmieniony w edytorze odtworzył się na bramce testowej ze zmianami i bez ponownego parowania urządzeń.
 
 ![Panel: urządzenia Matter](img/panel-matter.png)
 
