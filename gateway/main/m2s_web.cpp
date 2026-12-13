@@ -1823,15 +1823,32 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
       send(req, "<p>");
       send_escaped(req, j.message);
       send(req, "</p>");
+      snprintf(b, kB, "<p class=muted>Próba %d z %d.", j.attempt, j.attempts_max);
+      send(req, b);
+      if (j.prev_fail[0]) {
+        send(req, " Poprzednia nieudana: ");
+        send_escaped(req, j.prev_fail);
+      }
+      send(req, "</p>");
     }
     for (int i = 0; i < j.queued; i++) {
-      snprintf(b, kB, "<p class=muted>W kolejce: węzeł %llu</p>", (unsigned long long)j.queue[i]);
+      int len = snprintf(b, kB, "<p class=muted>W kolejce: węzeł %llu", (unsigned long long)j.queue[i]);
+      if (j.queue_attempt[i] > 1)
+        len += snprintf(b + len, kB - len, " (ponowienie, próba %u z %d)", (unsigned)j.queue_attempt[i], j.attempts_max);
+      if (j.queue_offline[i]) len += snprintf(b + len, kB - len, ": czeka, aż urządzenie będzie online (najwyżej 30 min)");
+      else if (j.queue_wait_s[i]) len += snprintf(b + len, kB - len, ": rusza za %lu s", (unsigned long)j.queue_wait_s[i]);
       send(req, b);
+      if (j.queue_prev_fail[i][0]) {
+        send(req, ". Poprzednia próba nieudana: ");
+        send_escaped(req, j.queue_prev_fail[i]);
+      }
+      send(req, "</p>");
     }
     send(req, "<form method=post>");
     send_csrf(req);
     send(req, "<input type=hidden name=action value=stop><button class=s2>Przerwij i wyczyść kolejkę</button></form>"
-              "<p class=muted>Strona odświeża się co 5 s. Limit całej aktualizacji to 60 minut. Urządzenie, które już pobiera plik, może dokończyć "
+              "<p class=muted>Strona odświeża się co 5 s. Limit jednej próby to 60 minut. Po przerwanym pobieraniu bramka sama ponawia "
+              "aktualizację (najwyżej 3 próby, ponowienie na końcu kolejki). Urządzenie, które już pobiera plik, może dokończyć "
               "aktualizację mimo przerwania w bramce.</p></div>");
   }
 
@@ -1919,8 +1936,10 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
     for (int i = 0; i < hn; i++) {
       const OtaHistory& h = x->hist[i];
       escape_to(x->esc, sizeof(x->esc), h.name);
-      snprintf(b, kB, "<tr><td>%s<br><small>węzeł %llu, %lu min temu, trwała %lu min</small></td><td class=%s>", x->esc, (unsigned long long)h.node,
-               (unsigned long)(h.ago_s / 60), (unsigned long)(h.took_s / 60), h.ok ? "ok" : "err");
+      char tries[24] = "";
+      if (h.attempts > 1) snprintf(tries, sizeof(tries), ", prób: %u", (unsigned)h.attempts);
+      snprintf(b, kB, "<tr><td>%s<br><small>węzeł %llu, %lu min temu, trwała %lu min%s</small></td><td class=%s>", x->esc, (unsigned long long)h.node,
+               (unsigned long)(h.ago_s / 60), (unsigned long)(h.took_s / 60), tries, h.ok ? "ok" : "err");
       send(req, b);
       send_escaped(req, h.message);
       send(req, "</td></tr>");
@@ -1958,10 +1977,7 @@ static esp_err_t otad_post(httpd_req_t* req, const Supla::EspIdfWebServer::Custo
     const int r = ota_request_start(strtoull(value, nullptr, 10), msg, sizeof(msg));
     otad_set(r != 0, msg);
   } else if (strcmp(action, "stop") == 0) {
-    OtaJobStatus js;
-    ota_job_status(&js);
-    ota_request_stop();
-    if (js.state == kJobIdle && js.queued == 0) otad_set(true, "Żadna aktualizacja nie trwa.");
+    if (!ota_request_stop()) otad_set(true, "Żadna aktualizacja nie trwa.");
     else otad_set(false, "Aktualizacja przerwana, kolejka wyczyszczona.");
   }
   httpd_resp_set_status(req, "303 See Other");

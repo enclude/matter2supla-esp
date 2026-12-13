@@ -59,7 +59,16 @@ constexpr int64_t kCommandLimitUs = 90 * kSec;       // odpowiedź na polecenie 
 // Powrót do Idle bez wgrania nie kończy od razu: urządzenie po nieudanym zapytaniu (np. nieaktualna sesja z dostawcą po jego
 // restarcie) samo pyta ponownie po kilku sekundach i zaczyna pobieranie. Sprawdzone na KAJPLATS 13.12.2026.
 constexpr int64_t kIdleGraceUs = 2 * 60 * kSec;
+// Ponawianie po przejściowej porażce (przerwane pobieranie, DownloadError, TimeOut, restart urządzenia w trakcie, brak
+// połączenia). Ponowienie idzie na koniec kolejki, więc nie blokuje innych zleceń; przerwa liczona od zakończenia próby, a przed
+// nią bramka i tak czekała 2 min (kIdleGraceUs), czy urządzenie nie ponowi samo.
+constexpr int kAttemptsMax = 3;
+constexpr int64_t kRetryDelayUs = 60 * kSec;
+constexpr int64_t kOfflineWaitUs = 30 * 60 * kSec;   // zlecenie urządzenia offline czeka na powrót najwyżej tyle
+constexpr int64_t kOfflineFailUs = 5 * 60 * kSec;    // urządzenie offline tyle w trakcie zapytania/pobierania = próba przerwana
+constexpr int64_t kOrderLimitUs = 3 * 60 * 60 * kSec;  // całe zlecenie ze wszystkimi próbami i czekaniem
 constexpr int kQueueMax = 8;
+constexpr int kLinksMax = 48;
 constexpr int kHistoryMax = 8;
 constexpr int kModelsMax = 16;
 constexpr int kVersionsMax = 4;    // szczegóły najwyżej tylu najnowszych wersji modelu
@@ -135,6 +144,27 @@ struct Job {
   char error[120];
   int64_t idle_since_us;  // Idle po aktywności, przed zakończeniem (0 = nie)
   char idle_msg[200];     // komunikat porażki, jeśli urządzenie nie wróci do pracy
+  bool idle_transient;    // ta porażka pozwala na ponowienie
+  int attempt;            // numer próby (1..kAttemptsMax)
+  int64_t order_us;       // początek zlecenia (pierwszej próby)
+  char prev_fail[120];    // powód porażki poprzedniej próby
+};
+
+// Wpis kolejki: nowe zlecenie albo ponowienie.
+struct QEntry {
+  uint64_t node;
+  uint8_t attempt;          // numer próby, którą zacznie
+  int64_t not_before_us;    // przerwa przed ponowieniem
+  int64_t order_us;         // początek zlecenia
+  int64_t offline_since_us; // od kiedy wpis czeka na urządzenie offline (0 = nie czeka)
+  char prev_fail[120];
+};
+
+// Stan online urządzeń zgłaszany przez m2s_supla (brak wpisu = nieznany, traktowany jak online).
+struct Link {
+  uint64_t node;
+  bool online;
+  int64_t since_us;
 };
 
 struct History {
@@ -144,6 +174,7 @@ struct History {
   bool ok;
   int64_t end_us;
   uint32_t took_s;
+  uint8_t attempts;
   char message[120];
 };
 
@@ -164,8 +195,9 @@ struct State {
   Kill kill[kKillMax];
   Provider prov;
   Job job;
-  uint64_t queue[kQueueMax];
+  QEntry queue[kQueueMax];
   int queued;
+  Link links[kLinksMax];
   bool stop_requested;
   History hist[kHistoryMax];
   int hist_count;
@@ -698,31 +730,83 @@ void set_state(uint8_t state) {
   S->job.state_us = now_us();
 }
 
-void job_finish(bool ok, const char* message) {
-  Job& j = S->job;
-  if (!job_active()) return;
-  const uint64_t node = j.node;
-  if (j.sub_active && j.sub_id != 0) kill_later(node, j.sub_id);
-  // Wpis do historii (najnowszy na początku).
+// Urządzenie offline od (0 = online albo nieznany).
+int64_t offline_since(uint64_t node) {
+  for (const Link& l : S->links)
+    if (l.node == node) return l.online ? 0 : l.since_us;
+  return 0;
+}
+
+void history_add(uint64_t node, const char* name, uint32_t from, uint32_t to, bool ok, int64_t order_us, int attempts, const char* message) {
   memmove(&S->hist[1], &S->hist[0], sizeof(History) * (kHistoryMax - 1));
   if (S->hist_count < kHistoryMax) S->hist_count++;
   History& h = S->hist[0];
   h = History{};
   h.node = node;
-  copy_text(h.name, sizeof(h.name), j.name);
-  h.from = j.from;
-  h.to = ok ? j.read_version : 0;
+  copy_text(h.name, sizeof(h.name), name);
+  h.from = from;
+  h.to = to;
   h.ok = ok;
   h.end_us = now_us();
-  h.took_s = static_cast<uint32_t>((h.end_us - j.start_us) / kSec);
+  h.took_s = static_cast<uint32_t>((h.end_us - order_us) / kSec);
+  h.attempts = static_cast<uint8_t>(attempts);
   copy_text(h.message, sizeof(h.message), message);
-  if (ok) ESP_LOGI(TAG, "aktualizacja węzła %llu (%s) zakończona: wersja %lu -> %lu, %lu s", (unsigned long long)node, j.name,
-                   (unsigned long)j.from, (unsigned long)j.read_version, (unsigned long)h.took_s);
-  else ESP_LOGW(TAG, "aktualizacja węzła %llu (%s) nieudana: %s", (unsigned long long)node, j.name, message);
-  char text[200];
-  snprintf(text, sizeof(text), ok ? "Aktualizacja urządzenia %s (węzeł %llu) zakończona: %s" : "Aktualizacja urządzenia %s (węzeł %llu) nieudana: %s",
-           j.name, (unsigned long long)node, message);
+}
+
+void notify_result(bool ok, uint64_t node, const char* name, int attempts, const char* message) {
+  char text[240];
+  char tries[24] = "";
+  if (attempts > 1) snprintf(tries, sizeof(tries), " (prób: %d)", attempts);
+  snprintf(text, sizeof(text), ok ? "Aktualizacja urządzenia %s (węzeł %llu) zakończona%s: %s" : "Aktualizacja urządzenia %s (węzeł %llu) nieudana%s: %s",
+           name, (unsigned long long)node, tries, message);
   notify_on_device_update(text);
+}
+
+enum Retry : uint8_t {
+  kNoRetry = 0,      // porażka trwała (brak pliku, NotAvailable, brak dostawcy, przerwanie przez użytkownika, limity)
+  kRetry = 1,        // przejściowa: następna próba
+  kRetryOffline = 2  // urządzenie nieosiągalne przed rozpoczęciem: czekanie na powrót online bez zużywania próby
+};
+
+// Koniec próby. Przejściowa porażka nie trafia do historii ani do powiadomień: zlecenie wraca na koniec kolejki z kolejnym
+// numerem próby. Wynik końcowy (sukces, porażka trwała albo ostatnia próba) - jeden wpis historii z liczbą prób.
+void job_finish(bool ok, const char* message, Retry retry = kNoRetry) {
+  Job& j = S->job;
+  if (!job_active()) return;
+  const uint64_t node = j.node;
+  if (j.sub_active && j.sub_id != 0) kill_later(node, j.sub_id);
+  // Bez czekania (i bez zużywania próby) tylko wtedy, gdy bramka wie, że urządzenie jest offline; urządzenie „online”, które
+  // nie odbiera poleceń, zużywa próbę (inaczej ponawianie nie miałoby końca).
+  if (retry == kRetryOffline && offline_since(node) == 0) retry = kRetry;
+  if (!ok && retry != kNoRetry) {
+    const int next = retry == kRetryOffline ? j.attempt : j.attempt + 1;
+    const bool in_time = now_us() - j.order_us < kOrderLimitUs;
+    if (next <= kAttemptsMax && in_time && S->queued < kQueueMax) {
+      QEntry& q = S->queue[S->queued++];
+      q = QEntry{};
+      q.node = node;
+      q.attempt = static_cast<uint8_t>(next);
+      q.not_before_us = now_us() + kRetryDelayUs;
+      q.order_us = j.order_us;
+      copy_text(q.prev_fail, sizeof(q.prev_fail), message);
+      ESP_LOGW(TAG, "aktualizacja węzła %llu (%s), próba %d z %d nieudana: %s Następna: %s", (unsigned long long)node, j.name, j.attempt, kAttemptsMax, message,
+               retry == kRetryOffline ? "gdy urządzenie będzie osiągalne" : "na końcu kolejki");
+      j.state = kJobIdle;
+      j.node = 0;
+      j.gen++;
+      return;
+    }
+  }
+  char final_msg[160];
+  if (!ok && j.attempt > 1) snprintf(final_msg, sizeof(final_msg), "%s (próba %d z %d)", message, j.attempt, kAttemptsMax);
+  else copy_text(final_msg, sizeof(final_msg), message);
+  message = final_msg;
+  // Wpis do historii (najnowszy na początku).
+  history_add(node, j.name, j.from, ok ? j.read_version : 0, ok, j.order_us, j.attempt, message);
+  if (ok) ESP_LOGI(TAG, "aktualizacja węzła %llu (%s) zakończona: wersja %lu -> %lu, %lu s, prób %d", (unsigned long long)node, j.name,
+                   (unsigned long)j.from, (unsigned long)j.read_version, (unsigned long)S->hist[0].took_s, j.attempt);
+  else ESP_LOGW(TAG, "aktualizacja węzła %llu (%s) nieudana: %s", (unsigned long long)node, j.name, message);
+  notify_result(ok, node, j.name, j.attempt, message);
   j.state = kJobIdle;
   j.node = 0;
   j.gen++;
@@ -778,6 +862,9 @@ void job_update_state(int state) {
         else snprintf(msg, sizeof(msg), "Urządzenie zakończyło aktualizację bez wgrania (powód %d: %s).", j.last_reason,
                       j.last_reason == 2 ? "błąd" : j.last_reason == 3 ? "przekroczony czas" : j.last_reason == 4 ? "opóźnione przez dostawcę" : "nieznany");
         copy_text(j.idle_msg, sizeof(j.idle_msg), msg);
+        // Przejściowe: błąd pobierania, restart urządzenia w trakcie, powód Failure albo TimeOut. Trwałe: Success bez pobierania
+        // (dostawca odpowiedział NotAvailable: brak pliku albo nowszej wersji) i DelayByProvider (dostawca nie zdobył pliku).
+        j.idle_transient = j.error[0] || j.saw_download || j.last_reason == 2 || j.last_reason == 3;
         j.idle_since_us = now_us();
         set_message("Urządzenie przerwało próbę; bramka czeka 2 minuty, czy zacznie ponownie samo.");
       }
@@ -970,7 +1057,7 @@ void announce_failed(uint32_t gen, const char* why) {
   }
   char msg[160];
   snprintf(msg, sizeof(msg), "Urządzenie nie odebrało wskazania dostawcy (%s). Sprawdź, czy jest online.", why);
-  job_finish(false, msg);
+  job_finish(false, msg, kRetryOffline);  // chwilowy brak połączenia: czekanie na urządzenie, bez zużywania próby
 }
 
 // Wątek Matter: AnnounceOTAProvider (klaster 0x002A, polecenie 0x00) na endpoint 0 urządzenia.
@@ -1070,12 +1157,15 @@ void job_announce() {
 }
 
 // Wątek Matter: początek aktualizacji z kolejki.
-void job_begin(uint64_t node) {
+void job_begin(uint64_t node, int attempt, int64_t order_us, const char* prev_fail) {
   Job& j = S->job;
   const uint32_t gen = j.gen + 1;
   j = Job{};
   j.gen = gen;
   j.node = node;
+  j.attempt = attempt;
+  j.order_us = order_us;
+  copy_text(j.prev_fail, sizeof(j.prev_fail), prev_fail);
   j.update_state = -1;
   j.progress = -1;
   j.last_reason = -1;
@@ -1096,7 +1186,8 @@ void job_begin(uint64_t node) {
     bool newer = false;
     if (const DclVer* v = best_version(*m, j.from, &newer)) j.target = v->version;
   }
-  ESP_LOGI(TAG, "aktualizacja węzła %llu (%s): wersja %lu%s", (unsigned long long)node, j.name, (unsigned long)j.from, j.lit ? ", urządzenie LIT" : "");
+  ESP_LOGI(TAG, "aktualizacja węzła %llu (%s): wersja %lu%s, próba %d z %d", (unsigned long long)node, j.name, (unsigned long)j.from,
+           j.lit ? ", urządzenie LIT" : "", attempt, kAttemptsMax);
   const Provider& p = S->prov;
   if (p.node == 0 || !p.online || p.acl != kAclOk) {
     job_finish(false, p.node == 0 ? "Brak dostawcy OTA." : !p.online ? "Dostawca OTA jest offline." : "Dostawca OTA nie ma zapisanych uprawnień dla urządzeń (ACL).");
@@ -1120,11 +1211,34 @@ void job_tick() {
     if (job_active()) job_finish(false, "Przerwane w bramce. Urządzenie, które już pobiera plik, może dokończyć aktualizację samo.");
   }
   if (!job_active()) {
-    if (S->queued == 0) return;
-    const uint64_t node = S->queue[0];
-    memmove(&S->queue[0], &S->queue[1], sizeof(uint64_t) * (kQueueMax - 1));
-    S->queued--;
-    job_begin(node);
+    // Pierwszy wpis, który może ruszyć: po przerwie przed ponowieniem i z urządzeniem online (albo o nieznanym stanie). Wpisy
+    // czekające na urządzenie offline nie blokują następnych.
+    for (int i = 0; i < S->queued; i++) {
+      QEntry& q = S->queue[i];
+      const bool offline = offline_since(q.node) != 0;
+      if (offline && q.offline_since_us == 0) q.offline_since_us = now;
+      if (!offline) q.offline_since_us = 0;
+      const bool expired = (q.offline_since_us && now - q.offline_since_us > kOfflineWaitUs) || now - q.order_us > kOrderLimitUs;
+      if (!expired && (offline || now < q.not_before_us)) continue;
+      const QEntry e = q;
+      memmove(&S->queue[i], &S->queue[i + 1], sizeof(QEntry) * (kQueueMax - 1 - i));
+      S->queued--;
+      if (expired) {  // wynik końcowy bez kolejnej próby
+        char name[64], msg[200];
+        device_name(e.node, name, sizeof(name));
+        DevOta o = {};
+        const uint32_t from = devinfo_ota(e.node, &o) && (o.flags & kDevOtaVersion) ? o.version : 0;
+        if (e.prev_fail[0]) snprintf(msg, sizeof(msg), "Urządzenie było offline przez 30 minut, nie ponowiono. Poprzednia próba: %s", e.prev_fail);
+        else snprintf(msg, sizeof(msg), "Urządzenie było offline przez 30 minut od zlecenia.");
+        const int attempts = e.attempt - 1;  // próby rozpoczęte i policzone
+        ESP_LOGW(TAG, "aktualizacja węzła %llu (%s) nieudana: %s", (unsigned long long)e.node, name, msg);
+        history_add(e.node, name, from, 0, false, e.order_us, attempts, msg);
+        notify_result(false, e.node, name, attempts, msg);
+        return;
+      }
+      job_begin(e.node, e.attempt, e.order_us, e.prev_fail);
+      return;
+    }
     return;
   }
   if (now - j.start_us > kJobLimitUs) {
@@ -1142,15 +1256,22 @@ void job_tick() {
     case kJobWaitQuery:
       if (!j.saw_active && now - j.state_us > kQueryLimitUs) {
         job_finish(false, "Urządzenie nie zapytało dostawcy w ciągu 10 minut. Sprawdź, czy dostawca jest online i czy urządzenie ma dostęp "
-                          "do sieci Wi-Fi (urządzenia Thread przez router graniczny bramki).");
+                          "do sieci Wi-Fi (urządzenia Thread przez router graniczny bramki).", kRetry);
         return;
       }
       break;
     case kJobRunning:
+      if (const int64_t off = offline_since(j.node); off && !j.saw_applying && now - off > kOfflineFailUs) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "Urządzenie zniknęło z sieci w trakcie aktualizacji (%s, %d%%) i nie wróciło przez 5 minut.",
+                 ota_update_state_name(j.update_state), j.progress);
+        job_finish(false, msg, kRetry);
+        return;
+      }
       if (j.idle_since_us && now - j.idle_since_us > kIdleGraceUs) {
         char msg[200];
         copy_text(msg, sizeof(msg), j.idle_msg);
-        job_finish(false, msg);
+        job_finish(false, msg, j.idle_transient ? kRetry : kNoRetry);
         return;
       }
       break;
@@ -1470,7 +1591,7 @@ int ota_request_start(uint64_t node, char* msg, size_t size) {
     return -1;
   }
   for (int i = 0; i < S->queued; i++)
-    if (S->queue[i] == node) {
+    if (S->queue[i].node == node) {
       snprintf(msg, size, "Węzeł %llu już czeka w kolejce.", (unsigned long long)node);
       return -1;
     }
@@ -1478,17 +1599,24 @@ int ota_request_start(uint64_t node, char* msg, size_t size) {
     snprintf(msg, size, "Kolejka aktualizacji jest pełna (%d).", kQueueMax);
     return -1;
   }
-  S->queue[S->queued++] = node;
-  if (job_active() || S->queued > 1) snprintf(msg, size, "Węzeł %llu czeka w kolejce (pozycja %d). Naraz trwa jedna aktualizacja.", (unsigned long long)node, S->queued);
+  QEntry& q = S->queue[S->queued++];
+  q = QEntry{};
+  q.node = node;
+  q.attempt = 1;
+  q.order_us = now_us();
+  if (offline_since(node) != 0)
+    snprintf(msg, size, "Węzeł %llu jest offline: zlecenie czeka w kolejce, aż urządzenie wróci (najwyżej 30 minut).", (unsigned long long)node);
+  else if (job_active() || S->queued > 1) snprintf(msg, size, "Węzeł %llu czeka w kolejce (pozycja %d). Naraz trwa jedna aktualizacja.", (unsigned long long)node, S->queued);
   else snprintf(msg, size, "Aktualizacja węzła %llu rozpoczęta.", (unsigned long long)node);
   ESP_LOGI(TAG, "zlecono aktualizację węzła %llu", (unsigned long long)node);
   return 0;
 }
 
-void ota_request_stop() {
-  if (!S) return;
+bool ota_request_stop() {
+  if (!S) return false;
   Lock lock;
   S->stop_requested = true;
+  return job_active() || S->queued > 0;
 }
 
 void ota_job_status(OtaJobStatus* out) {
@@ -1500,8 +1628,19 @@ void ota_job_status(OtaJobStatus* out) {
   const Job& j = S->job;
   out->state = j.state;
   out->queued = S->queued;
-  for (int i = 0; i < S->queued && i < 8; i++) out->queue[i] = S->queue[i];
+  out->attempts_max = kAttemptsMax;
+  const int64_t now = now_us();
+  for (int i = 0; i < S->queued && i < 8; i++) {
+    const QEntry& q = S->queue[i];
+    out->queue[i] = q.node;
+    out->queue_attempt[i] = q.attempt;
+    out->queue_offline[i] = offline_since(q.node) != 0;
+    out->queue_wait_s[i] = q.not_before_us > now ? static_cast<uint32_t>((q.not_before_us - now) / kSec) + 1 : 0;
+    copy_text(out->queue_prev_fail[i], sizeof(out->queue_prev_fail[i]), q.prev_fail);
+  }
   if (j.state == kJobIdle) return;
+  out->attempt = j.attempt;
+  copy_text(out->prev_fail, sizeof(out->prev_fail), j.prev_fail);
   out->node = j.node;
   copy_text(out->name, sizeof(out->name), j.name);
   out->from = j.from;
@@ -1527,6 +1666,7 @@ int ota_history(OtaHistory* out, int max) {
     o.ok = h.ok;
     o.ago_s = static_cast<uint32_t>((now - h.end_us) / kSec);
     o.took_s = h.took_s;
+    o.attempts = h.attempts;
     copy_text(o.message, sizeof(o.message), h.message);
   }
   return n;
@@ -1622,22 +1762,30 @@ void ota_diag(void (*out)(void*, const char*), void* ctx) {
              (unsigned long long)j.node, j.name, (unsigned)j.state, (unsigned long)j.from, (unsigned long)j.target, ota_update_state_name(j.update_state),
              j.progress, (unsigned long)j.elapsed_s, j.message);
     out(ctx, line);
+    snprintf(line, size, "próba %d z %d%s%s\n", j.attempt, j.attempts_max, j.prev_fail[0] ? ", poprzednia nieudana: " : "", j.prev_fail);
+    out(ctx, line);
   } else {
     out(ctx, "bieżąca aktualizacja: brak\n");
   }
   for (int i = 0; i < j.queued; i++) {
-    snprintf(line, size, "w kolejce: węzeł %llu\n", (unsigned long long)j.queue[i]);
+    int len = snprintf(line, size, "w kolejce: węzeł %llu", (unsigned long long)j.queue[i]);
+    if (j.queue_attempt[i] > 1) len += snprintf(line + len, size - len, ", ponowienie: próba %u z %d", (unsigned)j.queue_attempt[i], j.attempts_max);
+    if (j.queue_offline[i]) len += snprintf(line + len, size - len, ", czeka, aż urządzenie będzie online");
+    else if (j.queue_wait_s[i]) len += snprintf(line + len, size - len, ", za %lu s", (unsigned long)j.queue_wait_s[i]);
+    if (j.queue_prev_fail[i][0]) len += snprintf(line + len, size - len, "; poprzednia nieudana: %s", j.queue_prev_fail[i]);
+    if (len >= (int)size - 1) len = size - 2;
+    snprintf(line + len, size - len, "\n");
     out(ctx, line);
   }
   const int hn = ota_history(x->hist, kHistoryMax);
   for (int i = 0; i < hn; i++) {
     const OtaHistory& h = x->hist[i];
     if (h.ok)
-      snprintf(line, size, "udana: węzeł %llu (%s), wersja %lu -> %lu, trwała %lu s, %lu s temu: %s\n", (unsigned long long)h.node, h.name,
-               (unsigned long)h.from, (unsigned long)h.to, (unsigned long)h.took_s, (unsigned long)h.ago_s, h.message);
+      snprintf(line, size, "udana: węzeł %llu (%s), wersja %lu -> %lu, prób %u, trwała %lu s, %lu s temu: %s\n", (unsigned long long)h.node, h.name,
+               (unsigned long)h.from, (unsigned long)h.to, (unsigned)h.attempts, (unsigned long)h.took_s, (unsigned long)h.ago_s, h.message);
     else
-      snprintf(line, size, "nieudana: węzeł %llu (%s), wersja %lu, trwała %lu s, %lu s temu: %s\n", (unsigned long long)h.node, h.name,
-               (unsigned long)h.from, (unsigned long)h.took_s, (unsigned long)h.ago_s, h.message);
+      snprintf(line, size, "nieudana: węzeł %llu (%s), wersja %lu, prób %u, trwała %lu s, %lu s temu: %s\n", (unsigned long long)h.node, h.name,
+               (unsigned long)h.from, (unsigned)h.attempts, (unsigned long)h.took_s, (unsigned long)h.ago_s, h.message);
     out(ctx, line);
   }
   const uint32_t age = ota_dcl_age_s();
@@ -1683,6 +1831,20 @@ void ota_on_activity(uint64_t node) {
   } else if (!j.sub_active && !j.sub_requested) {
     job_subscribe();  // urządzenie nie śpi: dobry moment na wznowienie subskrypcji postępu
   }
+}
+
+void ota_on_online(uint64_t node, bool online) {
+  if (!S || node == 0) return;
+  {
+    Lock lock;
+    int slot = -1;
+    for (int i = 0; i < kLinksMax && slot < 0; i++)
+      if (S->links[i].node == node) slot = i;
+    for (int i = 0; i < kLinksMax && slot < 0; i++)
+      if (S->links[i].node == 0) slot = i;
+    if (slot >= 0 && (S->links[slot].node != node || S->links[slot].online != online)) S->links[slot] = Link{node, online, now_us()};
+  }
+  if (online) ota_on_activity(node);
 }
 
 void ota_on_battery(uint64_t node, int percent) {

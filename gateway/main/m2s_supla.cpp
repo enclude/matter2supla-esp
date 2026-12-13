@@ -2259,7 +2259,7 @@ static void OnOnline(uint64_t node, bool online) {
   remote_on_online(node, online);
   notify_on_online(node, online);
   if (online) devinfo_request(node);  // marka i model (raz na start bramki; odczyt w osobnym zadaniu)
-  if (online) ota_on_activity(node);
+  ota_on_online(node, online);  // także budzenie aktualizacji urządzenia LIT (ota_on_activity)
   for (int i = 0; i < g_count; i++) {
     if (g_lights[i]) {   // światło (też grupa): stan online liczony per członek
       g_lights[i]->setOnline(node, online);

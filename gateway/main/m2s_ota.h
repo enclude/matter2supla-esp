@@ -95,7 +95,7 @@ bool ota_device(uint64_t node, OtaDevice* out);
 // Zleca aktualizację węzła (kolejka, gdy trwa inna). 0 = przyjęte; -1 = odrzucone (powód w msg).
 int ota_request_start(uint64_t node, char* msg, size_t size);
 // Przerywa bieżącą aktualizację (bramka przestaje ją śledzić; urządzenie może ją dokończyć samo) i czyści kolejkę.
-void ota_request_stop();
+bool ota_request_stop();  // false = nic nie trwało ani nie czekało
 
 enum OtaJobState : uint8_t {
   kJobIdle = 0,
@@ -105,6 +105,7 @@ enum OtaJobState : uint8_t {
   kJobRunning = 4,     // zapytanie, pobieranie, wgrywanie
   kJobVerify = 5,      // urządzenie wgrywa i restartuje się: czekamy na nową wersję
 };
+// Duża (ok. 1,5 KB): trzymać w PSRAM, nie na stosie.
 struct OtaJobStatus {
   uint8_t state;       // OtaJobState
   uint64_t node;
@@ -114,7 +115,14 @@ struct OtaJobStatus {
   int progress;        // UpdateStateProgress 0-100 (-1 = brak)
   uint32_t elapsed_s;
   char message[160];   // co się dzieje / co zrobić
+  int attempt;         // numer próby bieżącego zlecenia (1..attempts_max)
+  int attempts_max;
+  char prev_fail[120]; // powód porażki poprzedniej próby ("" = pierwsza próba)
   uint64_t queue[8];
+  uint8_t queue_attempt[8];     // numer próby, którą zacznie wpis (1 = nowe zlecenie)
+  bool queue_offline[8];        // urządzenie offline: wpis czeka, aż wróci
+  uint32_t queue_wait_s[8];     // za ile sekund wpis może ruszyć (przerwa przed ponowieniem), 0 = od razu
+  char queue_prev_fail[8][120]; // powód porażki poprzedniej próby wpisu ("" = nowe zlecenie)
   int queued;
 };
 void ota_job_status(OtaJobStatus* out);
@@ -125,7 +133,8 @@ struct OtaHistory {
   uint32_t from, to;   // to = wersja po aktualizacji (0 = nieznana)
   bool ok;
   uint32_t ago_s;      // ile sekund temu się skończyła
-  uint32_t took_s;
+  uint32_t took_s;     // od zlecenia do wyniku (wszystkie próby)
+  uint8_t attempts;    // ile prób
   char message[120];
 };
 // Ostatnie aktualizacje od startu bramki (od najnowszej). Zwraca liczbę.
@@ -145,6 +154,8 @@ void ota_diag(void (*out)(void* ctx, const char* line), void* ctx);
 // ---- zgłoszenia z wątku stosu Matter (m2s_supla) ----
 // Urządzenie dało znać o sobie (subskrypcja nawiązana, naciśnięcie przycisku): budzi oczekującą aktualizację urządzenia LIT.
 void ota_on_activity(uint64_t node);
+// Zmiana stanu online urządzenia (subskrypcja nawiązana albo zerwana). Zlecenia urządzeń offline czekają w kolejce na powrót.
+void ota_on_online(uint64_t node, bool online);
 void ota_on_battery(uint64_t node, int percent);
 
 }  // namespace m2s

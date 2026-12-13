@@ -292,7 +292,19 @@ Stan aktualizacji, wynik DCL, historia (8 ostatnich) i poziomy baterii są tylko
 3. `AnnounceOTAProvider`: `ProviderNodeID` = dostawca, `VendorID` = `CONFIG_ESP_MATTER_CONTROLLER_VENDOR_ID`, `AnnouncementReason` = 1, `Endpoint` = 0.
 4. Urządzenie LIT: `StayActiveRequest` co 15 s (albo po połowie obiecanego czasu) aż do wgrywania.
 5. `UpdateState` Querying/DelayedOnQuery/Downloading: etap „w toku”; Applying albo zdarzenie `VersionApplied`: odczyt `SoftwareVersion` co 20 s. Wersja wyższa niż przed aktualizacją = sukces (także gdy przyjdzie z odczytu co minutę przy zerwanej subskrypcji). Powrót do Idle bez wgrywania = porażka z opisem (powód ze `StateTransition`, `DownloadError`), ale dopiero po 2 min: jeśli w tym czasie urządzenie samo zacznie od nowa (Querying), aktualizacja trwa dalej.
-6. Limity: 10 min od ogłoszenia do pierwszego zapytania urządzenia, 20 min od wgrywania do nowej wersji, 60 min całość. Po sukcesie bramka odczytuje opis urządzenia od nowa (nowa wersja w panelu, w `m2s info` i w NVS).
+6. Limity: 10 min od ogłoszenia do pierwszego zapytania urządzenia, 20 min od wgrywania do nowej wersji, 60 min jedna próba, 3 h całe zlecenie. Po sukcesie bramka odczytuje opis urządzenia od nowa (nowa wersja w panelu, w `m2s info` i w NVS).
+
+**Ponawianie** (decyzja właściciela 13.12.2026, po przestojach BDX żarówek KAJPLATS). Zlecenie ma do 3 prób. Koniec próby jest klasyfikowany:
+
+| Koniec próby | Rodzaj | Co dalej |
+| --- | --- | --- |
+| Idle po `DownloadError`, po Downloading (także restart urządzenia w trakcie, Idle z samego atrybutu), powód `Failure` albo `TimeOut` | przejściowy | po 2 min czekania, czy urządzenie nie ponowi samo, kolejna próba |
+| Urządzenie offline (`m2s_supla`) ponad 5 min w trakcie zapytania lub pobierania | przejściowy | kolejna próba, start po powrocie online |
+| Brak zapytania urządzenia w 10 min od `AnnounceOTAProvider` | przejściowy | kolejna próba |
+| Brak połączenia przy `AnnounceOTAProvider`, a bramka widzi urządzenie jako offline | przejściowy, bez zużycia próby | czekanie na powrót online; urządzenie „online”, które nie odbiera, zużywa próbę |
+| Idle z powodem `Success` bez pobierania (dostawca: `NotAvailable`), `DelayByProvider`, polecenie odrzucone, brak dostawcy/ACL, brak przycisku (LIT), brak nowej wersji 20 min po wgraniu, 60 min próby, „Przerwij” | trwały | wynik końcowy |
+
+Przejściowa porażka nie trafia do historii ani do powiadomienia: zlecenie wraca na **koniec kolejki** z kolejnym numerem próby i z przerwą 60 s, więc ponawiane zlecenie nie zagładza następnych (każde zlecenie przed nim dostaje swoją próbę). Kolejka wybiera pierwszy wpis, który może ruszyć: po przerwie i z urządzeniem online albo o nieznanym stanie. Wpis urządzenia offline czeka najwyżej 30 min (potem wynik końcowy „offline przez 30 minut”) i nie blokuje innych. Stan online bramka zna z `m2s_supla` (`ota_on_online`, tablica 48 węzłów w PSRAM). Wynik końcowy: jeden wpis historii z liczbą prób i czasem od zlecenia, jedno powiadomienie. Panel, `m2s ota status` i `/dev/diag.txt` pokazują „próba N z 3”, powód porażki poprzedniej próby i stan wpisów kolejki. Formaty NVS bez zmian; kolejka z ponowieniami jest tylko w PSRAM i ginie przy restarcie bramki. Dostawca wysyła najwyżej jeden blok bez prośby na przestój (wcześniej 3): w próbie 13.12.2026 zawieszona żarówka nie potwierdziła wysłanego bloku (MRP bez potwierdzenia), więc kolejne bloki szłyby z pominięciem niepotwierdzonego.
 
 Jedna aktualizacja naraz, kolejka do 8 węzłów. „Przerwij” kończy śledzenie i czyści kolejkę; urządzenie, które już pobiera, może dokończyć samo. Ostrzeżenie o baterii w panelu przy urządzeniu LIT z baterią do 30%.
 
