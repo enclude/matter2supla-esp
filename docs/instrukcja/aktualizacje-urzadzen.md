@@ -5,11 +5,11 @@ Bramka może zlecić aktualizację firmware sparowanych urządzeń Matter: żar�
 Aktualizacja firmware samej bramki jest opisana w [Wydania i aktualizacje firmware](aktualizacje.md).
 
 !!! warning "Stan: funkcja nowa, sprawdzona tylko częściowo"
-    13.12.2026 pierwsze aktualizacje przeszły do końca: bramka testowa sparowała moduł dostawcy (próbnie na płytce ESP32-C5), a dwie żarówki IKEA KAJPLATS E27 zaktualizowały się z 1.0.28 do 1.1.0 po kliknięciu w panelu. Sprawdzone są parowanie modułu, zapis uprawnień, zlecenie, postęp, kolejka, czekanie zlecenia na urządzenie offline, uznanie zniknięcia urządzenia w trakcie za próbę do ponowienia i potwierdzenie nowej wersji. Ponowienie, które samo doprowadza aktualizację do końca, nie było jeszcze obserwowane od początku do końca. **Program modułu nie był jeszcze uruchamiany na ESP32-C6** (płytki z tej instrukcji), a urządzenia na baterii (np. piloty BILRESA) i wgrywanie modułu ze strony wgrywania nie były jeszcze sprawdzane. Żarówki KAJPLATS w wersji 1.0.28 często przerywają pobieranie w trakcie (niżej, „Gdy coś nie działa”). Szczegóły: [Plan: OTA urządzeń przez C6](../dla-programistow/ota-urzadzen.md#pierwsza-aktualizacja-na-sprzęcie).
+    13.12.2026 pierwsze aktualizacje przeszły do końca: bramka testowa sparowała moduł dostawcy (próbnie na płytce ESP32-C5), a dwie żarówki IKEA KAJPLATS E27 zaktualizowały się z 1.0.28 do 1.1.0 po kliknięciu w panelu. Sprawdzone są parowanie modułu, zapis uprawnień, zlecenie, postęp, kolejka, czekanie zlecenia na urządzenie offline, uznanie zniknięcia urządzenia w trakcie za próbę do ponowienia i potwierdzenie nowej wersji. Ponowienie, które samo doprowadza aktualizację do końca, nie było jeszcze obserwowane od początku do końca. **Program modułu nie był jeszcze uruchamiany na ESP32-C6** (płytki z tej instrukcji), a urządzenia na baterii (np. piloty BILRESA) i wgrywanie modułu ze strony wgrywania nie były jeszcze sprawdzane, podobnie jak wysyłka powiadomienia Pushover o wyniku. Żarówki KAJPLATS w wersji 1.0.28 często przerywają pobieranie w trakcie (niżej, „Gdy coś nie działa”). Szczegóły: [Plan: OTA urządzeń przez C6](../dla-programistow/ota-urzadzen.md#pierwsza-aktualizacja-na-sprzęcie).
 
 ## Co jest potrzebne
 
-- Bramka z firmware w wersji następnej po 0.1.28 albo nowszej.
+- Bramka z firmware z wydania następnego po 0.1.28 albo nowszego.
 - Dodatkowa płytka **ESP32-C6**: ESP32-C6-DevKitC-1 N8 (8 MB flash, plik aktualizacji do 3392 KB) albo Seeed Studio XIAO ESP32-C6 (4 MB flash, plik do 1600 KB). To nie jest płytka radia Thread bramki: program dostawcy wgrany na radio zastąpi radio Thread.
 - Wi-Fi: moduł łączy się z tą samą siecią Wi-Fi co bramka (bramka przekazuje mu dane sieci przy parowaniu). Bramka podłączona przez Ethernet bez Wi-Fi nie sparuje dostawcy.
 - Dostęp modułu do internetu: pobiera pliki z serwerów producentów.
@@ -18,8 +18,10 @@ Aktualizacja firmware samej bramki jest opisana w [Wydania i aktualizacje firmwa
 
 ## Wgranie i parowanie modułu
 
+![Strona wgrywania: sekcja modułu aktualizacji urządzeń](../img/wgrywanie-modul-aktualizacji.png)
+
 1. Wgraj moduł ze [strony wgrywania](https://matter2supla-esp.zjawa.tech), sekcja „Moduł aktualizacji urządzeń”. Wybierz przycisk zgodny z płytką.
-2. Odczytaj kod parowania modułu. Moduł wypisuje go na konsoli co 30 s (zakładka Debug strony wgrywania, 115200 bodów), także poleceniem `otap code`. Kod jest losowy, 11 cyfr.
+2. Odczytaj kod parowania modułu. Moduł wypisuje go na konsoli co 30 s (zakładka Debug strony wgrywania, 115200 bodów), także poleceniem `otap code`. Kod jest losowy, 11 cyfr. Polecenia `otap ...` przyjmuje tylko port UART modułu (DevKitC: gniazdo „UART”); port USB (na XIAO jedyny) pokazuje sam dziennik, w tym kod parowania.
 3. W panelu bramki otwórz **Aktualizacja** → **Aktualizacje urządzeń** (`/ota-urzadzenia`). Wpisz kod w polu „Kod parowania dostawcy” i kliknij **„Sparuj dostawcę”**. Moduł musi być blisko bramki (Bluetooth). Parowanie trwa do 2 minut. Bramka nie dostaje nowego kanału i nie restartuje się.
 4. Po sparowaniu bramka sama zapisuje na module uprawnienia dla urządzeń (ACL). Na stronie widać stan dostawcy: online lub offline i stan uprawnień.
 
@@ -30,6 +32,8 @@ Moduł ma testowy certyfikat urządzenia Matter, którego nie ma w rejestrze DCL
 **„Odłącz dostawcę”** usuwa moduł z bramki: bramka zapomina jego numer i usuwa z modułu swoją sieć Matter. Moduł wraca wtedy do oczekiwania na parowanie. Gdy moduł był offline, przywróć jego ustawienia fabryczne ręcznie: przycisk BOOT przytrzymany 10 s.
 
 ## Lista urządzeń i dostępne wersje
+
+![Panel: aktualizacje urządzeń](../img/panel-ota-urzadzenia.png)
 
 Sekcja **„Urządzenia”** pokazuje sparowane urządzenia (kanały, grupy świateł, piloty) z obecną wersją firmware. Pod nazwą wersji jest jej numer (`SoftwareVersion`). Kolumna **„Dostępna”**:
 

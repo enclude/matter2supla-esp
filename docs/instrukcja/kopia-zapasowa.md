@@ -34,6 +34,8 @@ Zasady:
 
 Pod adresem <https://matter2supla-esp.zjawa.tech/file> (bez odnośnika na stronie wgrywania) jest przeglądarka i prosty edytor pliku `.m2s`. Wybierz plik albo przeciągnij go na stronę: pokaże wersję firmware z nagłówka, wynik sprawdzenia sumy SHA-256 i czytelne sekcje (Wi-Fi, konto SUPLA, kanały, grupy świateł, piloty i ich akcje, reguły czujników, reguły progowe, powiadomienia, licznik bramek), a pod nimi wszystkie wpisy pliku z typem, długością i wartością.
 
+![Edytor kopii zapasowej z przykładowym plikiem](../img/wgrywanie-edytor-kopii.png)
+
 - **Plik nie opuszcza przeglądarki.** Strona czyta, sprawdza i składa go lokalnie (JavaScript, suma z WebCrypto); niczego nie wysyła na serwer.
 - **Sekrety są zakryte** (hasło Wi-Fi, GUID i AuthKey SUPLA, klucze Pushover, dane Matter i Thread) i pokazują się dopiero po kliknięciu „pokaż”. Nie pokazuj ekranu z odkrytymi sekretami.
 - **Co można zmienić:** nazwy kanałów i pilotów; włączenie, wyłączenie i usunięcie reguł czujników, reguł progowych i reguł powiadomień; próg i czas trwania reguł progowych; tekst i priorytet powiadomień; ustawienia powiadomień (włączenie, zdarzenia bramki, czas niedostępności, próg baterii); licznik bramek; nazwę i hasło sieci Wi-Fi; serwer i e-mail SUPLA. Zakresy i długości są takie jak w panelu (np. nazwa kanału do 32 znaków, czas trwania 0-240 min, próg mocy do 100 kW).

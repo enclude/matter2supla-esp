@@ -73,7 +73,11 @@ Sprawdzone na sprzęcie:
 
 Częściowo sprawdzone albo niesprawdzone na sprzęcie:
 - Sonoff MINI-RBS: ustawienie pozycji pośredniej z SUPLA jeszcze niesprawdzone; kalibracja tylko przyciskiem na sterowniku ([rolety](docs/informacje/urzadzenia.md#rolety)),
-- roleta na dwóch przekaźnikach, grupy żarówek RGB, akcje lokalne z czujników ruchu i otwarcia, akcje i powiadomienia z progów pomiarów (moc, napięcie, natężenie, czas trwania), przełączniki wirtualne sterowane z aplikacji SUPLA, wirtualne ściemniacze i żarówki (tylko budowa firmware), licznik działających bramek: **niesprawdzone na sprzęcie**.
+- roleta na dwóch przekaźnikach, grupy żarówek RGB, akcje lokalne z czujników ruchu i otwarcia, akcje i powiadomienia z progów pomiarów (moc, napięcie, natężenie, czas trwania), sterowanie kanałami wirtualnymi z aplikacji SUPLA (w panelu sprawdzone): **niesprawdzone na sprzęcie**.
+
+Nowe, sprawdzone tylko częściowo:
+- [aktualizacje firmware urządzeń Matter](docs/instrukcja/aktualizacje-urzadzen.md) przez osobny moduł ESP32-C6 (od wydania następnego po 0.1.28): dwie żarówki IKEA KAJPLATS E27 zaktualizowane z modułem na próbnej płytce ESP32-C5; program modułu na ESP32-C6, urządzenia na baterii (piloty BILRESA) i wgrywanie modułu ze strony wgrywania niesprawdzone,
+- [edytor pliku kopii zapasowej](docs/instrukcja/kopia-zapasowa.md#podgląd-i-zmiana-pliku-w-przeglądarce) w przeglądarce: odczyt i zapis pliku sprawdzone, odtworzenie zmienionego pliku na bramce niesprawdzone.
 
 Nie ma jeszcze: podpisu obrazów OTA. Szczegóły, zasady i ograniczenia: [Obsługiwane urządzenia](docs/informacje/urzadzenia.md).  
 [(spis treści)](#spis-treści)
@@ -116,11 +120,11 @@ Strona: **https://enclude.github.io/matter2supla-esp/**. Te same pliki są w kat
 | Dział | Strony |
 | --- | --- |
 | Pierwsze kroki | [Wybierz sprzęt](docs/pierwsze-kroki/sprzet.md) · [Okablowanie i zasilanie](docs/pierwsze-kroki/okablowanie.md) · [Płytki XIAO](docs/pierwsze-kroki/xiao.md) · [Wgraj firmware](docs/pierwsze-kroki/instalacja.md) · [Pierwsze uruchomienie](docs/pierwsze-kroki/pierwsze-uruchomienie.md) · [Parowanie](docs/pierwsze-kroki/parowanie.md) |
-| Instrukcja | [Panel WWW](docs/instrukcja/panel.md) · [Kanały i grupy świateł](docs/instrukcja/kanaly.md) · [Akcje lokalne](docs/instrukcja/akcje-lokalne.md) · [Powiadomienia](docs/instrukcja/powiadomienia.md) · [Aktualizacje](docs/instrukcja/aktualizacje.md) · [Kopia zapasowa](docs/instrukcja/kopia-zapasowa.md) · [Rozwiązywanie problemów](docs/instrukcja/rozwiazywanie-problemow.md) |
+| Instrukcja | [Panel WWW](docs/instrukcja/panel.md) · [Kanały i grupy świateł](docs/instrukcja/kanaly.md) · [Akcje lokalne](docs/instrukcja/akcje-lokalne.md) · [Powiadomienia](docs/instrukcja/powiadomienia.md) · [Aktualizacje](docs/instrukcja/aktualizacje.md) · [Aktualizacje urządzeń](docs/instrukcja/aktualizacje-urzadzen.md) · [Kopia zapasowa](docs/instrukcja/kopia-zapasowa.md) · [Rozwiązywanie problemów](docs/instrukcja/rozwiazywanie-problemow.md) |
 | Informacje | [Obsługiwane urządzenia](docs/informacje/urzadzenia.md) · [Konsola szeregowa](docs/informacje/konsola.md) · [Co wysyła bramka i strona](docs/informacje/dane-diagnostyczne.md) |
-| Dla programistów | [Architektura](docs/dla-programistow/architektura.md) · [Budowanie](docs/dla-programistow/budowanie.md) · [Łatki ESP-Matter](docs/dla-programistow/latki-ble.md) · [Pamięć RAM](docs/dla-programistow/pamiec.md) · [Pisanie dokumentacji](docs/dla-programistow/dokumentacja.md) |
+| Dla programistów | [Architektura](docs/dla-programistow/architektura.md) · [Budowanie](docs/dla-programistow/budowanie.md) · [Łatki ESP-Matter](docs/dla-programistow/latki-ble.md) · [Pamięć RAM](docs/dla-programistow/pamiec.md) · [Plan: OTA urządzeń przez C6](docs/dla-programistow/ota-urzadzen.md) · [Pisanie dokumentacji](docs/dla-programistow/dokumentacja.md) |
 
-Poza `docs/`: [webflasher/README.md](webflasher/README.md) (strona wgrywania, jej własna kopia i automatyczne pobieranie nowych wydań) oraz [hardware/README.md](hardware/README.md) (płytka-nośnik z USB-C w KiCad i [wariant minimalny](hardware/minimal/README.md); oba niesprawdzone na sprzęcie) i [obudowa na kanapkę XIAO do druku 3D](hardware/obudowa-xiao/README.md) (OpenSCAD, niewydrukowana).  
+Poza `docs/`: [webflasher/README.md](webflasher/README.md) (strona wgrywania, jej własna kopia i automatyczne pobieranie nowych wydań) oraz [hardware/README.md](hardware/README.md) (płytka-nośnik z USB-C w KiCad i [wariant minimalny](hardware/minimal/README.md); oba niesprawdzone na sprzęcie) i [obudowa na kanapkę XIAO do druku 3D](hardware/obudowa-xiao/README.md) (OpenSCAD; pierwszy wydruk przymierzony, poprawiona wersja jeszcze niedrukowana).  
 [(spis treści)](#spis-treści)
 
 ## Licencja

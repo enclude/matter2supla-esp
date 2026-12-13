@@ -69,6 +69,8 @@ Reguły bramki nie znają godziny: nie ma w nich harmonogramu ani okna czasowego
 
 Na stronie `/akcje`, w sekcji „Progi pomiarów”, pomiarowi kanału można przypisać próg, kanał docelowy i akcję: gdy wartość przejdzie powyżej albo poniżej progu, bramka wykonuje akcję. Przykłady: „moc powyżej 2000 W -> wyłącz gniazdko”, „moc poniżej 5 W przez 3 min -> włącz przełącznik wirtualny »pranie skończone«”, „wilgotność powyżej 70 % -> włącz wentylator”.
 
+![Panel: progi pomiarów z przykładową regułą](../img/panel-akcje-progi.png)
+
 !!! warning "Stan sprawdzenia"
     Sprawdzone na bramce (2026-12-13): formularz i lista na stronie `/akcje`, odrzucanie błędnych danych (próg spoza zakresu, tekst zamiast liczby, czas ponad 240 min, akcja niepasująca do kanału, duplikat), przycisk „Wykonaj”, zachowanie reguł po wgraniu nowej wersji, usuwanie. **Niesprawdzone na sprzęcie:** samoczynne zadziałanie przy przejściu przez próg, czas trwania, histereza, warunek, ponawianie, polecenia konsoli.
 
@@ -124,6 +126,8 @@ Stan sprawdzenia:
 - **Ściemniacz, żarówka (biel) i żarówka RGB:** sprawdzone na bramce (2026-12-13) z panelu: dodanie trzech kanałów, rejestracja bramki w SUPLA z nowymi kanałami, przełączanie przyciskiem w panelu i stan w danych diagnostycznych. **Niesprawdzone:** sterowanie z aplikacji SUPLA (jasność, biel, kolor), akcje pilota i reguł, pamiętanie stanu po restarcie, usuwanie i ponowne użycie wolnego kanału.
 
 Kanał wirtualny dodaje się w zakładce „Zaawansowane”, w sekcji „Kanały wirtualne” (rodzaj, nazwa, „Dodaj kanał wirtualny”). Lista pokazuje rodzaj i stan (np. „włączona, 60%, biel 40% (2994 K)”); są tam też przyciski „Przełącz” do prób i „Usuń”.
+
+![Panel: kanały wirtualne](../img/panel-zaawansowane-kanaly-wirtualne.png)
 
 | Do czego | Jak |
 | --- | --- |

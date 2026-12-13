@@ -1,6 +1,8 @@
 # Konsola szeregowa
 
-Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie polecenia zaczynają się od `matter esp`.
+Natywny port USB (USB Serial/JTAG), 115200 bodów.
+
+Każde polecenie wpisuje się z przedrostkiem `matter esp`, np. `matter esp m2s ota status` albo `matter esp diagnostics mem-dump`. Samo `m2s ...` konsola odrzuca. W tabeli niżej i na innych stronach przedrostek bywa pominięty dla czytelności: `m2s list` oznacza `matter esp m2s list`.
 
 | Polecenie | Działanie |
 | --- | --- |
@@ -19,7 +21,7 @@ Natywny port USB (USB Serial/JTAG), 115200 bodów. Wszystkie polecenia zaczynaj�
 | `m2s push`, `m2s push test`, `m2s push on\|off` | powiadomienia Pushover: stan (bez kluczy), wiadomość próbna, włączenie i wyłączenie; klucze ustawia się tylko w panelu (`/powiadomienia`) |
 | `m2s stats`, `m2s stats on\|off` | [licznik działających bramek](../instrukcja/aktualizacje.md#licznik-działających-bramek): stan, wysyłane wartości (losowy identyfikator, wersja, płytka) i czas od ostatniego zgłoszenia; włączenie i wyłączenie (wyłączenie kasuje identyfikator) |
 | `m2s info` | marka, model (VID/PID) i wersja firmware sparowanych urządzeń, odczytane z klastra BasicInformation, oraz numer wersji (`SoftwareVersion`) i znaczniki aktualizacji (OTA Requestor, ICD, LIT) |
-| `m2s ota list`, `m2s ota check`, `m2s ota start <węzeł>`, `m2s ota status`, `m2s ota stop`, `m2s ota forget` | [aktualizacje urządzeń](../instrukcja/aktualizacje-urzadzen.md) przez dostawcę OTA: lista urządzeń z obecną i dostępną wersją, sprawdzenie rejestru DCL (wynik po kilkunastu sekundach w `list`), zlecenie aktualizacji (kolejka), stan dostawcy z bieżącą aktualizacją (numer próby z 3 i powód porażki poprzedniej), kolejką (ponowienia, czekanie na urządzenie offline) i ostatnimi wynikami z liczbą prób, przerwanie z wyczyszczeniem kolejki, odłączenie dostawcy. Sprawdzone z dostawcą na płytce ESP32-C5 |
+| `m2s ota list`, `m2s ota check`, `m2s ota start <węzeł>`, `m2s ota status`, `m2s ota stop`, `m2s ota forget` | [aktualizacje urządzeń](../instrukcja/aktualizacje-urzadzen.md) przez dostawcę OTA: lista urządzeń z obecną i dostępną wersją, sprawdzenie rejestru DCL (wynik po kilkunastu sekundach w `list`), zlecenie aktualizacji (kolejka), stan dostawcy z bieżącą aktualizacją (numer próby z 3 i powód porażki poprzedniej), kolejką (ponowienia, czekanie na urządzenie offline) i ostatnimi wynikami z liczbą prób, przerwanie z wyczyszczeniem kolejki, odłączenie dostawcy. Sprawdzone z dostawcą na płytce ESP32-C5 (bez `forget`) |
 | `m2s mem` | raport pamięci: stosy zadań (rozmiar, najmniejszy zapas, pamięć wewnętrzna czy PSRAM) i rozkład zajętych bloków sterty wewnętrznej; ten sam raport jest w `/dev/diag.txt` |
 | `m2s addr` | zapamiętane adresy węzłów i to, czy są teraz zarejestrowane w SRP |
 | `m2s supla server <host>` / `email <adres>` / `status` / `restart` | konto SUPLA |

@@ -28,7 +28,7 @@ Urządzenia Matter na Wi-Fi bramka znajduje przez mDNS w sieci lokalnej; urządz
 | `m2s_remote`, `m2s_rules` | akcje lokalne: piloty (Generic Switch), reguły z czujników i reguły progowe (pomiar powyżej albo poniżej progu) |
 | `m2s_level` | progi pomiarów wspólne dla `m2s_rules` i `m2s_notify`: kody pomiarów, zakresy, histereza, automat progu z czasem trwania |
 | `m2s_notify` | powiadomienia Pushover: reguły, zdarzenia bramki, kolejka i zadanie wysyłające przez HTTPS ([Powiadomienia](../instrukcja/powiadomienia.md)) |
-| `m2s_web`, `web/` | strony własne panelu (`/matter`, `/akcje`, `/powiadomienia`, `/zaawansowane`, `/ota`, `/mapa`, `/logi`, `/dev`, `/kopia`, `/haslo`) |
+| `m2s_web`, `web/` | strony własne panelu (`/matter`, `/akcje`, `/powiadomienia`, `/zaawansowane`, `/ota`, `/ota-urzadzenia`, `/mapa`, `/logi`, `/dev`, `/kopia`, `/haslo`) |
 | `m2s_auth` | hasło panelu (HTTP Basic) |
 | `m2s_network` | Wi-Fi dla `supla-device` na sterowniku uruchomionym przez ESP-Matter, punkt dostępowy konfiguracji |
 | `m2s_config` | konfiguracja `supla-device` w NVS |
@@ -36,6 +36,7 @@ Urządzenia Matter na Wi-Fi bramka znajduje przez mDNS w sieci lokalnej; urządz
 | `m2s_rescue` | tryb ratunkowy, gdy radio nie odpowiada przy starcie (strona pod `192.168.4.1` z tą samą ikoną `/favicon.ico` co panel) |
 | `m2s_addr` | zapamiętane adresy urządzeń Thread (zapas dla rejestracji SRP po restarcie) |
 | `m2s_map` | mapa sieci Thread z diagnostyki OpenThread |
+| `m2s_ota` | aktualizacje firmware urządzeń Matter przez osobny moduł dostawcy OTA: parowanie dostawcy i ACL, wersje z DCL, `AnnounceOTAProvider`, postęp, kolejka z ponawianiem ([Plan: OTA urządzeń przez C6](ota-urzadzen.md)) |
 | `m2s_backup` | kopia zapasowa konfiguracji (eksport i odtworzenie wpisów NVS) |
 | `m2s_stats` | licznik działających bramek: losowy identyfikator instalacji w NVS i dobowe zgłoszenie HTTPS w cyklu sprawdzania aktualizacji ([Aktualizacje](../instrukcja/aktualizacje.md#licznik-działających-bramek)) |
 | `m2s_boot`, `m2s_log`, `m2s_mem`, `m2s_devinfo`, `m2s_dump` | diagnostyka: historia startów, dziennik w RAM, raport pamięci, marka i model urządzeń, zrzut atrybutów węzła |

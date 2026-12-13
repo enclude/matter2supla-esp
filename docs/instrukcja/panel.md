@@ -23,7 +23,9 @@ Tę samą sieć `Matter2Supla-XXXX` bramka wystawia też w trybie ratunkowym, gd
 
 ### Zrzuty ekranu
 
-Strona główna (`/`): stan bramki, ustawienia Wi-Fi, SUPLA i MQTT oraz odnośniki do pozostałych stron. Dane sieci i konta na zrzucie są przykładowe:
+Nazwy kanałów, dane sieci i konta oraz adresy na zrzutach są przykładowe albo zamaskowane.
+
+Strona główna (`/`): stan bramki, ustawienia Wi-Fi, SUPLA i MQTT oraz odnośniki do pozostałych stron:
 
 ![Panel: strona główna (SUPLA i Wi-Fi)](../img/panel-glowna.png)
 
@@ -33,25 +35,25 @@ Lista kanałów, parowanie i status (`/matter`) na komputerze. Przyciski akcji m
 
 Ta sama strona na telefonie (Pixel 9a, ekran 412 px CSS). Na ekranach węższych niż 600 px każdy kanał jest kartą: numer, nazwa z numerem węzła, pod nią stan, przyciski z prawej. Żarówki grupy i licznik gniazdka są wcięte pod swoim kanałem. „Zrób zdjęcie” otwiera aparat bez HTTPS (zwykłe pole wyboru pliku z `capture`), a kod QR odczytuje przeglądarka.
 
-<img src="../img/panel-matter-telefon.png" alt="Panel: urządzenia Matter na telefonie" width="360">
+![Panel: urządzenia Matter na telefonie](../img/panel-matter-telefon.png)
 
 W kolumnie stanu kolor pomarańczowy oznacza grupę, w której część żarówek nie odpowiada, a czerwony kanał offline. Dopisek przy węźle „adres zapamiętany (brak rejestracji SRP)” oznacza urządzenie osiągane z zapisanego adresu ([Obsługiwane urządzenia](../informacje/urzadzenia.md)).
 
-Powiadomienia (`/powiadomienia`; klucze na zrzucie są przykładowe):
+Powiadomienia (`/powiadomienia`), tu bez ustawionych kluczy konta Pushover:
 
 ![Panel: powiadomienia](../img/panel-powiadomienia.png)
 
-Zaawansowane (`/zaawansowane`: zamiana i odłączanie urządzeń, grupy świateł, nazwy kanałów), na komputerze i na telefonie:
+Zaawansowane (`/zaawansowane`: zamiana i odłączanie urządzeń, przypisanie sparowanego urządzenia, grupy świateł, kanały wirtualne, nazwy kanałów, antena radia), na komputerze i na telefonie:
 
 ![Panel: zaawansowane](../img/panel-zaawansowane.png)
 
-<img src="../img/panel-zaawansowane-telefon.png" alt="Panel: zaawansowane na telefonie" width="360">
+![Panel: zaawansowane na telefonie](../img/panel-zaawansowane-telefon.png)
 
-Akcje lokalne (`/akcje`: gesty przycisku podwójnego i pokrętła BILRESA z przypisanymi kanałami i akcjami, reguły czujników), na komputerze i na telefonie. Na zrzutach wszystkie sekcje są rozwinięte; domyślnie strona otwiera się ze zwiniętymi:
+Akcje lokalne (`/akcje`: gesty przycisku podwójnego i pokrętła BILRESA z przypisanymi kanałami i akcjami, reguły czujników i kanałów wirtualnych, progi pomiarów z przykładową regułą), na komputerze i na telefonie. Na zrzutach wszystkie sekcje są rozwinięte; domyślnie strona otwiera się ze zwiniętymi:
 
 ![Panel: akcje lokalne](../img/panel-akcje.png)
 
-<img src="../img/panel-akcje-telefon.png" alt="Panel: akcje lokalne na telefonie" width="360">
+![Panel: akcje lokalne na telefonie](../img/panel-akcje-telefon.png)
 
 Mapa sieci Thread (`/mapa`): bramka w środku, routery (żarówki, gniazdka) na niebiesko, urządzenia na baterii na szaro przy swoim routerze:
 
@@ -71,7 +73,11 @@ Aktualizacja firmware (`/ota`) i hasło panelu (`/haslo`). Pod wersją panel pod
 
 ![Panel: hasło](../img/panel-haslo.png)
 
-Strona `/` (ustawienia SUPLA i Wi-Fi) pochodzi z portu `supla-device` i zawiera dane konta, więc nie ma jej na zrzutach. Biblioteka ma ją po angielsku; polskie teksty (także wpisy „Ostatni stan”: statusy połączenia z siecią i serwerem SUPLA) nakłada przy budowie łatka `patches/supla-web-polish.py`.
+Aktualizacje urządzeń (`/ota-urzadzenia`, przycisk „Aktualizacje urządzeń” na `/ota`): stan dostawcy, urządzenia z wersją obecną i dostępną w DCL, ostatnie aktualizacje:
+
+![Panel: aktualizacje urządzeń](../img/panel-ota-urzadzenia.png)
+
+Strona `/` (ustawienia SUPLA i Wi-Fi) pochodzi z portu `supla-device`. Biblioteka ma ją po angielsku; polskie teksty (także wpisy „Ostatni stan”: statusy połączenia z siecią i serwerem SUPLA) nakłada przy budowie łatka `patches/supla-web-polish.py`.
 
 ## Dane diagnostyczne (`/dev`)
 

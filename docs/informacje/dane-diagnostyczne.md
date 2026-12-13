@@ -2,7 +2,7 @@
 
 Strona opisuje, jakie dane mogą trafić od Ciebie na serwer projektu `matter2supla-esp.zjawa.tech` przy zgłaszaniu problemu: co zawierają, co jest w nich zastępowane, co zostaje i kto je widzi. Opis powstał z kodu (panel bramki `gateway/main/m2s_web.cpp`, strona wgrywania `webflasher/site/`, usługa `webflasher/diag/diag_server.py`, `webflasher/nginx.conf`).
 
-**Bramka sama nie wysyła żadnych danych diagnostycznych.** Każde zgłoszenie wysyła przeglądarka, po kliknięciu przycisku i potwierdzeniu w oknie. Są trzy drogi:
+**Bramka sama nie wysyła żadnych danych diagnostycznych.** Każde zgłoszenie wysyła przeglądarka, po kliknięciu przycisku i potwierdzeniu w oknie. Są cztery drogi:
 
 | Droga | Gdzie | Co wychodzi | Anonimizacja | Kto widzi i jak długo |
 | --- | --- | --- | --- | --- |
@@ -13,7 +13,7 @@ Strona opisuje, jakie dane mogą trafić od Ciebie na serwer projektu `matter2su
 
 Plików pobieranych na dysk (`/dev/diag.txt`, „Pobierz zanonimizowane”, `/dev/zrzut.json`, `/dev/coredump.bin`, `/logi.txt`, „Pobierz plik” w zakładce Debug) nikt nie wysyła: zostają u Ciebie, dopóki sam ich komuś nie przekażesz.
 
-Poza diagnostyką bramka łączy się z serwerem projektu tylko raz na dobę ([licznik działających bramek](../instrukcja/aktualizacje.md#licznik-działających-bramek), do wyłączenia suwakiem), a nową wersję sprawdza na GitHubie ([Skąd bramka bierze aktualizacje](../instrukcja/aktualizacje.md#skąd-bramka-bierze-aktualizacje)).
+Poza diagnostyką bramka łączy się z serwerem projektu tylko raz na dobę ([licznik działających bramek](../instrukcja/aktualizacje.md#licznik-działających-bramek), do wyłączenia suwakiem), a nową wersję sprawdza na GitHubie ([Skąd bramka bierze aktualizacje](../instrukcja/aktualizacje.md#skąd-bramka-bierze-aktualizacje)). Od wydania następnego po 0.1.28 raz na dobę pyta też publiczny rejestr DCL (`on.dcl.csa-iot.org`) o wersje firmware sparowanych urządzeń; wysyła tylko numery producenta i modelu (VID, PID), także bez sparowanego modułu aktualizacji ([Aktualizacje urządzeń](../instrukcja/aktualizacje-urzadzen.md#lista-urządzeń-i-dostępne-wersje)).
 
 ## Panel bramki (`/dev`)
 

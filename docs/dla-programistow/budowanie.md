@@ -48,7 +48,7 @@ Obrazy `ot_rcp` dla ESP32-C5 i ESP32-C6 buduje `webflasher/build-rcp.sh` w obraz
 
 ## Dostawca OTA (ESP32-C6)
 
-Firmware osobnego modułu do aktualizacji urządzeń Matter (`ota-provider/`, funkcja w przygotowaniu, opis w [Plan: OTA urządzeń przez C6](ota-urzadzen.md)). Buduje go ten sam obraz Dockera co bramkę, w osobnym katalogu wolumenu cache:
+Firmware osobnego modułu do aktualizacji urządzeń Matter (`ota-provider/`, funkcja nowa, sprawdzona tylko częściowo, opis w [Plan: OTA urządzeń przez C6](ota-urzadzen.md)). Buduje go ten sam obraz Dockera co bramkę, w osobnym katalogu wolumenu cache:
 
 ```bash
 scripts/build-ota-provider.sh

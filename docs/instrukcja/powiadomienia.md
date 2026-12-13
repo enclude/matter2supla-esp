@@ -11,7 +11,7 @@ Bramka może wysłać powiadomienie na telefon przez usługę [Pushover](https:/
 
 ![Panel: powiadomienia](../img/panel-powiadomienia.png)
 
-Na zrzucie klucze są przykładowe.
+Na zrzucie bramka bez ustawionych kluczy konta Pushover.
 
 ## Konto Pushover
 

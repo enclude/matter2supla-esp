@@ -90,3 +90,6 @@
 .md-typeset .grid.cards > ul > li { margin: 0; padding: .9rem 1rem; background: var(--m2s-card); border: 1px solid var(--m2s-line); border-top: 3px solid var(--m2s-copper); border-radius: 14px; transition: transform .12s, border-color .15s; }
 .md-typeset .grid.cards > ul > li:hover { border-color: var(--m2s-copper); transform: translateY(-1px); }
 .md-typeset .grid.cards > ul > li > p { margin: 0; }
+
+/* Zrzuty panelu z telefonu: węższe niż zrzuty z komputera (zwykły obraz Markdown, więc działa też podgląd na GitHubie). */
+.md-typeset img[src$="-telefon.png"] { max-width: 360px; }
