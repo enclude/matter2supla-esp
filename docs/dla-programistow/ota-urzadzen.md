@@ -2,7 +2,7 @@
 
 Plan funkcji w budowie. Opisuje, co trzeba zrobić, żeby bramka aktualizowała firmware sparowanych urządzeń Matter (żarówek, gniazdek, czujników, pilotów BILRESA). Dostawcą plików jest osobny moduł ESP32-C6.
 
-Stan (13.12.2026): firmware dostawcy (`ota-provider/`) jest napisany i się buduje, a strona wgrywania umie go wgrać. Na płytce był uruchomiony tylko testowo, na ESP32-C5 ([Wariant testowy ESP32-C5](#wariant-testowy-esp32-c5)): startuje, ogłasza się przez Bluetooth, wypisuje kod parowania i przyjmuje polecenia konsoli. **Na C6 nie był uruchamiany, parowania, `QueryImage` i BDX nikt jeszcze nie sprawdzał.** Część bramki (parowanie dostawcy, ACL, wersje z DCL, `AnnounceOTAProvider`, postęp, urządzenia LIT, panel, konsola) jest napisana i działa na bramce testowej bez modułu C6: sprawdzone są odczyt wersji, sprawdzanie DCL i panel bez dostawcy. Wszystko, co wymaga modułu, jest **niesprawdzone na sprzęcie** ([Stan w bramce](#stan-w-bramce)). Postęp: [Etapy](#etapy). Opis dla użytkownika: [Aktualizacje urządzeń](../instrukcja/aktualizacje-urzadzen.md).
+Stan (13.12.2026): **pierwsza aktualizacja przeszła do końca na sprzęcie.** Bramka testowa sparowała dostawcę (wariant testowy na ESP32-C5, [Wariant testowy ESP32-C5](#wariant-testowy-esp32-c5)), zapisała mu ACL, a żarówka IKEA KAJPLATS E27 przeszła z 1.0.28 na 1.1.0 po kliknięciu w panelu; bramka potwierdziła nową wersję odczytem `SoftwareVersion` ([Pierwsza aktualizacja na sprzęcie](#pierwsza-aktualizacja-na-sprzęcie)). Żarówki KAJPLATS 1.0.28 często przestają pobierać w połowie pliku (błąd po stronie urządzenia); dostawca ma na to obejście, sprawdzone tylko częściowo. **Na ESP32-C6 program dostawcy nie był jeszcze uruchamiany**, urządzenia na baterii (BILRESA, `StayActiveRequest`) i wgrywanie ze strony wgrywania też są niesprawdzone. Postęp: [Etapy](#etapy). Opis dla użytkownika: [Aktualizacje urządzeń](../instrukcja/aktualizacje-urzadzen.md).
 
 Strona `/ota` w panelu aktualizuje tylko firmware samej bramki i tego planu nie dotyczy.
 
@@ -89,8 +89,9 @@ Do prób bez wolnej płytki C6 jest wariant na ESP32-C5: ten sam program, inny u
 | Rozpoznanie XIAO i antena | brak | jak wyżej |
 | PSRAM | używana, jeśli jest (`CONFIG_SPIRAM_IGNORE_NOTFOUND`), bloki od 4 KB idą do PSRAM | brak |
 | Pamięć wewnętrzna wolna po starcie (bez Wi-Fi) | ok. 56 KB | niezmierzona |
+| Pamięć wewnętrzna w pracy (sparowany, Wi-Fi, BDX) | wolne 81-86 KB, najmniej 30 KB, przy pobieraniu HTTPS z serwera IKEA najmniej 15 KB, największy blok 23-31 KB | niezmierzona |
 
-C5 ma mniej pamięci wewnętrznej niż C6 (statycznie zajęte 214 KB z 313 KB wg `idf.py size`; program C5 ma 2 010 944 B). Dlatego wariant C5 używa PSRAM, jeśli płytka ją ma: bufor TLS przy pobieraniu pliku (ok. 16 KB) trafia wtedy do PSRAM. Bez PSRAM pobieranie przez TLS może nie zmieścić się w pamięci; niesprawdzone.
+C5 ma mniej pamięci wewnętrznej niż C6 (statycznie zajęte 214 KB z 313 KB wg `idf.py size`; program C5 ma 2 010 944 B). Dlatego wariant C5 używa PSRAM, jeśli płytka ją ma: bufor TLS przy pobieraniu pliku (ok. 16 KB) trafia wtedy do PSRAM. Bez PSRAM pobieranie przez TLS może nie zmieścić się w pamięci; niesprawdzone. Nawet z PSRAM pobieranie z `ota.matter.ikea.com` (TLS 1.3) zbija wolną pamięć wewnętrzną do ok. 15 KB (pomiar 13.12.2026): działa, ale z małym zapasem.
 
 Wgrywanie: `esptool --chip esp32c5 write-flash 0x0 out/ota-provider/ota-provider-esp32c5.bin` (gniazdo UART). Obraz scalony obejmuje też pusty obszar NVS, więc po wgraniu moduł jest niesparowany i ma nowy kod parowania.
 
@@ -105,7 +106,7 @@ Katalog w repo obok `gateway/`. Budowa: `scripts/build-ota-provider.sh` (opis w 
 | `main/otap_store.cpp` | zapytania do DCL, wybór wersji, pobieranie HTTPS do partycji, kontrola rozmiaru, sumy i nagłówka pliku |
 | `main/otap_code.cpp` | losowy kod parowania zapisany w NVS |
 
-Co robi (na sprzęcie sprawdzony tylko start, ogłaszanie przez Bluetooth, kod parowania i konsola, na ESP32-C5: [Pierwsze uruchomienie](#pierwsze-uruchomienie-esp32-c5); reszta niesprawdzona):
+Co robi (na ESP32-C5 sprawdzone wszystko poza przyciskiem BOOT i odłączaniem w bramce: [Pierwsze uruchomienie](#pierwsze-uruchomienie-esp32-c5), [Pierwsza aktualizacja na sprzęcie](#pierwsza-aktualizacja-na-sprzęcie); na C6 nic):
 
 1. **Wi-Fi i parowanie.** Przy pierwszym starcie ogłasza się przez BLE do parowania. Kod parowania (QR i kod ręczny) wypisuje na konsoli co 30 s, dopóki nie jest sparowany (po sparowaniu baner co 10 min). Kod jest losowany przy pierwszym starcie i zapisany w NVS (przestrzeń `otap`), więc każdy moduł ma własny kod do naklejki. Przywrócenie ustawień fabrycznych Matter go nie zmienia. Zmienia go wymazanie flash albo wgranie obrazu scalonego od adresu 0 (obraz obejmuje pusty obszar NVS). Okno parowania po starcie jest otwarte 15 min (`CONFIG_CHIP_DISCOVERY_TIMEOUT_SECS`); niesparowany moduł otwiera je od nowa, więc da się go sparować w dowolnej chwili. Po odłączeniu w bramce (usunięcie ostatniej sieci Matter) moduł restartuje się, bo Bluetooth jest zwolniony po parowaniu, i znów czeka na parowanie z tym samym kodem. Bramka paruje C6 tak jak urządzenie Wi-Fi (`m2s_pair`, sieć Wi-Fi bramki).
 2. **Certyfikat urządzenia (DAC).** Testowy z connectedhomeip (`CONFIG_EXAMPLE_DAC_PROVIDER`): DAC „Matter Dev DAC 0xFFF1/0x8000”, PAI „Matter Dev PAI 0xFFF1 no PID”, PAA „Matter Test PAA” oraz testowa deklaracja certyfikacji. Dlatego VID/PID dostawcy to 0xFFF1/0x8000. Sieć Matter jest prywatna, więc certyfikacja CSA nie jest potrzebna. Komisarz bramki **odrzuci** ten certyfikat bez zmiany w bramce: patrz [Atestacja przy parowaniu dostawcy](#atestacja-przy-parowaniu-dostawcy).
@@ -115,7 +116,7 @@ Co robi (na sprzęcie sprawdzony tylko start, ogłaszanie przez Bluetooth, kod p
    - pobranie pliku z `otaUrl` do partycji (HTTPS, przekierowania), sprawdzenie rozmiaru i sumy `otaChecksum` (typ z `otaChecksumType`, zwykle SHA-256);
    - odpowiedź `UpdateAvailable` z adresem BDX, gdy plik jest gotowy. Jeśli pobieranie jeszcze trwa: `Busy` z `DelayedActionTime`, wtedy urządzenie zapyta ponownie;
    - brak nowszej wersji: `NotAvailable`.
-4. **BDX.** Wysyłka pliku z partycji. Jedna sesja naraz, kolejne zapytania dostają `Busy`.
+4. **BDX.** Wysyłka pliku z partycji, bloki do 1024 B. Jedna sesja naraz, kolejne zapytania dostają `Busy`. Gdy urządzenie potwierdzi blok, ale przez 40 s nie poprosi o następny, dostawca wysyła następny blok bez prośby, najwyżej 3 razy z rzędu ([Pierwsza aktualizacja na sprzęcie](#pierwsza-aktualizacja-na-sprzęcie)).
 5. **`ApplyUpdateRequest`.** Zawsze `Proceed`. O tym, czy aktualizować, decyduje bramka: wysyła `AnnounceOTAProvider` dopiero po kliknięciu w panelu.
 6. **ACL.** Domyślnie ma tylko wpis administratora (bramki). Wpis dla urządzeń dopisuje bramka po parowaniu (patrz niżej).
 7. **Dziennik na konsoli:** zapytania, pobieranie, postęp BDX, błędy. Przydaje się przy uruchamianiu.
@@ -134,7 +135,7 @@ Urządzenie czeka na odpowiedź ok. 2 s (`kExpectedIMProcessingTime` w connected
 
 Urządzenia z `DefaultOTARequestor` z connectedhomeip po `Busy` pytają ponownie po `max(120 s, DelayedActionTime)`, najwyżej 3 razy. Pierwsza aktualizacja danego modelu trwa więc co najmniej 2 minuty dłużej niż kolejne. Plik zostaje w partycji także po restarcie C6 (opis w NVS, suma SHA-256 sprawdzana przy starcie). Jeśli plik pasuje do zapytania, dostawca nie pyta DCL drugi raz, nawet gdy w DCL jest już nowsza wersja; nowsza trafi do urządzenia przy następnej aktualizacji.
 
-Rezerwacja sesji BDX: po `UpdateAvailable` sesja czeka na urządzenie 90 s. Trwająca sesja jest zamykana po 6 min bez ruchu (sam BDX ma 5 min). Dostawca przyjmuje `StartOffset` z `ReceiveInit` i `BlockQueryWithSkip`, więc urządzenie może wznowić pobieranie, jeśli to obsługuje. Pobieranie zaczęte przez inny węzeł niż ten, który dostał `UpdateAvailable`, jest odrzucane.
+Wi-Fi dostawcy działa bez oszczędzania energii (`WIFI_PS_NONE`), włączane kilka sekund po starcie, gdy Bluetooth jest już zwolniony (przy działającym BLE ESP-IDF tego nie pozwala). Rezerwacja sesji BDX: po `UpdateAvailable` sesja czeka na urządzenie 90 s. Trwająca sesja jest zamykana po 6 min bez ruchu (sam BDX ma 5 min). Dostawca przyjmuje `StartOffset` z `ReceiveInit` i `BlockQueryWithSkip`, więc urządzenie może wznowić pobieranie, jeśli to obsługuje. Pobieranie zaczęte przez inny węzeł niż ten, który dostał `UpdateAvailable`, jest odrzucane.
 
 ### Konsola dostawcy
 
@@ -168,7 +169,39 @@ Błędy znalezione przy tym i poprawione (dotyczą też C6):
 - po odłączeniu w bramce moduł nie wróciłby do parowania przez Bluetooth (Bluetooth zwolniony po pierwszym parowaniu); poprawka (restart) niesprawdzona, bo wymaga parowania;
 - `scripts/build-ota-provider.sh` kopiował źródła z zachowaną datą (`cp -p`), więc budowa przyrostowa potrafiła pominąć zmieniony plik.
 
-Nadal niesprawdzone (także na C5): Wi-Fi, parowanie z bramką, zapis ACL, `QueryImage`, zapytania do DCL i pobieranie do partycji, BDX, `ApplyUpdateRequest`, przycisk BOOT, cokolwiek na C6.
+Nadal niesprawdzone (także na C5): przycisk BOOT, odłączenie w bramce, cokolwiek na C6. Wi-Fi, parowanie, ACL, `QueryImage`, DCL, pobieranie i BDX: [Pierwsza aktualizacja na sprzęcie](#pierwsza-aktualizacja-na-sprzęcie).
+
+### Pierwsza aktualizacja na sprzęcie
+
+13.12.2026: bramka testowa (ESP32-S3, firmware następny po 0.1.28), dostawca na ESP32-C5 (jak wyżej, Wi-Fi tej samej sieci), żarówki IKEA KAJPLATS E27 WS G60 (VID 0x117C, PID 0x900A, Thread, zasilane z sieci) w wersji 1.0.28 (16777256). Plik 1.1.0 (16842752) z DCL ma 751 728 B.
+
+Przebieg udanej aktualizacji (druga żarówka, zlecona przyciskiem w panelu, dostawca miał już plik w partycji):
+
+| Czas | Co |
+| --- | --- |
+| 0 s | „Aktualizuj” w panelu: zlecenie, `AnnounceOTAProvider` przyjęte w 0,8 s, subskrypcja postępu |
+| 0,9 s | urządzenie: Idle -> Querying; to zapytanie poszło starą sesją CASE (dostawca był wcześniej restartowany) |
+| 53 s | błąd zapytania: zdarzenie `DownloadError` (z liczbą bajtów z poprzedniej, przerwanej próby) i Idle z powodem `Failure`; po 0,2 s urządzenie samo pyta ponownie nową sesją, bramka czeka dalej |
+| 56 s | `QueryImage` -> `UpdateAvailable` (plik już w partycji), Querying -> Downloading |
+| 56-360 s | BDX: 735 bloków po 1024 B w 304 s (ok. 2,5 KB/s), mediana czasu blok -> prośba o następny 0,36 s; postęp w panelu co 1% |
+| 360 s | `ApplyUpdateRequest` -> `Proceed`, Downloading -> Applying |
+| 391 s | urządzenie po restarcie; bramka odczytała `SoftwareVersion` = 16842752: sukces, opis urządzenia odświeżony (fw 1.1.0), wpis w historii (Pushover na bramce testowej wyłączony, wysyłka powiadomienia niesprawdzona) |
+
+Pierwsza próba z plikiem nieobecnym w partycji: `QueryImage` -> `Busy` (powód `DelayByProvider`), w tle DCL (2 zapytania, ok. 5 s) i pobranie pliku z `ota.matter.ikea.com` (9 s, suma SHA-256 zgodna), po 120 s ponowne zapytanie urządzenia.
+
+Błędy znalezione i poprawione:
+
+- **TLS 1.3.** `ota.matter.ikea.com` przyjmuje tylko TLS 1.3 (na TLS 1.2 odpowiada alertem „protocol version”, w mbedtls `-0x7780`), a dostawca miał tylko TLS 1.2. DCL działało, pobieranie pliku nie. Poprawka: `CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y` w `ota-provider/sdkconfig.defaults` (program większy o ok. 48 KB, slot ma nadal 15% wolnego).
+- **Bramka: porażka po pierwszej nieudanej próbie urządzenia.** Po restarcie dostawcy pierwsze zapytanie urządzenia kończy się błędem i Idle, a urządzenie samo pyta ponownie po chwili. Bramka kończyła wtedy aktualizację jako nieudaną i przestawała śledzić pobieranie, które właśnie trwało. Poprawka: po powrocie do Idle bez wgrania bramka czeka 2 min, czy urządzenie nie zacznie od nowa („urządzenie ponawia aktualizację samo”), i dopiero potem zgłasza porażkę. Sprawdzone.
+- **Bramka: opis przerwanego pobierania.** Gdy urządzenie zrestartowało się w trakcie pobierania (stan Idle z atrybutu, bez zdarzenia), opis mówił o braku pliku u dostawcy; teraz „pobieranie przerwane (N%), urządzenie uruchomiło się ponownie albo straciło łączność”. Nieudane wpisy historii nie pokazują już wersji docelowej „0”.
+
+Żarówki przestają pobierać w trakcie pliku. Na 8 prób pobierania 7 stanęło: po 5%, 42%, 48%, 72% (dwa razy), 81% i 92% pliku; ósma przeszła do końca. Za każdym razem tak samo: urządzenie potwierdza ostatni blok, ale nie prosi o następny (w liczniku wiadomości urządzenia brakuje jednej wiadomości, a urządzenie jej nie powtarza), po 5-6 min zgłasza `DownloadError` z powodem `TimeOut` i przy następnej próbie zaczyna od bajtu 0 (`DefaultOTARequestor` nie wznawia pobierania). Raz żarówka zrestartowała się w trakcie (42%), a raz zniknęła z sieci na stałe (81%) i nie wróciła przez ponad godzinę; to drugie zgłaszają też użytkownicy Home Assistant (KAJPLATS niedostępna w trakcie aktualizacji, wraca dopiero po odłączeniu zasilania). Próby po stronie dostawcy:
+
+- blok 512 B zamiast 1024 B: nie pomógł (stanęło po 5%), wrócił 1024 B;
+- Wi-Fi dostawcy bez oszczędzania energii: opóźnienie spadło z ok. 0,41 do 0,36 s, przestoje dalej się zdarzały (72%), zostaje;
+- blok bez prośby po 40 s ciszy: pierwsza wersja nie wysłała bloku (wymiana czekała już na odpowiedź, `CHIP_ERROR_INCORRECT_STATE`), poprawiona wersja jest wgrana, ale ostatnia próba przeszła bez przestoju, więc to obejście **nie jest jeszcze sprawdzone w działaniu**.
+
+Pamięć w trakcie aktualizacji: bramka 141-142 KB wolnej pamięci wewnętrznej (minimum od startu 111 KB, największy blok 72 KB), stos `CHIP` 8,5 KB wolnego, stos serwera WWW 2,0-2,3 KB wolnego z 6 KB, bez zmian względem pracy bez aktualizacji. Dostawca: wyżej, w tabeli C5.
 
 ## Zmiany w bramce
 
@@ -258,7 +291,7 @@ Stan aktualizacji, wynik DCL, historia (8 ostatnich) i poziomy baterii są tylko
 2. Subskrypcja `UpdateState`, `UpdateStateProgress` i zdarzeń klastra 0x002A (zdarzenia pilne, automatyczne wznawianie, bo urządzenie restartuje się po wgraniu). Zdarzenia z pierwszego raportu (sprzed tej aktualizacji) są pomijane po numerze zdarzenia.
 3. `AnnounceOTAProvider`: `ProviderNodeID` = dostawca, `VendorID` = `CONFIG_ESP_MATTER_CONTROLLER_VENDOR_ID`, `AnnouncementReason` = 1, `Endpoint` = 0.
 4. Urządzenie LIT: `StayActiveRequest` co 15 s (albo po połowie obiecanego czasu) aż do wgrywania.
-5. `UpdateState` Querying/DelayedOnQuery/Downloading: etap „w toku”; Applying albo zdarzenie `VersionApplied`: odczyt `SoftwareVersion` co 20 s. Wersja wyższa niż przed aktualizacją = sukces (także gdy przyjdzie z odczytu co minutę przy zerwanej subskrypcji). Powrót do Idle bez wgrywania = porażka z opisem (powód ze `StateTransition`, `DownloadError`).
+5. `UpdateState` Querying/DelayedOnQuery/Downloading: etap „w toku”; Applying albo zdarzenie `VersionApplied`: odczyt `SoftwareVersion` co 20 s. Wersja wyższa niż przed aktualizacją = sukces (także gdy przyjdzie z odczytu co minutę przy zerwanej subskrypcji). Powrót do Idle bez wgrywania = porażka z opisem (powód ze `StateTransition`, `DownloadError`), ale dopiero po 2 min: jeśli w tym czasie urządzenie samo zacznie od nowa (Querying), aktualizacja trwa dalej.
 6. Limity: 10 min od ogłoszenia do pierwszego zapytania urządzenia, 20 min od wgrywania do nowej wersji, 60 min całość. Po sukcesie bramka odczytuje opis urządzenia od nowa (nowa wersja w panelu, w `m2s info` i w NVS).
 
 Jedna aktualizacja naraz, kolejka do 8 węzłów. „Przerwij” kończy śledzenie i czyści kolejkę; urządzenie, które już pobiera, może dokończyć samo. Ostrzeżenie o baterii w panelu przy urządzeniu LIT z baterią do 30%.
@@ -308,15 +341,20 @@ Stan na 13.12.2026. Źródła ESP-Matter z obrazu `espressif/esp-matter:release-
 | Budowa wariantu testowego ESP32-C5 | `scripts/build-ota-provider.sh c5` | sprawdzone (lokalnie) |
 | Pola i ścieżki DCL, pliki IKEA, suma SHA-256 | zapytania `curl` | sprawdzone |
 | Brak testowego PAA w DCL MainNet | zapytanie `dcl/pki` | sprawdzone |
-| Pusta lista podmiotów w ACL | kod connectedhomeip | sprawdzone w kodzie, niesprawdzone na sprzęcie |
+| Pusta lista podmiotów w ACL | kod connectedhomeip, `QueryImage` od żarówki | sprawdzone 13.12.2026 (C5) |
 | Start, ogłaszanie BLE i DNS-SD, kod parowania, konsola | ESP32-C5, konsola UART0 ([Pierwsze uruchomienie](#pierwsze-uruchomienie-esp32-c5)) | sprawdzone 13.12.2026 (tylko C5) |
 | Start na C6, Wi-Fi, parowanie, antena XIAO | | niesprawdzone na sprzęcie |
-| `QueryImage`, pobieranie do partycji, BDX | | niesprawdzone na sprzęcie |
+| Wi-Fi, parowanie przez bramkę z delegatem atestacji, ACL | ESP32-C5 i bramka testowa | sprawdzone 13.12.2026 (C5) |
+| `QueryImage` (`Busy`, `UpdateAvailable`), DCL i pobieranie HTTPS do partycji, BDX, `ApplyUpdateRequest` | ESP32-C5, żarówki KAJPLATS E27 1.0.28 -> 1.1.0 ([Pierwsza aktualizacja na sprzęcie](#pierwsza-aktualizacja-na-sprzęcie)) | sprawdzone 13.12.2026 (C5) |
+| Blok BDX bez prośby po 40 s ciszy urządzenia | | napisane, niesprawdzone w działaniu |
+| Przycisk BOOT, odłączenie dostawcy w bramce (restart dostawcy) | | niesprawdzone na sprzęcie |
 | Wgrywanie ze strony wgrywania | | niesprawdzone na sprzęcie |
 | Bramka: `SoftwareVersion`, klaster 0x002A, tryb LIT w `devota` | bramka testowa, 16 urządzeń IKEA i Sonoff | sprawdzone 13.12.2026 |
 | Bramka: sprawdzanie DCL i wybór dostępnej wersji | bramka testowa, 9 modeli (np. KAJPLATS E27 1.0.28 -> 1.1.0, GU10 1.1.0 -> 1.2.0, BILRESA -> 1.9.15) | sprawdzone 13.12.2026 |
 | Bramka: strona `/ota-urzadzenia` bez dostawcy, odmowy z powodem, dane diagnostyczne | bramka testowa | sprawdzone 13.12.2026 |
-| Bramka: parowanie dostawcy z delegatem atestacji, ACL, `AnnounceOTAProvider`, `StayActiveRequest`, postęp, kolejka, potwierdzenie wersji, powiadomienie | tylko budowa i analiza kodu | niesprawdzone na sprzęcie |
+| Bramka: parowanie dostawcy z delegatem atestacji (błąd atestacji 101 `kPaaNotFound` przyjęty), stan online, odczyt i zapis ACL | bramka testowa, dostawca C5 | sprawdzone 13.12.2026 |
+| Bramka: `AnnounceOTAProvider`, subskrypcja postępu, stany i zdarzenia, kolejka (druga żarówka czekała na pierwszą), przerwanie, potwierdzenie wersji odczytem `SoftwareVersion`, odświeżenie opisu, historia, panel i konsola w trakcie | bramka testowa, KAJPLATS E27 | sprawdzone 13.12.2026 |
+| Bramka: `StayActiveRequest` i budzenie urządzeń LIT, powiadomienie Pushover o wyniku | | niesprawdzone na sprzęcie |
 
 ## Etapy
 
@@ -325,23 +363,24 @@ Każdy etap kończy się sprawdzeniem na sprzęcie.
 | Etap | Zakres | Gotowe, gdy | Stan |
 | --- | --- | --- | --- |
 | 0. Rozpoznanie | przykład dostawcy w ESP-Matter 1.6, zapytanie do DCL o BILRESA i żarówkę IKEA, rozmiary plików | wiadomo, z czego budujemy i ile flash trzeba na C6 | zrobione 13.12.2026 ([Rozpoznanie](#rozpoznanie-etap-0)) |
-| 1. Dostawca na C6 | `ota-provider/` buduje się i startuje, Wi-Fi, ogłoszenie do parowania | C6 sparowany przez `chip-tool` albo bramkę | firmware napisany, budowa przechodzi lokalnie (krok w workflow `firmware` dodany, jeszcze nie uruchomiony); wariant testowy na ESP32-C5 startuje, ogłasza się przez BLE i przyjmuje polecenia (13.12.2026); parowanie i C6 **niesprawdzone na sprzęcie** |
-| 2. Ręczna aktualizacja | bramka: parowanie dostawcy, zapis ACL na C6, `m2s ota start` wysyła `AnnounceOTAProvider` | żarówka zasilana z sieci aktualizuje się, nowa wersja widoczna w `m2s info` | kod napisany 13.12.2026; odczyt `SoftwareVersion` i klastrów sprawdzony na bramce testowej; parowanie, ACL i `AnnounceOTAProvider` **niesprawdzone na sprzęcie** (brak modułu C6) |
-| 3. Postęp | subskrypcja `UpdateState` i zdarzeń, `m2s ota status`, kolejka | postęp i błędy widać na konsoli, druga aktualizacja czeka na pierwszą | kod napisany 13.12.2026; **niesprawdzone na sprzęcie** |
+| 1. Dostawca na C6 | `ota-provider/` buduje się i startuje, Wi-Fi, ogłoszenie do parowania | C6 sparowany przez `chip-tool` albo bramkę | firmware napisany, budowa przechodzi lokalnie (krok w workflow `firmware` dodany, jeszcze nie uruchomiony); wariant testowy na ESP32-C5 sparowany przez bramkę i działa (13.12.2026); C6 **niesprawdzone na sprzęcie** |
+| 2. Ręczna aktualizacja | bramka: parowanie dostawcy, zapis ACL na C6, `m2s ota start` wysyła `AnnounceOTAProvider` | żarówka zasilana z sieci aktualizuje się, nowa wersja widoczna w `m2s info` | zrobione 13.12.2026 z dostawcą na ESP32-C5: KAJPLATS E27 1.0.28 -> 1.1.0; żarówki często przerywają pobieranie (błąd urządzenia, obejście w dostawcy niesprawdzone) |
+| 3. Postęp | subskrypcja `UpdateState` i zdarzeń, `m2s ota status`, kolejka | postęp i błędy widać na konsoli, druga aktualizacja czeka na pierwszą | zrobione 13.12.2026 (sprawdzone na bramce testowej: postęp co 1%, opisy błędów, kolejka, ponowienie przez urządzenie) |
 | 4. Urządzenia bateryjne | wykrycie LIT, start po naciśnięciu przycisku, `StayActiveRequest` | BILRESA aktualizuje się do końca | kod napisany 13.12.2026; wykrycie LIT sprawdzone (4 piloty BILRESA); budzenie i `StayActiveRequest` **niesprawdzone na sprzęcie** |
-| 5. Panel i wydanie | strona w panelu, wersje z DCL, kopia zapasowa, dokumentacja w „Instrukcji”, wgrywanie C6 ze strony wgrywania | funkcja opisana i dostępna dla użytkowników | strona `/ota-urzadzenia`, sprawdzanie DCL, dane diagnostyczne i opis w „Instrukcji” zrobione 13.12.2026 (panel i DCL sprawdzone na bramce testowej bez dostawcy); wgrywanie C6 ze strony zrobione (sekcja „w przygotowaniu”), niesprawdzone na płytce |
+| 5. Panel i wydanie | strona w panelu, wersje z DCL, kopia zapasowa, dokumentacja w „Instrukcji”, wgrywanie C6 ze strony wgrywania | funkcja opisana i dostępna dla użytkowników | strona `/ota-urzadzenia`, sprawdzanie DCL, dane diagnostyczne i opis w „Instrukcji” zrobione 13.12.2026 (panel sprawdzony też z dostawcą w trakcie aktualizacji); wgrywanie C6 ze strony zrobione (sekcja „w przygotowaniu”), niesprawdzone na płytce |
 
 ## Ryzyka i otwarte pytania
 
-- **Własny kod dostawcy.** Przykład z ESP-Matter był za słaby (patrz [Rozpoznanie](#rozpoznanie-etap-0)), więc logika `QueryImage`, pobieranie i BDX z partycji są napisane od nowa na bazie `OTAProviderDelegate` i `bdx::Responder`. Nic z tego nie działało jeszcze na płytce.
-- **Pamięć RAM C6.** Statycznie zajęte 228 KB z 452 KB (raport `idf.py size`). Ile zostaje na stercie przy Wi-Fi, Matter i połączeniu TLS w trakcie pobierania, trzeba zmierzyć na płytce (`otap status` pokazuje wolną pamięć). Na C5 po starcie, bez Wi-Fi i przed parowaniem, zostaje ok. 56 KB pamięci wewnętrznej.
+- **Własny kod dostawcy.** Przykład z ESP-Matter był za słaby (patrz [Rozpoznanie](#rozpoznanie-etap-0)), więc logika `QueryImage`, pobieranie i BDX z partycji są napisane od nowa na bazie `OTAProviderDelegate` i `bdx::Responder`. Na ESP32-C5 działa (pierwsza aktualizacja 13.12.2026); na C6 jeszcze nie uruchamiany.
+- **Pamięć RAM C6.** Statycznie zajęte 228 KB z 452 KB (raport `idf.py size`). Ile zostaje na stercie przy Wi-Fi, Matter i połączeniu TLS w trakcie pobierania, trzeba zmierzyć na płytce (`otap status` pokazuje wolną pamięć). Na C5 po starcie, bez Wi-Fi i przed parowaniem, zostaje ok. 56 KB pamięci wewnętrznej, w pracy 81-86 KB, ale pobieranie HTTPS (TLS 1.3) zbija minimum do ok. 15 KB.
 - **Producenci spoza DCL.** Urządzenia, których producent nie publikuje `otaUrl`, nie dostaną aktualizacji tą drogą. Panel powinien to mówić wprost („producent nie udostępnia aktualizacji w DCL”).
 - **Rozmiar plików.** Na XIAO C6 plik większy niż 1600 KB się nie zmieści (DevKitC: 3392 KB). Dostawca odrzuca taki plik przed pobraniem (komunikat na konsoli, potem `NotAvailable`). Panel powinien to sprawdzić przed startem (`otaFileSize` z DCL), ale nie zna płytki dostawcy: C6 musiałby ją podawać (np. w `NodeLabel`).
-- **Czas.** Urządzenia bateryjne pobierają plik przez Thread wolno, BILRESA (858 KB) może zająć kilkanaście minut lub więcej. Przerwanie łączności zaczyna pobieranie od zera.
+- **Czas.** Urządzenia bateryjne pobierają plik przez Thread wolno, BILRESA (858 KB) może zająć kilkanaście minut lub więcej. Przerwanie łączności zaczyna pobieranie od zera (`DefaultOTARequestor` nie wznawia).
+- **Przestoje BDX po stronie urządzenia.** Żarówki KAJPLATS 1.0.28 w 7 z 8 prób przestały prosić o kolejne bloki ([Pierwsza aktualizacja na sprzęcie](#pierwsza-aktualizacja-na-sprzęcie)); jedna zniknęła z sieci do odłączenia zasilania. Obejście dostawcy (blok bez prośby po 40 s) nie jest jeszcze sprawdzone w działaniu. Jeśli nie pomoże: automatyczne ponawianie w bramce (kolejna próba zaczyna od zera, więc szansa na sukces zależy od długości pliku).
 - **Znane problemy BILRESA:** przerwanie na 452 bajtach przy słabych bateriach, nieudane wgrywanie po pobraniu. Pomagały świeże baterie alkaliczne, pilot blisko routera granicznego i wyjęcie baterii na 30 s. Uwzględnić w komunikatach panelu.
 - **Bezpieczeństwo.** Urządzenie samo sprawdza podpis pliku, więc zły plik nie zostanie wgrany. Sumę z DCL i tak sprawdzamy na C6, żeby nie wysyłać uszkodzonego pliku.
 - **Dostępność C6.** Gdy C6 jest offline, bramka odrzuca „Aktualizuj” z powodem, a panel pokazuje stan dostawcy.
-- **Zapis ACL.** Bramka zapisuje całą listę ACL jednym zapisem (mieści się w jednej wiadomości). Gdyby lista była dłuższa i kontroler podzielił zapis na części, pierwsza część (pusta lista) odebrałaby bramce prawo administratora przed dopisaniem reszty. Przy dwóch-trzech wpisach to nie grozi; niesprawdzone na sprzęcie.
+- **Zapis ACL.** Bramka zapisuje całą listę ACL jednym zapisem (mieści się w jednej wiadomości). Gdyby lista była dłuższa i kontroler podzielił zapis na części, pierwsza część (pusta lista) odebrałaby bramce prawo administratora przed dopisaniem reszty. Przy dwóch-trzech wpisach to nie grozi; na bramce testowej zapis przeszedł jedną wiadomością w ok. 1 s (lista z wpisem bramki i wpisem dla urządzeń).
 
 ## Źródła
 

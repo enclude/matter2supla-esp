@@ -56,6 +56,9 @@ constexpr int64_t kWakeLimitUs = 15 * 60 * kSec;     // czekanie na naciśnięci
 constexpr int64_t kQueryLimitUs = 10 * 60 * kSec;    // od ogłoszenia dostawcy do pierwszego zapytania urządzenia
 constexpr int64_t kVerifyLimitUs = 20 * 60 * kSec;   // od wgrywania do potwierdzenia nowej wersji
 constexpr int64_t kCommandLimitUs = 90 * kSec;       // odpowiedź na polecenie (z nawiązaniem sesji)
+// Powrót do Idle bez wgrania nie kończy od razu: urządzenie po nieudanym zapytaniu (np. nieaktualna sesja z dostawcą po jego
+// restarcie) samo pyta ponownie po kilku sekundach i zaczyna pobieranie. Sprawdzone na KAJPLATS 13.12.2026.
+constexpr int64_t kIdleGraceUs = 2 * 60 * kSec;
 constexpr int kQueueMax = 8;
 constexpr int kHistoryMax = 8;
 constexpr int kModelsMax = 16;
@@ -113,6 +116,8 @@ struct Job {
   int64_t start_us, state_us;
   int update_state, progress;
   bool saw_active, saw_applying;
+  bool saw_download;  // był stan Downloading
+  bool idle_event;    // powrót do Idle zgłoszony zdarzeniem StateTransition (a nie samym atrybutem, np. po restarcie)
   int last_reason;  // StateTransition.Reason (-1 brak)
   bool sub_requested, sub_active;
   uint32_t sub_id;
@@ -128,6 +133,8 @@ struct Job {
   bool read_got;
   char message[160];
   char error[120];
+  int64_t idle_since_us;  // Idle po aktywności, przed zakończeniem (0 = nie)
+  char idle_msg[200];     // komunikat porażki, jeśli urządzenie nie wróci do pracy
 };
 
 struct History {
@@ -735,6 +742,12 @@ void job_update_state(int state) {
   switch (state) {
     case 2: case 3: case 4: case 8:  // Querying, DelayedOnQuery, Downloading, DelayedOnUserConsent
       j.saw_active = true;
+      if (state == 4) j.saw_download = true;
+      if (j.idle_since_us) {  // urządzenie wróciło do pracy po nieudanej próbie
+        ESP_LOGI(TAG, "węzeł %llu: urządzenie ponawia aktualizację samo", (unsigned long long)j.node);
+        j.idle_since_us = 0;
+        j.error[0] = 0;
+      }
       if (j.state == kJobAnnounce || j.state == kJobWaitQuery) set_state(kJobRunning);
       if (state == 3) set_message("Dostawca sprawdza rejestr DCL albo pobiera plik z serwera producenta. Urządzenie zapyta ponownie za ok. 2 minuty.");
       else if (state == 4) set_message("Urządzenie pobiera plik od dostawcy.");
@@ -756,12 +769,17 @@ void job_update_state(int state) {
       } else if (j.saw_active) {
         char msg[200];
         if (j.error[0]) snprintf(msg, sizeof(msg), "Urządzenie przerwało aktualizację: %s.", j.error);
+        else if (j.saw_download && !j.idle_event)
+          snprintf(msg, sizeof(msg), "Pobieranie przerwane (%d%%): urządzenie uruchomiło się ponownie albo straciło łączność. Spróbuj ponownie; "
+                                     "dostawca ma już plik.", j.progress);
         else if (j.last_reason == 1 || j.last_reason < 0)
           snprintf(msg, sizeof(msg), "Dostawca nie dał urządzeniu pliku (brak nowszej wersji w DCL, plik za duży dla płytki dostawcy albo błąd "
                                      "pobierania; szczegóły na konsoli dostawcy: otap status).");
         else snprintf(msg, sizeof(msg), "Urządzenie zakończyło aktualizację bez wgrania (powód %d: %s).", j.last_reason,
                       j.last_reason == 2 ? "błąd" : j.last_reason == 3 ? "przekroczony czas" : j.last_reason == 4 ? "opóźnione przez dostawcę" : "nieznany");
-        job_finish(false, msg);
+        copy_text(j.idle_msg, sizeof(j.idle_msg), msg);
+        j.idle_since_us = now_us();
+        set_message("Urządzenie przerwało próbę; bramka czeka 2 minuty, czy zacznie ponownie samo.");
       }
       break;
     default:
@@ -818,6 +836,7 @@ void job_event(uint32_t gen, uint64_t n, const chip::app::EventHeader& header, c
       ESP_LOGI(TAG, "węzeł %llu: zdarzenie StateTransition %s -> %s, powód %u", (unsigned long long)n, ota_update_state_name(static_cast<int>(f[0])),
                ota_update_state_name(static_cast<int>(f[1])), (unsigned)f[2]);
       j.last_reason = static_cast<int>(f[2]);
+      j.idle_event = f[1] == 1;
       if (!null_f[3] && f[3] != 0) j.target = static_cast<uint32_t>(f[3]);
       job_update_state(static_cast<int>(f[1]));
       break;
@@ -1124,6 +1143,14 @@ void job_tick() {
       if (!j.saw_active && now - j.state_us > kQueryLimitUs) {
         job_finish(false, "Urządzenie nie zapytało dostawcy w ciągu 10 minut. Sprawdź, czy dostawca jest online i czy urządzenie ma dostęp "
                           "do sieci Wi-Fi (urządzenia Thread przez router graniczny bramki).");
+        return;
+      }
+      break;
+    case kJobRunning:
+      if (j.idle_since_us && now - j.idle_since_us > kIdleGraceUs) {
+        char msg[200];
+        copy_text(msg, sizeof(msg), j.idle_msg);
+        job_finish(false, msg);
         return;
       }
       break;
@@ -1605,8 +1632,12 @@ void ota_diag(void (*out)(void*, const char*), void* ctx) {
   const int hn = ota_history(x->hist, kHistoryMax);
   for (int i = 0; i < hn; i++) {
     const OtaHistory& h = x->hist[i];
-    snprintf(line, size, "%s: węzeł %llu (%s), wersja %lu -> %lu, trwała %lu s, %lu s temu: %s\n", h.ok ? "udana" : "nieudana", (unsigned long long)h.node,
-             h.name, (unsigned long)h.from, (unsigned long)h.to, (unsigned long)h.took_s, (unsigned long)h.ago_s, h.message);
+    if (h.ok)
+      snprintf(line, size, "udana: węzeł %llu (%s), wersja %lu -> %lu, trwała %lu s, %lu s temu: %s\n", (unsigned long long)h.node, h.name,
+               (unsigned long)h.from, (unsigned long)h.to, (unsigned long)h.took_s, (unsigned long)h.ago_s, h.message);
+    else
+      snprintf(line, size, "nieudana: węzeł %llu (%s), wersja %lu, trwała %lu s, %lu s temu: %s\n", (unsigned long long)h.node, h.name,
+               (unsigned long)h.from, (unsigned long)h.took_s, (unsigned long)h.ago_s, h.message);
     out(ctx, line);
   }
   const uint32_t age = ota_dcl_age_s();

@@ -4,8 +4,8 @@ Bramka może zlecić aktualizację firmware sparowanych urządzeń Matter: żar�
 
 Aktualizacja firmware samej bramki jest opisana w [Wydania i aktualizacje firmware](aktualizacje.md).
 
-!!! warning "Stan: funkcja nowa, niesprawdzona na sprzęcie"
-    Część bramki powstała 13.12.2026. Na bramce testowej (bez modułu C6) sprawdzone są: odczyt wersji i klastrów urządzeń, sprawdzanie wersji w rejestrze DCL, strona w panelu bez dostawcy i dane diagnostyczne. **Parowanie dostawcy, zapis uprawnień na module, samo zlecenie aktualizacji, postęp i budzenie urządzeń na baterii nie były jeszcze uruchamiane z prawdziwym modułem.** Program modułu był uruchomiony tylko próbnie, na płytce ESP32-C5 (start, ogłaszanie przez Bluetooth, kod parowania, konsola); na ESP32-C6 jeszcze nie. Szczegóły i postęp: [Plan: OTA urządzeń przez C6](../dla-programistow/ota-urzadzen.md#etapy).
+!!! warning "Stan: funkcja nowa, sprawdzona tylko częściowo"
+    13.12.2026 pierwsza aktualizacja przeszła do końca: bramka testowa sparowała moduł dostawcy (próbnie na płytce ESP32-C5), a żarówka IKEA KAJPLATS E27 zaktualizowała się z 1.0.28 do 1.1.0 po kliknięciu w panelu. Sprawdzone są parowanie modułu, zapis uprawnień, zlecenie, postęp, kolejka i potwierdzenie nowej wersji. **Program modułu nie był jeszcze uruchamiany na ESP32-C6** (płytki z tej instrukcji), a urządzenia na baterii (np. piloty BILRESA) i wgrywanie modułu ze strony wgrywania nie były jeszcze sprawdzane. Żarówki KAJPLATS w wersji 1.0.28 często przerywają pobieranie w trakcie (niżej, „Gdy coś nie działa”). Szczegóły: [Plan: OTA urządzeń przez C6](../dla-programistow/ota-urzadzen.md#pierwsza-aktualizacja-na-sprzęcie).
 
 ## Co jest potrzebne
 
@@ -63,6 +63,8 @@ Zasady:
 - Limit całej aktualizacji to 60 minut. Urządzenie na baterii pobiera plik przez Thread wolno: pilot BILRESA (ok. 840 KB) może potrzebować kilkunastu minut albo więcej. Przerwana łączność zaczyna pobieranie od zera.
 - **„Przerwij i wyczyść kolejkę”** kończy śledzenie w bramce. Urządzenie, które już pobiera plik, może dokończyć aktualizację samo.
 - Gdy dostawca nie odpowiada na zapytanie urządzenia od razu (sprawdza DCL albo pobiera plik z serwera producenta), urządzenie pyta ponownie po ok. 2 minutach.
+- Gdy urządzenie przerwie próbę, ale samo spróbuje ponownie (np. po restarcie modułu dostawcy), bramka czeka na to 2 minuty i śledzi dalej. Strona pokazuje wtedy „bramka czeka 2 minuty, czy zacznie ponownie samo”.
+- Żarówka KAJPLATS E27 (plik 1.1.0, ok. 734 KB) pobierała plik ok. 5 minut; cała aktualizacja z restartem żarówki trwała ok. 6,5 minuty.
 - Przy urządzeniu na baterii strona ostrzega, gdy bateria ma 30% lub mniej. Przy pilotach BILRESA słabe baterie przerywały pobieranie. Pomagały świeże baterie alkaliczne, pilot blisko routera Thread i wyjęcie baterii na 30 s po nieudanej próbie.
 - Bramka nie wpisuje dostawcy do ustawień urządzeń na stałe (`DefaultOTAProviders`). Urządzenia nie aktualizują się więc same, tylko po kliknięciu.
 
@@ -79,6 +81,7 @@ Powiadomienie Pushover o wyniku aktualizacji przychodzi przy zdarzeniu „dostę
 | Urządzenie nie odebrało wskazania dostawcy | urządzenie jest offline; sprawdź je na stronie Urządzenia |
 | Urządzenie nie zapytało dostawcy w ciągu 10 minut | urządzenie nie łączy się z dostawcą; urządzenia Thread łączą się z nim przez router graniczny bramki |
 | Dostawca nie dał urządzeniu pliku | w DCL nie ma nowszej wersji dla tego urządzenia, plik jest za duży dla płytki dostawcy albo pobieranie się nie udało; szczegóły na konsoli dostawcy (`otap status`) |
-| Urządzenie przerwało aktualizację: błąd pobierania | słaby zasięg albo bateria; spróbuj ponownie |
+| Urządzenie przerwało aktualizację: błąd pobierania | słaby zasięg albo bateria; spróbuj ponownie. Żarówki KAJPLATS 1.0.28 często przestają pobierać w połowie pliku i po ok. 6 minutach zgłaszają ten błąd; kolejna próba zaczyna od zera i zwykle dochodzi dalej albo do końca |
+| Pobieranie przerwane: urządzenie uruchomiło się ponownie albo straciło łączność | spróbuj ponownie; dostawca ma już plik. Żarówka, która po przerwanej aktualizacji zniknęła z sieci (offline na stronie Urządzenia), wraca po wyłączeniu i włączeniu zasilania |
 
 Konsola bramki: `m2s ota list`, `m2s ota check`, `m2s ota start <węzeł>`, `m2s ota status`, `m2s ota stop`, `m2s ota forget` ([Konsola szeregowa](../informacje/konsola.md)). Stan dostawcy, wynik DCL i ostatnie aktualizacje są też w [danych diagnostycznych](../informacje/dane-diagnostyczne.md).

@@ -32,7 +32,14 @@ docker run --rm -v "$CACHE_MOUNT:/cache" -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/c
   export SUPLA_DEVICE_PATH=/cache/supla-device
   # trwały katalog budowy w woluminie (kolejne budowy są przyrostowe)
   mkdir -p /cache/gw && cd /cache/gw
-  for d in main components; do mkdir -p "$d"; cp -rup "/src/$d/." "$d/"; done
+  # Kopiowane tylko pliki o innej treści, z bieżącą datą. Kopia z zachowaną datą (cp -rup) bywała starsza niż obiekty z poprzedniej
+  # budowy (np. plik zmieniony w czasie trwającej budowy albo przywrócony do starszej wersji) i ninja nie kompilował zmienionego pliku.
+  for d in main components; do
+    (cd "/src/$d" && find . -type f) | while read -r f; do
+      mkdir -p "$d/$(dirname "$f")"
+      cmp -s "/src/$d/$f" "$d/$f" || cp "/src/$d/$f" "$d/$f"
+    done
+  done
   cp -f /src/CMakeLists.txt /src/partitions*.csv /src/sdkconfig.defaults* /src/sdkconfig.overlay.xiao .
   python3 /patches/ble-sendwrite-null-peer.py /opt/espressif/esp-matter/connectedhomeip/connectedhomeip/src/platform/ESP32/nimble/BLEManagerImpl.cpp
   python3 /patches/ble-cancel-connect-guard.py /opt/espressif/esp-matter/connectedhomeip/connectedhomeip/src/platform/ESP32/nimble/BLEManagerImpl.cpp
