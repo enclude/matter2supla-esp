@@ -38,15 +38,20 @@ if [ -f "$XIAO" ]; then
   write_manifest manifest-gateway-xiao.json "Matter2Supla - bramka (XIAO ESP32-S3)" gateway-esp32s3-xiao.bin
   FILES="gateway-esp32s3.bin gateway-esp32s3-xiao.bin gateway-esp32s3-app.bin"
 fi
-# Dostawca OTA (ESP32-C6, moduł aktualizacji urządzeń w przygotowaniu), jeśli był zbudowany przez scripts/build-ota-provider.sh
-# (domyślnie ../out/ota-provider/); bez niego strona ukrywa sekcję modułu.
+# Dostawca OTA (moduł aktualizacji urządzeń, ESP32-C6 i ESP32-C5), jeśli był zbudowany przez scripts/build-ota-provider.sh
+# (domyślnie ../out/ota-provider/); każdy wariant niezależnie, bez żadnego strona ukrywa sekcję modułu.
 OTAP="${M2S_OTA_PROVIDER_DIR:-$HERE/../out/ota-provider}"
-rm -f "$DIR"/ota-provider-esp32c6*.bin "$DIR"/manifest-ota-provider*.json
+rm -f "$DIR"/ota-provider-esp32c*.bin "$DIR"/manifest-ota-provider*.json
 if [ -f "$OTAP/ota-provider-esp32c6.bin" ] && [ -f "$OTAP/ota-provider-esp32c6-xiao.bin" ]; then
   cp "$OTAP/ota-provider-esp32c6.bin" "$OTAP/ota-provider-esp32c6-xiao.bin" "$DIR/"
   write_manifest manifest-ota-provider.json "Matter2Supla - moduł aktualizacji urządzeń (ESP32-C6-DevKitC-1 N8)" ota-provider-esp32c6.bin "" ESP32-C6
   write_manifest manifest-ota-provider-xiao.json "Matter2Supla - moduł aktualizacji urządzeń (XIAO ESP32-C6)" ota-provider-esp32c6-xiao.bin "" ESP32-C6
   FILES="$FILES ota-provider-esp32c6.bin ota-provider-esp32c6-xiao.bin"
+fi
+if [ -f "$OTAP/ota-provider-esp32c5.bin" ]; then
+  cp "$OTAP/ota-provider-esp32c5.bin" "$DIR/"
+  write_manifest manifest-ota-provider-c5.json "Matter2Supla - moduł aktualizacji urządzeń (ESP32-C5, flash od 8 MB)" ota-provider-esp32c5.bin "" ESP32-C5
+  FILES="$FILES ota-provider-esp32c5.bin"
 fi
 # Sama aplikacja (od 0x30000 w scalonym obrazie): do aktualizacji OTA z panelu bramki (panel pobiera plik spod adresu HTTPS).
 python3 -I -c "import sys; d=open(sys.argv[1],'rb').read(); open(sys.argv[2],'wb').write(d[0x30000:])" "$BIN" "$DIR/gateway-esp32s3-app.bin"

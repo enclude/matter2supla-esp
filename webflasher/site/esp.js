@@ -54,11 +54,28 @@ fetch("gateway/manifest-gateway-xiao.json")
     if (!ok) document.getElementById("gateway-xiao-button").style.display = "none";
   });
 
-// Moduł aktualizacji urządzeń (dostawca OTA na osobnym ESP32-C6, w przygotowaniu): sekcja pojawia się tylko wtedy, gdy obraz strony
-// zawiera jego firmware (wydania od wersji, która go wprowadziła). Przyciski wgrywania są ukryte do zaznaczenia potwierdzenia, że to
-// osobna płytka, a nie radio Thread (oba firmware są na ESP32-C6 i ESP Web Tools przyjmie każdą płytkę C6).
-setVersion("gateway/manifest-ota-provider.json", "ota-status").then((m) => {
+// Moduł aktualizacji urządzeń (dostawca OTA na osobnej płytce ESP32-C5 albo ESP32-C6): sekcja pojawia się, gdy obraz strony zawiera
+// firmware choć jednego wariantu; przycisk wariantu bez manifestu znika (obraz C5 jest w wydaniach od wersji, która go dodała, więc
+// starsze wydanie z samym C6 nie psuje sekcji i odwrotnie). Przyciski wgrywania są ukryte do zaznaczenia potwierdzenia, że to osobna
+// płytka, a nie radio Thread (radio też bywa na C5 albo C6 i ESP Web Tools przyjmie każdą płytkę danego układu).
+Promise.all(
+  [
+    ["gateway/manifest-ota-provider-c5.json", "ota-c5-button"],
+    ["gateway/manifest-ota-provider.json", "ota-button"],
+    ["gateway/manifest-ota-provider-xiao.json", "ota-xiao-button"],
+  ].map(([url, id]) =>
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)
+      .then((m) => {
+        if (!m) document.getElementById(id).style.display = "none";
+        return m;
+      })
+  )
+).then((found) => {
+  const m = found.find((x) => x && x.version);
   if (!m) return;
+  document.getElementById("ota-status").textContent = "wersja: " + m.version;
   document.getElementById("modul-ota").hidden = false;
   const confirm = document.getElementById("ota-confirm");
   const install = document.getElementById("ota-install");
@@ -66,12 +83,6 @@ setVersion("gateway/manifest-ota-provider.json", "ota-status").then((m) => {
   confirm.addEventListener("change", () => {
     install.hidden = !confirm.checked;
   });
-  fetch("gateway/manifest-ota-provider-xiao.json")
-    .then((r) => r.ok)
-    .catch(() => false)
-    .then((ok) => {
-      if (!ok) document.getElementById("ota-xiao-button").style.display = "none";
-    });
 });
 
 // Licznik działających bramek: same liczby z usługi stats (/api/stats). Błąd albo zero = wiersz zostaje ukryty.
