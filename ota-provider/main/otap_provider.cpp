@@ -54,7 +54,9 @@ constexpr uint16_t kMaxBlockSize = 1024;
 // (jakby przyszła BlockQuery) i wysyła go. Czas dłuższy niż wszystkie powtórzenia MRP urządzenia (ok. 25 s), żeby spóźniona
 // prawdziwa prośba nie przyszła już po wysłaniu bloku.
 constexpr int64_t kKickAfterUs = 40LL * 1000000;
-constexpr int kKickMax = 3;   // prób z rzędu bez odpowiedzi urządzenia
+// Jeden blok bez prośby na przestój. Kolejne nie mają sensu: jeśli urządzenie nie potwierdziło tego bloku (próba 13.12.2026:
+// żarówka zawieszona, MRP bez potwierdzenia), następny blok poszedłby z pominięciem poprzedniego.
+constexpr int kKickMax = 1;
 constexpr System::Clock::Timeout kBdxTimeout = System::Clock::Seconds16(5 * 60);   // specyfikacja: co najmniej 5 min
 
 int64_t now_us() { return esp_timer_get_time(); }
@@ -149,8 +151,8 @@ class BdxSender : public chip::bdx::Responder {
     header.SetMessageType(chip::bdx::MessageType::BlockQuery);
     kicks_++;
     kick_pending_ = true;
-    ESP_LOGW(TAG, "BDX: węzeł %016" PRIX64 " nie prosi o blok %" PRIu32 " od %d s: wysyłam go bez prośby (próba %d z %d)",
-             peer_.GetNodeId(), counter, (int)((now_us() - last_block_us_) / 1000000), kicks_, kKickMax);
+    ESP_LOGW(TAG, "BDX: węzeł %016" PRIX64 " nie prosi o blok %" PRIu32 " od %d s: wysyłam go bez prośby",
+             peer_.GetNodeId(), counter, (int)((now_us() - last_block_us_) / 1000000));
     last_block_us_ = now_us();
     const CHIP_ERROR err = mTransfer.HandleMessageReceived(header, std::move(buf), System::SystemClock().GetMonotonicTimestamp());
     if (err != CHIP_NO_ERROR) {
