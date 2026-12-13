@@ -69,6 +69,14 @@
           <span class="muted" id="otap-qr"></span>
         </div>
         <p class="otap-howto">Postaw moduł blisko bramki (parowanie idzie przez Bluetooth) i zostaw go zasilonego, może być z dowolnej ładowarki USB: kod się nie zmienia. Bramka przekaże mu przy parowaniu swoją sieć Wi-Fi, więc moduł nie wymaga osobnej konfiguracji. W panelu bramki otwórz Aktualizacja &rarr; Aktualizacje urządzeń, wpisz kod w pole „Kod parowania dostawcy” i kliknij „Sparuj dostawcę” (trwa do 2 minut). Po sparowaniu moduł przestaje wypisywać kod.</p>
+        <div class="otap-gw">
+          <label for="otap-host">Adres bramki w sieci domowej: IP (np. <code>192.168.1.50</code>, podaje go router albo konsola bramki w wierszu „sta ip”) albo nazwa, jeśli router ją zna (np. <code>Matter2Supla-1A2B</code>)</label>
+          <div class="row">
+            <input type="text" class="field" id="otap-host" placeholder="192.168.1.50" autocomplete="off" spellcheck="false" maxlength="253">
+            <button type="button" class="btn primary" id="otap-open">Otwórz panel bramki</button>
+          </div>
+          <p class="muted status" id="otap-gw-status" role="status">Panel otworzy się w nowej karcie na stronie Aktualizacje urządzeń z wpisanym kodem. Kod jest w adresie po znaku „#”, którego przeglądarka nie wysyła do bramki. Otwarcie niczego nie paruje: zaloguj się i kliknij „Sparuj dostawcę”.</p>
+        </div>
       </div>
       <div id="otap-paired" hidden>
         <p><strong>Moduł jest już sparowany</strong> i kod nie jest potrzebny. Bramka pokazuje go na stronie Aktualizacja &rarr; Aktualizacje urządzeń. Żeby sparować go od nowa (np. z inną bramką), kliknij tam „Odłącz dostawcę”: moduł uruchomi się ponownie i znów pokaże kod. Bez dostępu do tamtej bramki przytrzymaj na module przycisk BOOT przez 10 s (przywrócenie ustawień fabrycznych modułu).</p>

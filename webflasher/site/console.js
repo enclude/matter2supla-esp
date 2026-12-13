@@ -447,7 +447,49 @@
     if (navigator.clipboard) navigator.clipboard.writeText(code).then(done, () => {});
   }
 
+  // Przejście do panelu bramki: zwykła nawigacja w nowej karcie (strona jest po HTTPS, panel po HTTP w sieci domowej, więc żądania
+  // w tle i tak byłyby zablokowane). Kod idzie we fragmencie adresu (#kod=...), który przeglądarka zostawia u siebie: nie trafia do
+  // bramki ani do dzienników serwera. Bramka wpisuje go do formularza; parowanie i tak wymaga zalogowania i kliknięcia.
+  const OTAP_HOST_KEY = "m2sAdresBramki";
+
+  // Sam adres IPv4 albo nazwa hosta (bez schematu, ścieżki, portu); wklejone „http://adres/” jest przycinane do adresu.
+  function otapHost(raw) {
+    let h = String(raw || "").trim();
+    const m = /^https?:\/\/([^/?#]*)\/?$/i.exec(h);
+    if (m) h = m[1];
+    h = h.replace(/\.$/, "");
+    if (!h) return { err: "Wpisz adres bramki." };
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) {
+      return h.split(".").every((n) => Number(n) <= 255) ? { host: h } : { err: "Niepoprawny adres IP." };
+    }
+    const label = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?";
+    if (h.length <= 253 && /[A-Za-z]/.test(h) && new RegExp("^" + label + "(?:\\." + label + ")*$").test(h)) return { host: h };
+    return { err: "Podaj sam adres IP albo nazwę bramki, bez http://, ścieżki, portu i spacji." };
+  }
+
+  function otapOpen() {
+    const st = otap ? otap.state : null;
+    const code = st ? st.manual || st.qr : "";
+    const field = el("otap-host");
+    const r = otapHost(field.value);
+    const msg = el("otap-gw-status");
+    if (r.err) {
+      msg.textContent = r.err;
+      msg.style.color = "var(--bad)";
+      field.focus();
+      return;
+    }
+    field.value = r.host;
+    try { localStorage.setItem(OTAP_HOST_KEY, r.host); } catch (e) { /* bez zapamiętania */ }
+    msg.style.color = "";
+    msg.textContent = "Otwarto panel bramki " + r.host + " w nowej karcie. Jeśli się nie otworzył, sprawdź adres i czy komputer jest w tej samej sieci co bramka; kod możesz też skopiować i wkleić.";
+    window.open("http://" + r.host + "/ota-urzadzenia" + (code ? "#kod=" + encodeURIComponent(code) : ""), "_blank", "noopener,noreferrer");
+  }
+
   if (otapLib) {
+    try { el("otap-host").value = localStorage.getItem(OTAP_HOST_KEY) || ""; } catch (e) { /* brak dostępu do pamięci strony */ }
+    el("otap-open").addEventListener("click", otapOpen);
+    el("otap-host").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); otapOpen(); } });
     el("otap-ask").addEventListener("click", otapAsk);
     el("otap-copy").addEventListener("click", otapCopy);
     if (location.hash === "#modul") el("otap-panel").hidden = false;

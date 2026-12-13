@@ -229,3 +229,9 @@ footer p { margin-bottom: 8px; }
 .otap-howto { margin-top: 14px; font-size: 15px; }
 .otap-hints { margin: 6px 0 0; font-size: 14.5px; }
 .otap .row .muted { font: 13px/1.3 var(--mono); }
+.otap-gw { margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.otap-gw label { display: block; font-size: 14.5px; }
+.otap-gw .row { flex-wrap: nowrap; }
+.otap-gw .field { flex: 1; min-width: 0; margin: 0; font-family: var(--mono); }
+.otap-gw .btn { flex: none; }
+@media (max-width: 640px) { .otap-gw .row { flex-wrap: wrap; } }
