@@ -17,6 +17,7 @@
 #include <esp_matter.h>
 #include <esp_matter_console.h>
 #include <esp_system.h>
+#include <esp_wifi.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <nvs_flash.h>
@@ -126,6 +127,19 @@ void banner_task(void*) {
       if (!paired) otap::code_print();
       chip::DeviceLayer::PlatformMgr().UnlockChipStack();
       next = tick + (paired ? 6000 : 300);
+    }
+    // Wi-Fi bez oszczędzania energii (WIFI_PS_NONE), gdy Bluetooth już nie działa (ESP-IDF nie pozwala na to przy współpracy
+    // z BLE). W trybie oszczędzania moduł odbiera ramki tylko co DTIM, co wydłuża odpowiedzi w BDX. Próba 13.12.2026: mediana
+    // czasu blok -> prośba o następny spadła z 0,41 do 0,36 s; przestojów żarówek KAJPLATS to nie usunęło.
+    if (tick % 100 == 50) {
+      wifi_ps_type_t ps = WIFI_PS_NONE;
+      static esp_err_t last = ESP_OK;
+      if (esp_wifi_get_ps(&ps) == ESP_OK && ps != WIFI_PS_NONE) {
+        const esp_err_t err = esp_wifi_set_ps(WIFI_PS_NONE);
+        if (err == ESP_OK) ESP_LOGI(TAG, "Wi-Fi: oszczędzanie energii wyłączone");
+        else if (err != last) ESP_LOGI(TAG, "Wi-Fi: oszczędzania energii nie da się jeszcze wyłączyć (%s)", esp_err_to_name(err));
+        last = err;
+      }
     }
     held = gpio_get_level(kBootButton) == 0 ? held + 1 : 0;
     if (held == 30) ESP_LOGW(TAG, "przycisk BOOT: trzymaj dalej (razem 10 s), żeby przywrócić ustawienia fabryczne");

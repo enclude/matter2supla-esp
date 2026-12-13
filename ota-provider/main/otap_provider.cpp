@@ -47,7 +47,14 @@ constexpr int64_t kReserveTimeoutUs = 90LL * 1000000;          // od UpdateAvail
 constexpr int64_t kIdleTimeoutUs = 6LL * 60 * 1000000;         // brak ruchu w trwającej sesji BDX
 constexpr int64_t kNoUpdateTtlUs = 60LL * 60 * 1000000;        // "brak nowszej wersji" pamiętane 1 h
 constexpr int64_t kErrorTtlUs = 10LL * 60 * 1000000;           // błąd DCL/pobierania pamiętany 10 min
+// Blok BDX 1024 B. Mniejszy blok (512 B) nie pomógł: ginęły krótkie wiadomości BlockQuery od urządzenia, a mniejszy blok
+// to więcej takich wiadomości (próba 13.12.2026). Urządzenie może zaproponować mniejszy blok i wtedy obowiązuje jego wartość.
 constexpr uint16_t kMaxBlockSize = 1024;
+// Urządzenie potwierdziło blok, ale nie prosi o następny: po tym czasie dostawca sam podaje sobie prośbę o kolejny blok
+// (jakby przyszła BlockQuery) i wysyła go. Czas dłuższy niż wszystkie powtórzenia MRP urządzenia (ok. 25 s), żeby spóźniona
+// prawdziwa prośba nie przyszła już po wysłaniu bloku.
+constexpr int64_t kKickAfterUs = 40LL * 1000000;
+constexpr int kKickMax = 3;   // prób z rzędu bez odpowiedzi urządzenia
 constexpr System::Clock::Timeout kBdxTimeout = System::Clock::Seconds16(5 * 60);   // specyfikacja: co najmniej 5 min
 
 int64_t now_us() { return esp_timer_get_time(); }
@@ -72,6 +79,9 @@ class BdxSender : public chip::bdx::Responder {
     size_ = size;
     offset_ = 0;
     next_log_ = 0;
+    blocks_sent_ = 0;
+    awaiting_query_ = kick_pending_ = false;
+    kicks_ = 0;
     reserved_at_ = last_activity_ = now_us();
     return true;
   }
@@ -120,6 +130,35 @@ class BdxSender : public chip::bdx::Responder {
     if (mTransfer.AbortTransfer(code) != CHIP_NO_ERROR) Release("nie udało się przerwać sesji");
   }
 
+  // Żarówki IKEA KAJPLATS (1.0.28) czasem nie proszą o kolejny blok, choć potwierdziły poprzedni (w licznikach wiadomości
+  // urządzenia brakuje wtedy jednej wiadomości, która nie przychodzi też jako powtórzenie), a po 5-6 min przerywają pobieranie,
+  // które przy następnej próbie zaczyna się od zera (13.12.2026). Dostawca podaje wtedy swojej sesji BDX prośbę
+  // o kolejny blok i wysyła go bez prośby. Urządzenie, które na ten blok czeka, przyjmuje go i pobiera dalej; urządzenie, które
+  // nie czeka, odpowie raportem błędu i sesja się skończy (szybciej niż po 5 min).
+  void Kick() {
+    System::PacketBufferHandle buf = System::PacketBufferHandle::New(sizeof(uint32_t));
+    if (buf.IsNull()) return;
+    const uint32_t counter = blocks_sent_;
+    uint8_t* p = buf->Start();
+    p[0] = counter & 0xff;
+    p[1] = (counter >> 8) & 0xff;
+    p[2] = (counter >> 16) & 0xff;
+    p[3] = (counter >> 24) & 0xff;
+    buf->SetDataLength(sizeof(uint32_t));
+    PayloadHeader header;
+    header.SetMessageType(chip::bdx::MessageType::BlockQuery);
+    kicks_++;
+    kick_pending_ = true;
+    ESP_LOGW(TAG, "BDX: węzeł %016" PRIX64 " nie prosi o blok %" PRIu32 " od %d s: wysyłam go bez prośby (próba %d z %d)",
+             peer_.GetNodeId(), counter, (int)((now_us() - last_block_us_) / 1000000), kicks_, kKickMax);
+    last_block_us_ = now_us();
+    const CHIP_ERROR err = mTransfer.HandleMessageReceived(header, std::move(buf), System::SystemClock().GetMonotonicTimestamp());
+    if (err != CHIP_NO_ERROR) {
+      kick_pending_ = false;
+      ESP_LOGE(TAG, "BDX: wysłanie bloku bez prośby nieudane: %" CHIP_ERROR_FORMAT, err.Format());
+    }
+  }
+
   void SendBlock() {
     const uint16_t block = mTransfer.GetTransferBlockSize();
     const uint32_t len = offset_ >= size_ ? 0 : static_cast<uint32_t>(std::min<uint64_t>(block, size_ - offset_));
@@ -139,6 +178,9 @@ class BdxSender : public chip::bdx::Responder {
       return;
     }
     offset_ += len;
+    blocks_sent_++;
+    last_block_us_ = now_us();
+    awaiting_query_ = !data.IsEof;
     if (size_ > 0 && offset_ * 10 / size_ >= next_log_) {
       ESP_LOGI(TAG, "BDX: wysłano %" PRIu64 " / %" PRIu32 " B (%d%%)", offset_, size_, (int)(offset_ * 100 / size_));
       next_log_ = offset_ * 10 / size_ + 1;
@@ -149,6 +191,7 @@ class BdxSender : public chip::bdx::Responder {
     if (event.EventType != TransferSession::OutputEventType::kNone) last_activity_ = now_us();
     switch (event.EventType) {
       case TransferSession::OutputEventType::kNone:
+        if (started_ && awaiting_query_ && kicks_ < kKickMax && now_us() - last_block_us_ > kKickAfterUs) Kick();
         break;
       case TransferSession::OutputEventType::kMsgToSend: {
         if (mExchangeCtx == nullptr) {
@@ -157,7 +200,9 @@ class BdxSender : public chip::bdx::Responder {
         }
         Messaging::SendFlags flags;
         const bool status_report = event.msgTypeData.HasMessageType(Protocols::SecureChannel::MsgType::StatusReport);
-        if (!status_report) flags.Set(Messaging::SendMessageFlags::kExpectResponse);
+        // Blok wysłany bez prośby (Kick): wymiana nadal czeka na odpowiedź na poprzedni blok, a drugiego oczekiwania
+        // ExchangeContext nie przyjmie (CHIP_ERROR_INCORRECT_STATE).
+        if (!status_report && !mExchangeCtx->IsResponseExpected()) flags.Set(Messaging::SendMessageFlags::kExpectResponse);
         const CHIP_ERROR err = mExchangeCtx->SendMessage(event.msgTypeData.ProtocolId, event.msgTypeData.MessageType,
                                                          std::move(event.MsgData), flags);
         if (err != CHIP_NO_ERROR) {
@@ -202,9 +247,13 @@ class BdxSender : public chip::bdx::Responder {
         break;
       }
       case TransferSession::OutputEventType::kQueryReceived:
+        if (!kick_pending_) kicks_ = 0;
+        kick_pending_ = awaiting_query_ = false;
         SendBlock();
         break;
       case TransferSession::OutputEventType::kQueryWithSkipReceived:
+        kicks_ = 0;
+        kick_pending_ = awaiting_query_ = false;
         offset_ = std::min<uint64_t>(offset_ + event.bytesToSkip.BytesToSkip, size_);
         SendBlock();
         break;
@@ -238,6 +287,11 @@ class BdxSender : public chip::bdx::Responder {
   uint64_t next_log_ = 0;
   int64_t reserved_at_ = 0;
   int64_t last_activity_ = 0;
+  uint32_t blocks_sent_ = 0;      // numer następnego bloku (licznik BlockQuery)
+  int64_t last_block_us_ = 0;
+  bool awaiting_query_ = false;   // blok wysłany, czekamy na prośbę o następny
+  bool kick_pending_ = false;     // prośba podana przez dostawcę (Kick), nie przez urządzenie
+  int kicks_ = 0;
 };
 
 BdxSender g_bdx;
