@@ -224,7 +224,7 @@ Rozwiązanie po stronie bramki (zrobione i sprawdzone z dostawcą na C5 13.12.20
 
 - `m2s_devinfo` czyta dziś `SoftwareVersionString` (napis). Do porównań potrzebny jest liczbowy `SoftwareVersion` (klaster 0x0028, atrybut 0x0009). Zrobione: odczyt razem z resztą BasicInformation, zapis w osobnym kluczu NVS `devota`.
 - Czy urządzenie ma klaster 0x002A na endpoincie 0: odczyt `ServerList` z Descriptor (0x001D). Urządzenia bez niego nie dają się aktualizować przez Matter i panel nie pokazuje dla nich przycisku. Zrobione (ten sam odczyt).
-- Dostępna wersja do pokazania w panelu: bramka sama pyta DCL o VID i PID (lekkie zapytanie JSON, bufory w PSRAM, w tym samym zadaniu co sprawdzanie aktualizacji bramki, raz na dobę). Dzięki temu bramka nie musi pytać C6, a C6 nie potrzebuje własnego klastra.
+- Dostępna wersja do pokazania w panelu: bramka sama pyta DCL o VID i PID (lekkie zapytanie JSON, bufory w PSRAM, w tym samym zadaniu co sprawdzanie aktualizacji bramki, raz na dobę). Tylko przy sparowanym dostawcy (decyzja właściciela 13.12.2026): bez modułu bramka nie wysyła do DCL nic, a po sparowaniu pierwsze sprawdzenie rusza od razu. Dzięki temu bramka nie musi pytać C6, a C6 nie potrzebuje własnego klastra.
 
 ### Rozpoczęcie aktualizacji
 
@@ -279,7 +279,7 @@ Kod z 13.12.2026 (wersja następna po 0.1.28). Pliki:
 
 Stan aktualizacji, wynik DCL, historia (8 ostatnich) i poziomy baterii są tylko w RAM (PSRAM) i giną przy restarcie.
 
-**Wątki.** Logika działa w wątku Matter: zegar `SystemLayer` co 1 s i odpowiedzi kontrolera. Panel i konsola tylko zlecają (kolejka, flagi pod muteksem rekurencyjnym). Zapytania do DCL idą w zadaniu ze stosem w PSRAM (`m2s_upd` raz na dobę po sprawdzeniu wersji bramki, stos zwiększony z 6 do 8 KB; `m2s_dcl`, 8 KB, na żądanie). Te zadania nie dotykają flash: wynik trafia tylko do RAM. Zapis NVS (`otaprov`) robi wątek Matter po parowaniu albo serwer WWW przy odłączaniu.
+**Wątki.** Logika działa w wątku Matter: zegar `SystemLayer` co 1 s i odpowiedzi kontrolera. Panel i konsola tylko zlecają (kolejka, flagi pod muteksem rekurencyjnym). Zapytania do DCL idą w zadaniu ze stosem w PSRAM (`m2s_upd` raz na dobę po sprawdzeniu wersji bramki, stos zwiększony z 6 do 8 KB; `m2s_dcl`, 8 KB, na żądanie i zaraz po sparowaniu dostawcy). Bez dostawcy (`otaprov` w NVS) `ota_dcl_check` od razu wraca, a „Sprawdź” w panelu i `m2s ota check` odmawiają; odłączenie dostawcy kasuje wyniki DCL z RAM. Odczyt `SoftwareVersion` i listy klastrów urządzeń (`m2s_devinfo`, raz na start bramki, tylko w sieci domowej) zostaje także bez dostawcy: kosztuje jeden odczyt na urządzenie, a po sparowaniu lista urządzeń i zapytanie DCL (najstarsza wersja modelu) są gotowe od razu. Te zadania nie dotykają flash: wynik trafia tylko do RAM. Zapis NVS (`otaprov`) robi wątek Matter po parowaniu albo serwer WWW przy odłączaniu.
 
 **Dostawca.** Subskrypcja `SoftwareVersion` dostawcy (bez automatycznego wznawiania) wyznacza stan online: nawiązana = online, zerwana albo brak połączenia = offline, nowa próba co 30 s. Gdy dostawca jest online, a stan ACL nieznany, bramka czyta listę ACL (0x001F/0x0000), pomija wpisy innych sieci Matter (odczyt bez filtra sieci zwraca je bez pól), sprawdza, czy jest jej wpis `Administer` i czy wpis dla urządzeń już jest, i zapisuje całą listę z dopisanym wpisem `Operate`/`CASE`/bez podmiotów/cel 0x0029 na endpoincie 0. Bez wpisu administratora bramki nie zapisuje (zapis odebrałby jej dostęp). Po błędzie ponawia co 10 min, najwyżej 5 razy od startu.
 

@@ -48,7 +48,7 @@ Sekcja **„Urządzenia”** pokazuje sparowane urządzenia (kanały, grupy świ
 | nie sprawdzano | rejestru DCL jeszcze nie sprawdzano |
 | błąd zapytania do DCL | brak połączenia z rejestrem; spróbuj później |
 
-Bramka sprawdza rejestr DCL raz na dobę, razem ze sprawdzaniem nowej wersji własnego firmware (pierwszy raz ok. 10 min po starcie), i po kliknięciu **„Sprawdź dostępne wersje”**. Wysyła tylko publiczne numery producenta i modelu (VID i PID), np. `https://on.dcl.csa-iot.org/dcl/model/versions/4476/36874`. Wynik jest tylko w pamięci RAM.
+Bramka sprawdza rejestr DCL tylko wtedy, gdy ma sparowany moduł dostawcy: zaraz po jego sparowaniu, potem raz na dobę razem ze sprawdzaniem nowej wersji własnego firmware (po restarcie pierwszy raz ok. 10 min po starcie) i po kliknięciu **„Sprawdź dostępne wersje”**. Bez modułu strona `/ota-urzadzenia` pokazuje tylko opis i formularz parowania (bez listy urządzeń i przycisków), a bramka nie wysyła do DCL żadnych zapytań. Wysyła tylko publiczne numery producenta i modelu (VID i PID), np. `https://on.dcl.csa-iot.org/dcl/model/versions/4476/36874`. Wynik jest tylko w pamięci RAM.
 
 Rozmiar pliku jest ważny dla płytki XIAO: plik większy niż 1600 KB nie zmieści się w jej pamięci. Bramka nie wie, jaką płytkę ma dostawca. Za duży plik dostawca odrzuci przed pobraniem, a powód wypisze na swojej konsoli (`otap status`).
 

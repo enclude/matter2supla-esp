@@ -73,7 +73,7 @@ Aktualizacja firmware (`/ota`) i hasło panelu (`/haslo`). Pod wersją panel pod
 
 ![Panel: hasło](../img/panel-haslo.png)
 
-Aktualizacje urządzeń (`/ota-urzadzenia`, przycisk „Aktualizacje urządzeń” na `/ota`): stan dostawcy, urządzenia z wersją obecną i dostępną w DCL, ostatnie aktualizacje:
+Aktualizacje urządzeń (`/ota-urzadzenia`, przycisk „Aktualizacje urządzeń” na `/ota`): stan dostawcy, urządzenia z wersją obecną i dostępną w DCL, ostatnie aktualizacje (bez sparowanego dostawcy tylko opis modułu i formularz parowania):
 
 ![Panel: aktualizacje urządzeń](../img/panel-ota-urzadzenia.png)
 

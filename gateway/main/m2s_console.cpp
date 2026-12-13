@@ -285,6 +285,10 @@ static esp_err_t cmd_ota(int argc, char** argv) {
     return ESP_OK;
   }
   if (strcmp(sub, "check") == 0) {
+    if (m2s::ota_provider_node() == 0) {
+      printf("m2s: brak dostawcy OTA; najpierw sparuj modul aktualizacji (m2s pair <kod> otaprovider). Bez niego bramka nie pyta DCL\n");
+      return ESP_FAIL;
+    }
     const bool ok = m2s::ota_dcl_check_async();
     printf(ok ? "m2s: sprawdzam rejestr DCL; wynik: m2s ota list\n" : "m2s: sprawdzanie DCL juz trwa albo brak pamieci\n");
     return ok ? ESP_OK : ESP_FAIL;

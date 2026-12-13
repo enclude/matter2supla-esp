@@ -1340,9 +1340,12 @@ bool ota_provider_set(uint64_t node) {
     ok = nvs_set_u64(h, kKeyProvider, node) == ESP_OK && nvs_commit(h) == ESP_OK;
     nvs_close(h);
   }
-  Lock lock;
-  reset_provider_state(node);
+  {
+    Lock lock;
+    reset_provider_state(node);
+  }
   ESP_LOGI(TAG, "dostawca OTA: węzeł %llu%s", (unsigned long long)node, ok ? "" : " (nie zapisano w NVS: zniknie po restarcie)");
+  ota_dcl_check_async();  // pierwsze sprawdzenie dostępnych wersji od razu, bez czekania na cykl dobowy
   return ok;
 }
 
@@ -1364,6 +1367,8 @@ bool ota_provider_forget() {
   Lock lock;
   reset_provider_state(0);
   S->prov.forget_node = node;  // usunięcie z sieci Matter: w wątku Matter (zegar)
+  S->model_count = 0;          // wyniki DCL bez modułu są niepotrzebne (nowe po ponownym sparowaniu)
+  S->dcl_done_us = 0;
   ESP_LOGI(TAG, "dostawca OTA (węzeł %llu) odłączony", (unsigned long long)node);
   return true;
 }
@@ -1403,7 +1408,7 @@ int ota_nodes(uint64_t* out, int max) {
 }
 
 void ota_dcl_check() {
-  if (!S) return;
+  if (!S || ota_provider_node() == 0) return;  // bez modułu aktualizacji żadnych zapytań poza sieć domową
   portENTER_CRITICAL(&g_dcl_mux);
   const bool busy = g_dcl_busy;
   g_dcl_busy = true;
@@ -1481,7 +1486,7 @@ void ota_dcl_check() {
 }
 
 bool ota_dcl_check_async() {
-  if (!S || g_dcl_busy) return false;
+  if (!S || g_dcl_busy || ota_provider_node() == 0) return false;
   // Stos w PSRAM: zadanie tylko łączy się z DCL i zapisuje wynik w RAM (bez flash).
   return xTaskCreateWithCaps(dcl_task, "m2s_dcl", 8192, nullptr, 3, nullptr, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
 }
@@ -1735,7 +1740,8 @@ void ota_print_list() {
            d.lit ? ", LIT" : "", d.battery >= 0 ? ", na baterii" : "", dev_state_text(d.state), avail);
   }
   const uint32_t age = ota_dcl_age_s();
-  if (age == UINT32_MAX) printf("DCL: nie sprawdzano od startu%s (m2s ota check)\n", ota_dcl_busy() ? ", sprawdzanie trwa" : "");
+  if (ota_provider_node() == 0) printf("DCL: nie sprawdzam, brak sparowanego dostawcy OTA (modułu aktualizacji)\n");
+  else if (age == UINT32_MAX) printf("DCL: nie sprawdzano od startu%s (m2s ota check)\n", ota_dcl_busy() ? ", sprawdzanie trwa" : "");
   else printf("DCL: sprawdzono %lu s temu%s\n", (unsigned long)age, ota_dcl_busy() ? ", sprawdzanie trwa" : "");
   heap_caps_free(x);
 }
@@ -1789,7 +1795,8 @@ void ota_diag(void (*out)(void*, const char*), void* ctx) {
     out(ctx, line);
   }
   const uint32_t age = ota_dcl_age_s();
-  if (age == UINT32_MAX) snprintf(line, size, "DCL: nie sprawdzano od startu%s\n", ota_dcl_busy() ? " (trwa)" : "");
+  if (ota_provider_node() == 0) snprintf(line, size, "DCL: nie sprawdzam (brak dostawcy)\n");
+  else if (age == UINT32_MAX) snprintf(line, size, "DCL: nie sprawdzano od startu%s\n", ota_dcl_busy() ? " (trwa)" : "");
   else snprintf(line, size, "DCL: sprawdzono %lu s temu%s\n", (unsigned long)age, ota_dcl_busy() ? " (trwa kolejne)" : "");
   out(ctx, line);
   if (S) {

@@ -155,13 +155,13 @@ static void check_update_now() {
 
 // Raz na dobę (pierwszy raz 10 min po starcie) sprawdza, czy jest nowsze wydanie. Tylko informuje, nic nie instaluje.
 // W tym samym cyklu idzie zgłoszenie do licznika bramek (m2s_stats; ręczne "Sprawdź dostępną wersję" go nie wysyła) i sprawdzenie
-// wersji firmware urządzeń w rejestrze DCL (m2s_ota).
+// wersji firmware urządzeń w rejestrze DCL (m2s_ota; tylko przy sparowanym dostawcy OTA, bez niego nic nie wysyła).
 static void update_check_task(void*) {
   vTaskDelay(pdMS_TO_TICKS(10 * 60 * 1000));
   while (true) {
     check_update_now();
     stats_ping();
-    ota_dcl_check();  // wersje firmware urządzeń w rejestrze DCL (m2s_ota; tylko RAM, bez flash)
+    ota_dcl_check();  // wersje firmware urządzeń w rejestrze DCL (m2s_ota; tylko przy dostawcy OTA, wynik w RAM)
     vTaskDelay(pdMS_TO_TICKS(24 * 60 * 60 * 1000));
   }
 }
@@ -1733,6 +1733,8 @@ struct OtadScratch {
   uint64_t nodes[96];
 };
 
+static void send_history(httpd_req_t* req, OtadScratch* x);
+
 static esp_err_t otad_get(httpd_req_t* req, void*) {
   auto* x = static_cast<OtadScratch*>(heap_caps_malloc(sizeof(OtadScratch), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (!x) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "brak pamieci");
@@ -1763,6 +1765,8 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
   if (p.node == 0) {
     send(req, "<p>Brak dostawcy. Aktualizacje urządzeń Matter pobiera i wysyła osobny moduł <b>ESP32-C6</b> z programem dostawcy "
               "Matter2Supla (wgrywany ze strony instalatora). Bramka tylko wskazuje go urządzeniu i pokazuje postęp.</p>"
+              "<p>Dopiero po sparowaniu modułu bramka sprawdza dostępne wersje firmware urządzeń w rejestrze DCL (CSA) i pokazuje "
+              "listę urządzeń z przyciskiem „Aktualizuj”. Bez modułu nie wysyła w tej sprawie żadnych zapytań poza sieć domową.</p>"
               "<p>Kod parowania dostawcy (11 cyfr) wypisuje konsola modułu po starcie; moduł łączy się z tą samą siecią Wi-Fi co bramka.</p>"
               "<form method=post>");
     send_csrf(req);
@@ -1852,12 +1856,19 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
               "aktualizację mimo przerwania w bramce.</p></div>");
   }
 
-  // --- urządzenia
+  // --- urządzenia (bez dostawcy: nic do aktualizowania i żadnych zapytań do DCL)
+  if (p.node == 0) {
+    send_history(req, x);
+    heap_caps_free(x);
+    send(req, "</main></body></html>");
+    return httpd_resp_sendstr_chunk(req, nullptr);
+  }
   send(req, "<div class=box><h2>Urządzenia</h2>");
   const uint32_t age = ota_dcl_age_s();
   if (ota_dcl_busy()) send(req, "<p>Sprawdzam dostępne wersje w rejestrze DCL...</p>");
   else if (age == UINT32_MAX)
-    send(req, "<p>Dostępnych wersji jeszcze nie sprawdzano (bramka robi to raz na dobę, pierwszy raz ok. 10 min po starcie).</p>");
+    send(req, "<p>Dostępnych wersji jeszcze nie sprawdzano (bramka robi to zaraz po sparowaniu dostawcy, potem raz na dobę, po restarcie "
+              "pierwszy raz ok. 10 min po starcie).</p>");
   else {
     snprintf(b, kB, "<p>Dostępne wersje sprawdzone w rejestrze DCL %lu h %lu min temu.</p>", (unsigned long)(age / 3600), (unsigned long)(age / 60 % 60));
     send(req, b);
@@ -1929,7 +1940,16 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
             "„Aktualizuj” zostaje: dostawca zapyta DCL ponownie i odpowie urządzeniu, że nie ma aktualizacji. Naraz trwa jedna aktualizacja, "
             "kolejne czekają w kolejce.</p></div>");
 
-  // --- historia
+  send_history(req, x);
+  heap_caps_free(x);
+  send(req, "</main></body></html>");
+  return httpd_resp_sendstr_chunk(req, nullptr);
+}
+
+// Wyniki aktualizacji od startu bramki.
+static void send_history(httpd_req_t* req, OtadScratch* x) {
+  char* b = x->b;
+  const size_t kB = sizeof(x->b);
   const int hn = ota_history(x->hist, 8);
   if (hn > 0) {
     send(req, "<div class=box><h2>Ostatnie aktualizacje</h2><table>");
@@ -1946,9 +1966,6 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
     }
     send(req, "</table><p class=muted>Historia jest tylko w pamięci RAM: znika po restarcie bramki.</p></div>");
   }
-  heap_caps_free(x);
-  send(req, "</main></body></html>");
-  return httpd_resp_sendstr_chunk(req, nullptr);
 }
 
 static esp_err_t otad_post(httpd_req_t* req, const Supla::EspIdfWebServer::CustomPostRequest& post, void*) {
@@ -1969,7 +1986,8 @@ static esp_err_t otad_post(httpd_req_t* req, const Supla::EspIdfWebServer::Custo
     else if (ota_provider_forget()) otad_set(false, "Dostawca odłączony. Jeśli moduł był online, bramka usunęła z niego swoją sieć Matter.");
     else otad_set(true, "Trwa aktualizacja: najpierw ją przerwij.");
   } else if (strcmp(action, "check") == 0) {
-    if (ota_dcl_check_async()) otad_set(false, "Sprawdzam dostępne wersje (zwykle kilkanaście sekund).");
+    if (ota_provider_node() == 0) otad_set(true, "Najpierw sparuj moduł aktualizacji (dostawcę OTA). Bez niego bramka nie sprawdza wersji w rejestrze DCL.");
+    else if (ota_dcl_check_async()) otad_set(false, "Sprawdzam dostępne wersje (zwykle kilkanaście sekund).");
     else otad_set(true, "Sprawdzanie już trwa.");
   } else if (strcmp(action, "start") == 0) {
     post.getValue("node", value, sizeof(value));

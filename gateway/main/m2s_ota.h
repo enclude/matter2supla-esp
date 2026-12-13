@@ -5,7 +5,7 @@
 // działania: docs/dla-programistow/ota-urzadzen.md.
 //
 // Bramka zostaje samym kontrolerem: paruje dostawcę (m2s_pair, profil "otaprovider"), zapisuje na nim ACL dla urządzeń, sprawdza
-// dostępne wersje w rejestrze DCL (raz na dobę i na żądanie), na żądanie użytkownika wysyła urządzeniu AnnounceOTAProvider i śledzi
+// dostępne wersje w rejestrze DCL (tylko przy sparowanym dostawcy: zaraz po sparowaniu, raz na dobę i na żądanie), na żądanie użytkownika wysyła urządzeniu AnnounceOTAProvider i śledzi
 // przebieg (UpdateState, zdarzenia klastra OTA Requestor). Jedna aktualizacja naraz, reszta czeka w kolejce. Sukces potwierdza tylko
 // nowy odczyt SoftwareVersion.
 //
@@ -52,8 +52,9 @@ enum OtaDcl : uint8_t {
   kDclError = 3,     // błąd połączenia albo odpowiedzi
 };
 // Sprawdza w DCL modele urządzeń (blokuje do kilkudziesięciu sekund). Wołać z zadania bez dostępu do flash (stos w PSRAM).
+// Bez sparowanego dostawcy nic nie wysyła (bramka bez modułu aktualizacji nie pyta DCL).
 void ota_dcl_check();
-// To samo w osobnym zadaniu; false, gdy sprawdzanie już trwa.
+// To samo w osobnym zadaniu; false, gdy sprawdzanie już trwa albo nie ma dostawcy.
 bool ota_dcl_check_async();
 bool ota_dcl_busy();
 // Ile sekund temu skończyło się ostatnie sprawdzanie (UINT32_MAX = nie było od startu).
