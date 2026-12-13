@@ -17,7 +17,7 @@ Panel wzmacnia kontrast zdjęcia, więc odczytuje też blady, szary nadruk (np. 
 
 Od wydania następnego po 0.1.28 formularz ma pole **„Nazwa”** (do 32 znaków, np. „Lampa salon”). Nazwa trafia do nowych kanałów jako [nazwa kanału w panelu](../instrukcja/kanaly.md#nazwy-kanałów) i jest ich nazwą początkową w SUPLA, bo kanały rejestrują się w SUPLA dopiero po restarcie:
 
-- pierwszy kanał urządzenia dostaje samą nazwę, kolejne nazwę z rodzajem kanału, np. gniazdko z licznikiem: „Lampa salon” i „Lampa salon licznik”; drugi kanał tego samego rodzaju dostaje też numer („Lampa salon przekaźnik 2”),
+- pierwszy kanał urządzenia dostaje samą nazwę, kolejne nazwę z rodzajem kanału, np. gniazdko z licznikiem: „Lampa salon” i „Lampa salon - licznik” (licznik energii zawsze z dopiskiem „- licznik”, pozostałe rodzaje bez łącznika, np. „Lampa salon klimat”); drugi kanał tego samego rodzaju dostaje też numer („Lampa salon przekaźnik 2”),
 - pilot dostaje tę nazwę w zakładce Akcje (bez kanału SUPLA),
 - przy typie „Bez kanału”, przy żarówce dołączanej do grupy i przy zamianie urządzenia pole jest ukryte, a nazwa pomijana (kanał grupy i kanały zastępowanego urządzenia mają już nazwy); moduł aktualizacji urządzeń paruje się na osobnej stronie, bez nazwy.
 

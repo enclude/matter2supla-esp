@@ -440,6 +440,8 @@ const char* kind_short_name(uint8_t kind) {
   }
 }
 
+const char* kind_caption_suffix(uint8_t kind) { return kind == kKindMeter ? "- licznik" : kind_short_name(kind); }
+
 void name_with_suffix(const char* name, const char* suffix, char* out, size_t size) {
   // Nazwa skrócona tak, żeby dopisek się zmieścił; skracanie na granicy znaku UTF-8 (clean_name).
   const size_t extra = suffix && suffix[0] ? strlen(suffix) + 1 : 0;
@@ -459,30 +461,22 @@ void name_with_suffix(const char* name, const char* suffix, char* out, size_t si
 // ---- nazwy początkowe kanałów w SUPLA ------------------------------------------------------------------------------------------
 // supla-device wysyła nazwę początkową po każdej rejestracji (Channel::onRegistered, SUPLA_DCS_CALL_SET_CHANNEL_CAPTION), a serwer
 // ustawia ją tylko kanałowi bez nazwy, czyli w praktyce przy pierwszej rejestracji kanału; nazwy nadanej w SUPLA nie zmienia.
-// Zasada: (a) nazwa kanału z panelu bramki; (b) model urządzenia z rodzajem kanału, np. „KAJPLATS E27 WS G60 clear 470lm światło”
-// (z producentem, jeśli całość jest krótka); (c) gdy modelu nie znamy: „Matter <węzeł> <rodzaj>” jak dawniej. Protokół przyjmuje do
-// 400 bajtów (SUPLA_CAPTION_MAXSIZE 401); bramka trzyma się limitu nazw z panelu (71 bajtów UTF-8, kNameMax), skracając na granicy znaku.
+// Zasada: (a) nazwa kanału z panelu bramki; (b) dla licznika energii bez własnej nazwy: nazwa kanału przekaźnika tego samego urządzenia
+// z panelu z dopiskiem, np. „Lampa salon - licznik”; (c) model urządzenia z rodzajem kanału, np. „KAJPLATS E27 WS G60 clear 470lm światło”,
+// „GRILLPLATS Plug - licznik” (sam model, bez producenta; producent tylko wtedy, gdy urządzenie nie podaje modelu); (d) gdy modelu nie
+// znamy: „Matter <węzeł> <rodzaj>” jak dawniej. Protokół przyjmuje do 400 bajtów (SUPLA_CAPTION_MAXSIZE 401); bramka trzyma się limitu
+// nazw z panelu (71 bajtów UTF-8, kNameMax), skracając nazwę (nie dopisek) na granicy znaku.
 static char (*g_captions)[kNameMax] = nullptr;
-constexpr size_t kVendorCaptionMax = 40;  // producent przed modelem tylko wtedy, gdy cała nazwa ma najwyżej tyle bajtów
 
-static bool contains_nocase(const char* hay, const char* needle) {
-  const size_t n = strlen(needle);
-  if (n == 0) return true;
-  for (const char* p = hay; *p; p++)
-    if (strncasecmp(p, needle, n) == 0) return true;
-  return false;
-}
-
-// Nazwa z modelu urządzenia (b); false, gdy modelu nie znamy.
+// Nazwa z modelu urządzenia (c); false, gdy modelu nie znamy.
 static bool model_caption(uint64_t node, uint8_t kind, char* out, size_t size) {
   DevInfo d;
   if (node == 0 || !devinfo_get(node, &d) || (d.product[0] == 0 && d.vendor[0] == 0)) return false;
-  char model[sizeof(d.vendor) + sizeof(d.product) + 2];
-  if (d.product[0] == 0) snprintf(model, sizeof(model), "%s", d.vendor);
-  else if (d.vendor[0] == 0 || contains_nocase(d.product, d.vendor)) snprintf(model, sizeof(model), "%s", d.product);
-  else if (strlen(d.vendor) + strlen(d.product) + strlen(kind_short_name(kind)) + 2 <= kVendorCaptionMax) snprintf(model, sizeof(model), "%s %s", d.vendor, d.product);
-  else snprintf(model, sizeof(model), "%s", d.product);
-  name_with_suffix(model, kind_short_name(kind), out, size);
+  const char* model = d.product[0] ? d.product : d.vendor;
+  // Model zaczynający się od nazwy producenta („IKEA of Sweden X”): bez tego przedrostka.
+  const size_t vn = strlen(d.vendor);
+  if (d.product[0] && vn && strncasecmp(model, d.vendor, vn) == 0 && model[vn] == ' ' && model[vn + 1]) model += vn + 1;
+  name_with_suffix(model, kind_caption_suffix(kind), out, size);
   return out[0] != 0;
 }
 
@@ -2356,13 +2350,24 @@ static void OnOnline(uint64_t node, bool online) {
 
 // ---- zadanie supla-device --------------------------------------------------------------------------------------------
 
-// Nazwa początkowa kanału i: (a) nazwa z panelu, (b) model urządzenia z rodzajem, (c) fallback (nazwa domyślna z wywołującego).
-// Wynik zapamiętany (panel: dane diagnostyczne) i zapisany do dziennika.
+// Nazwa kanału przekaźnika z panelu dla licznika energii tego samego urządzenia (gniazdko); "" gdy przekaźnik nie ma nazwy.
+static const char* meter_relay_name(const Entry& e) {
+  for (int k = 0; k < g_count; k++)
+    if (g_entries[k].kind == kKindRelay && g_entries[k].node == e.node && !(g_entries[k].flags & kEntryDetached) && channel_name(k)[0])
+      return channel_name(k);
+  return "";
+}
+
+// Nazwa początkowa kanału i: (a) nazwa z panelu, (b) licznik: nazwa przekaźnika z panelu, (c) model urządzenia z rodzajem,
+// (d) fallback (nazwa domyślna z wywołującego). Wynik zapamiętany (panel: dane diagnostyczne) i zapisany do dziennika.
 static const char* final_caption(int i, const Entry& e, char* fallback) {
   char buf[kNameMax];
   const char* src = "nazwa z panelu";
   if (channel_name(i)[0]) {
     clean_name(channel_name(i), buf, sizeof(buf));
+  } else if (e.kind == kKindMeter && e.node != 0 && meter_relay_name(e)[0]) {
+    name_with_suffix(meter_relay_name(e), kind_caption_suffix(e.kind), buf, sizeof(buf));
+    src = "nazwa przekaźnika z panelu";
   } else if (e.kind != kKindLightGroup && e.kind != kKindRgbLightGroup && !is_virtual_kind(e.kind) && model_caption(e.node, e.kind, buf, sizeof(buf))) {
     src = "model urządzenia";
   } else {

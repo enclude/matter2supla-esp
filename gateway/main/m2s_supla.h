@@ -161,6 +161,8 @@ int node_replace(uint64_t old_node, uint64_t new_node, const FoundChannel* found
 const char* kind_name(uint8_t kind);
 // Krótka nazwa rodzaju do nazw kanałów (np. „licznik”, „światło”, „zalanie”).
 const char* kind_short_name(uint8_t kind);
+// Dopisek rodzaju w nazwach kanałów: krótka nazwa rodzaju, a dla licznika energii „- licznik” („Lampa salon - licznik”).
+const char* kind_caption_suffix(uint8_t kind);
 // name + " " + suffix w buforze size (z zakończeniem): nazwa skrócona na granicy znaku UTF-8 tak, żeby dopisek się zmieścił.
 void name_with_suffix(const char* name, const char* suffix, char* out, size_t size);
 // Nazwa początkowa kanału wysłana do SUPLA w tym starcie bramki ("" przed startem zadania SUPLA). Zasady: m2s_supla.cpp.

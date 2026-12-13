@@ -154,8 +154,9 @@ bool g_cover_relays = false;
 // rejestruje się dopiero po restarcie) albo nowemu pilotowi. Nie dotyczy dostawcy OTA, urządzenia bez kanału, zamiany i żarówki do grupy.
 char g_pair_name[kChannelNameMax] = {};
 
-// Nazwy nowych kanałów first..registry_count()-1: pierwszy dostaje samą nazwę, kolejne nazwę z rodzajem („Lampa salon licznik”),
-// a drugi i dalszy kanał tego samego rodzaju także numer („Lampa salon przekaźnik 2”). Nazwa skracana na granicy znaku UTF-8.
+// Nazwy nowych kanałów first..registry_count()-1: pierwszy dostaje samą nazwę, kolejne nazwę z rodzajem („Lampa salon - licznik”,
+// „Lampa salon klimat”), a drugi i dalszy kanał tego samego rodzaju także numer („Lampa salon przekaźnik 2”). Skracana jest nazwa,
+// nie dopisek, na granicy znaku UTF-8.
 void apply_pair_name(int first) {
   if (g_pair_name[0] == 0 || g_detect_dry || g_replace_node != 0) return;
   for (int i = first; i < registry_count(); i++) {
@@ -168,8 +169,8 @@ void apply_pair_name(int first) {
       int same = 0;
       for (int k = first; k <= i; k++) same += registry_get(k) && registry_get(k)->kind == e->kind;
       char suffix[40];
-      if (same > 1) snprintf(suffix, sizeof(suffix), "%s %d", kind_short_name(e->kind), same);
-      else snprintf(suffix, sizeof(suffix), "%s", kind_short_name(e->kind));
+      if (same > 1) snprintf(suffix, sizeof(suffix), "%s %d", kind_caption_suffix(e->kind), same);
+      else snprintf(suffix, sizeof(suffix), "%s", kind_caption_suffix(e->kind));
       name_with_suffix(g_pair_name, suffix, name, sizeof(name));
     }
     if (!channel_set_name(i, name)) ESP_LOGW(TAG, "kanał %d: nie zapisano nazwy z parowania", i);

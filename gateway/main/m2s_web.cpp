@@ -702,7 +702,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     if (!replacing)
       send(req, "<div id=np><p>Nazwa (opcjonalnie)<input name=name id=pname maxlength=32 placeholder=\"np. Lampa salon\" autocomplete=off></p>"
                 "<p class=muted>Nazwa kanału w panelu i jego nazwa początkowa w SUPLA (bez nazwy: model urządzenia z rodzajem kanału). Przy kilku "
-                "kanałach kolejne dostają dopisek z rodzajem, np. „Lampa salon licznik”. Pilot dostaje tę nazwę w zakładce Akcje.</p></div>");
+                "kanałach kolejne dostają dopisek z rodzajem, np. „Lampa salon - licznik”. Pilot dostaje tę nazwę w zakładce Akcje.</p></div>");
     if (replacing) {
       send(req, "<button id=pb>Paruj i zamień</button></form></div><script src=\"/jsqr.js\"></script>");
     } else {
