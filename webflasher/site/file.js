@@ -41,6 +41,7 @@
     pushr: { size: 88, max: 24, what: 'reguły powiadomień (NotifyRule)' },
     push: { size: 104, max: 1, exact: true, what: 'ustawienia powiadomień (NotifyConfig)' },
     devinfo: { size: 96, max: 64, what: 'opisy urządzeń (DevInfo)' },
+    loose: { size: 16, max: 16, what: 'żarówki bez grupy i bez kanału (LooseBulb)' },
   };
 
   const KINDS = {
@@ -49,8 +50,9 @@
     13: 'grupa świateł (RGB)', 14: 'roleta', 15: 'roleta (2 przekaźniki)', 16: 'przełącznik wirtualny', 17: 'ściemniacz wirtualny',
     18: 'żarówka wirtualna (biel)', 19: 'żarówka wirtualna RGB',
   };
-  const K = { LEAK: 9, MOTION: 10, CONTACT: 11, GROUP: 12, RGB_GROUP: 13, COVER_RELAYS: 15, VIRTUAL: 16, VDIMMER: 17, VLIGHT: 18, VRGB: 19 };
+  const K = { LIGHT: 3, RGB_LIGHT: 4, LEAK: 9, MOTION: 10, CONTACT: 11, GROUP: 12, RGB_GROUP: 13, COVER_RELAYS: 15, VIRTUAL: 16, VDIMMER: 17, VLIGHT: 18, VRGB: 19 };
   const isVirtual = (k) => k >= 16 && k <= 19;
+  const isGroupKind = (k) => k === K.GROUP || k === K.RGB_GROUP;
   const ACTIONS = ['brak', 'włącz', 'wyłącz', 'przełącz', 'jaśniej', 'ciemniej', 'jasność 100%', 'biel cieplej', 'biel zimniej', 'biel: następna', 'lokalizuj'];
   const MEASURES = {
     1: { name: 'temperatura', unit: '°C', min: -10000, max: 100000 },
@@ -633,6 +635,151 @@
     return null;
   }
 
+  // ---- kanały: odłączanie -----------------------------------------------------------------------------------------------------
+  // Odłączanie robi dokładnie to, co firmware (m2s_supla.cpp): node_detach dla urządzenia (wszystkie kanały węzła wolne, węzeł usunięty
+  // z grup, usunięte żarówki na liście „loose”) i virtual_remove dla kanału wirtualnego (kanał wolny, reguły, akcje pilotów i reguły
+  // powiadomień z tym kanałem usunięte, nazwa skasowana; jak w zadaniu SUPLA także stan vstate i vl<nr>). Numery kanałów zostają.
+  // Nie zmienia się nic więcej: nazwy kanałów urządzenia, reguły z kanałami urządzenia (stają się nieaktywne), devinfo, devota, spare.
+  const LOOSE_MAX = 16;
+
+  function putU16(b, o, v) { b[o] = v & 255; b[o + 1] = (v >> 8) & 255; }
+  function putU64(b, o, v) { for (let i = 0; i < 8; i++) b[o + i] = Number((v >> BigInt(8 * i)) & 255n); }
+  // Kopie rekordów bloba do zmiany (puste, gdy klucza nie ma).
+  const recCopies = (m, key) => records(m, key).recs.map((r) => r.slice());
+  function writeRecs(m, key, recs, eraseEmpty) {
+    const size = REC[key].size, v = new Uint8Array(recs.length * size);
+    recs.forEach((r, i) => v.set(r, i * size));
+    if (!recs.length && eraseEmpty) removeKey(m, 'm2s', key);
+    else setValue(m, 'm2s', key, T.BLOB, v);
+  }
+  // Stan rejestru do operacji na kanałach: rekordy jako kopie bajtów i pola odczytane z nich.
+  function chanWork(m) {
+    const devs = recCopies(m, 'devs').map((b) => ({ b, node: u64(b, 0), endpoint: u16(b, 8), kind: b[10], detached: (b[11] & 1) !== 0 }));
+    const groups = recCopies(m, 'groups');
+    const remotes = recCopies(m, 'remotes');
+    return { devs, groups, remotes, remoteNodes: remotes.map((b) => u64(b, 0)) };
+  }
+  function groupMembers(b) {
+    const out = [];
+    for (let k = 0; k < Math.min(b[1], 8); k++) out.push({ node: u64(b, 8 + k * 16), endpoint: u16(b, 16 + k * 16) });
+    return out;
+  }
+  // node_in_use i bulb_in_use z firmware (na stanie po zmianie).
+  function nodeInUse(w, node) {
+    if (node === 0n) return false;
+    if (w.devs.some((e) => !isGroupKind(e.kind) && e.node === node && !e.detached)) return true;
+    if (w.groups.some((g) => groupMembers(g).some((x) => x.node === node))) return true;
+    return w.remoteNodes.includes(node);
+  }
+  function bulbInUse(w, node, ep) {
+    if (w.devs.some((e) => (e.kind === K.LIGHT || e.kind === K.RGB_LIGHT) && e.node === node && e.endpoint === ep && !e.detached)) return true;
+    return w.groups.some((g) => groupMembers(g).some((x) => x.node === node && x.endpoint === ep));
+  }
+  // loose_add z firmware: lista bez pozycji już w użyciu, bez duplikatu, przy komplecie wypada najstarsza.
+  function looseAdd(m, w, list, node, ep, kind) {
+    let cur = list.cur;
+    if (!cur) cur = list.cur = records(m, 'loose').recs.filter((b) => u64(b, 0) !== 0n && !bulbInUse(w, u64(b, 0), u16(b, 8))).map((b) => b.slice());
+    if (cur.some((b) => u64(b, 0) === node && u16(b, 8) === ep)) return;
+    if (cur.length === LOOSE_MAX) cur.shift();
+    const b = new Uint8Array(16);
+    putU64(b, 0, node); putU16(b, 8, ep); b[10] = kind;
+    cur.push(b);
+  }
+  // Opisy reguł do podglądu skutków (to samo, co pokazuje edytor w sekcjach reguł).
+  function ruleText(m, key, x) {
+    const ch = channels(m);
+    if (key === 'rules') {
+      const s = ch.list[x.src];
+      return `reguła czujnika ${x.index + 1}: ${chanLabel(ch, x.src)}: ${eventName(s ? s.kind : 0, x.event)} → ${chanLabel(ch, x.dst)}: ${actionName(x.action)}`;
+    }
+    if (key === 'lrules') return `reguła progowa ${x.index + 1}: ${chanLabel(ch, x.src)}: ${levelDescribe(x.what, x.dir, x.level, x.minutes)} → ${chanLabel(ch, x.dst)}: ${actionName(x.action)}`;
+    if (x.type === 3) return `reguła powiadomienia ${x.index + 1}: ${chanLabel(ch, x.src)}: ${levelDescribe(x.what, x.event, x.level, x.minutes)}`;
+    const s = ch.list[x.src];
+    return `reguła powiadomienia ${x.index + 1}: ${chanLabel(ch, x.src)}: ${eventName(s ? s.kind : 0, x.event)}`;
+  }
+  function remoteName(m, r) { return r.name || `Pilot ${r.index + 1}`; }
+
+  // Sekcje, których dotyka operacja na kanałach, muszą mieć znany układ.
+  function chanEditable(m) {
+    for (const key of ['devs', 'groups', 'remotes', 'rules', 'lrules', 'pushr', 'loose']) {
+      const why = editable(m, key);
+      if (why) return why;
+    }
+    return channels(m).state === 'ok' ? null : 'W pliku nie ma rejestru kanałów.';
+  }
+
+  // Odłączenie: plan (bez zmian w pliku) albo wykonanie. Zwraca { error } albo { channels, groups, rules, remoteActions, notify }.
+  function detachPlan(m, index) { return detach(m, index, true); }
+  function detachChannel(m, index) {
+    const r = detach(m, index, false);
+    return r.error || null;
+  }
+  function detach(m, index, dry) {
+    const why = chanEditable(m);
+    if (why) return { error: why };
+    const w = chanWork(m), e = w.devs[index];
+    if (!e) return { error: 'Nie ma takiego kanału.' };
+    if (e.detached) return { error: `Kanał ${index} jest już odłączony.` };
+    const plan = { kind: isVirtual(e.kind) ? 'virtual' : 'node', node: e.node, channels: [], groups: [], rules: [], remoteActions: [], notify: [] };
+    if (isVirtual(e.kind)) {
+      // virtual_remove: wolny kanał dostanie kiedyś nowy kanał wirtualny, więc nic, co odnosiło się do starego, nie może na nim zostać.
+      plan.channels.push(index);
+      const uses = (x) => x.src === index || x.dst === index || (x.cond !== 0 && x.cond - 1 === index);
+      for (const x of sensorRules(m).list) if (uses(x)) plan.rules.push({ key: 'rules', index: x.index, text: ruleText(m, 'rules', x) });
+      for (const x of levelRules(m).list) if (uses(x)) plan.rules.push({ key: 'lrules', index: x.index, text: ruleText(m, 'lrules', x) });
+      for (const x of notifyRules(m).list) if (x.type === 1 && x.src === index) plan.notify.push({ index: x.index, text: ruleText(m, 'pushr', x) });
+      for (const r of remotes(m).list)
+        r.rules.forEach((x, g) => { if (x.channel === index) plan.remoteActions.push({ remote: r.index, gesture: g, text: `${remoteName(m, r)}: ${gestureName(r.type, g)}` }); });
+      if (dry) return plan;
+      e.b[11] |= 1;
+      writeRecs(m, 'devs', w.devs.map((x) => x.b));
+      for (const key of ['rules', 'lrules']) {
+        const drop = new Set(plan.rules.filter((x) => x.key === key).map((x) => x.index));
+        if (drop.size) writeRecs(m, key, recCopies(m, key).filter((_, i) => !drop.has(i)), true);
+      }
+      if (plan.notify.length) {
+        const drop = new Set(plan.notify.map((x) => x.index));
+        writeRecs(m, 'pushr', recCopies(m, 'pushr').filter((_, i) => !drop.has(i)), true);
+      }
+      if (plan.remoteActions.length) {
+        for (const a of plan.remoteActions) { w.remotes[a.remote][20 + a.gesture * 2] = 0xff; w.remotes[a.remote][21 + a.gesture * 2] = 0; }
+        writeRecs(m, 'remotes', w.remotes);
+      }
+      removeKey(m, 'm2s', 'cn' + index);
+      removeKey(m, 'm2s', 'vl' + index);
+      const vs = find(m, 'm2s', 'vstate');
+      if (vs && vs.type === T.U64 && (u64(vs.value, 0) >> BigInt(index)) & 1n) {
+        const v = vs.value.slice();
+        putU64(v, 0, u64(v, 0) & ~(1n << BigInt(index)));
+        setValue(m, 'm2s', 'vstate', T.U64, v);
+      }
+      return plan;
+    }
+    if (isGroupKind(e.kind)) return { error: 'Kanału grupy świateł nie da się odłączyć (firmware też tego nie robi); można usunąć z grupy pojedyncze żarówki w panelu albo usunąć kanał.' };
+    if (e.node === 0n) return { error: `Kanał ${index} nie ma urządzenia.` };
+    // node_detach: wszystkie nieodłączone kanały węzła (bez kanałów grup) i jego miejsca w grupach.
+    w.devs.forEach((x, i) => { if (!isGroupKind(x.kind) && x.node === e.node && !x.detached) plan.channels.push(i); });
+    w.groups.forEach((g, gi) => { groupMembers(g).forEach((x, k) => { if (x.node === e.node) plan.groups.push({ group: gi, member: k, endpoint: x.endpoint, kind: g[0] }); }); });
+    if (dry) return plan;
+    for (const i of plan.channels) { w.devs[i].b[11] |= 1; w.devs[i].detached = true; }
+    const removed = [];
+    w.groups.forEach((g) => {
+      for (let k = 0; k < Math.min(g[1], 8);) {
+        if (u64(g, 8 + k * 16) !== e.node) { k++; continue; }
+        removed.push({ endpoint: u16(g, 16 + k * 16), kind: g[0] });
+        g.copyWithin(8 + k * 16, 8 + (k + 1) * 16, 8 + Math.min(g[1], 8) * 16);
+        g[1]--;
+        g.fill(0, 8 + g[1] * 16, 8 + (g[1] + 1) * 16);
+      }
+    });
+    if (plan.channels.length) writeRecs(m, 'devs', w.devs.map((x) => x.b));
+    if (removed.length) writeRecs(m, 'groups', w.groups);
+    const loose = {};
+    for (const x of removed) if (!bulbInUse(w, e.node, x.endpoint)) looseAdd(m, w, loose, e.node, x.endpoint, x.kind);
+    if (loose.cur) writeRecs(m, 'loose', loose.cur);
+    return plan;
+  }
+
   // ---- opisy kluczy (widok surowy) -------------------------------------------------------------------------------------------
   const NS_INFO = {
     CHIP_KVS: 'Matter: fabric, certyfikaty, klucze sesji i grup',
@@ -697,6 +844,7 @@
     channels, groups, remotes, sensorRules, levelRules, notifyRules, notifyConfig, devinfo,
     kindName, actionName, chanLabel, eventName, stateName, measureFormat, levelDescribe, centiText, parseCenti, gestureName, gestureCount, isVirtual,
     setChannelName, setRemoteName, setRuleEnabled, deleteRule, setLevel, setNotifyPriority, setNotifyText, setNotifyOptions, setSuplaString, setStatsEnabled,
+    detachPlan, detachChannel,
     keyInfo, isSecret, valueText, hex, cleanName,
   };
   if (typeof module === 'object' && module.exports) module.exports = M2S;
@@ -836,6 +984,7 @@
       if (ch.state === 'bad') return box.append(note(ch.msg)), box;
       if (ch.state === 'absent') return box.append(muted('Brak kanałów (bramka bez sparowanych urządzeń).')), box;
       const lock = lockedMsg('devs'), e = errBox();
+      const chLock = M.editable(model, 'devs') || chanLockMsg();
       const rows = ch.list.map((c) => el('tr', { class: c.detached ? 'dim' : null },
         el('td', { text: String(c.index) }),
         el('td', {}, textField(`cn-${c.index}`, c.name, M.LIMITS.channelName.chars, (t) => apply(() => M.setChannelName(model, c.index, t), e),
@@ -843,11 +992,38 @@
         el('td', { text: M.kindName(c.kind) }),
         el('td', { text: c.kind === K.GROUP || c.kind === K.RGB_GROUP ? `grupa ${c.endpoint + 1}` : M.isVirtual(c.kind) ? 'wirtualny' : devLabel(inf, c.node) }),
         el('td', { text: c.node ? String(c.endpoint) + (c.kind === K.COVER_RELAYS ? ` / ${c.extra}` : '') : '-' }),
-        el('td', { text: c.detached ? 'odłączony' : '' })));
-      box.append(table(['Nr', 'Nazwa w panelu', 'Rodzaj', 'Urządzenie (węzeł)', 'Endpoint', 'Stan'], rows), e);
-      box.append(muted('Nazwy są tylko w panelu bramki (do SUPLA nie trafiają). Numer kanału, rodzaj i urządzenie są tylko do odczytu.'));
+        el('td', { text: c.detached ? (M.isVirtual(c.kind) ? 'usunięty, kanał wolny' : 'odłączony') : '' }),
+        el('td', { class: 'acts' },
+          !c.detached && !(c.kind === K.GROUP || c.kind === K.RGB_GROUP) && (c.node || M.isVirtual(c.kind))
+            ? el('button', { type: 'button', class: 'btn small', id: `det-${c.index}`, disabled: !!chLock, text: M.isVirtual(c.kind) ? 'Odłącz (usuń wirtualny)' : 'Odłącz urządzenie',
+              onclick: () => detachAsk(inf, c.index, e) })
+            : null)));
+      box.append(table(['Nr', 'Nazwa w panelu', 'Rodzaj', 'Urządzenie (węzeł)', 'Endpoint', 'Stan', 'Działania'], rows), e);
+      box.append(muted('Nazwy z panelu: firmware nowsze niż 0.1.28 wysyła je do SUPLA jako nazwy początkowe kanałów (SUPLA przyjmuje je tylko dla kanału bez nazwy, np. przy pierwszej rejestracji). Numer kanału, rodzaj i urządzenie są tylko do odczytu.'));
+      box.append(muted('„Odłącz” działa jak w panelu bramki: kanał zostaje w SUPLA jako wolny (offline), numery kanałów się nie zmieniają. Urządzenie odłącza się w całości (wszystkie jego kanały i miejsca w grupach). Usunięcie kanału wirtualnego usuwa też jego reguły, akcje pilotów i reguły powiadomień.'));
       if (lock) box.append(muted(lock));
       return box;
+    }
+
+    function chanLockMsg() {
+      for (const key of ['groups', 'remotes', 'rules', 'lrules', 'pushr', 'loose']) {
+        const why = M.editable(model, key);
+        if (why) return why;
+      }
+      return null;
+    }
+    function nodeText(inf, node) { return devLabel(inf, node); }
+
+    function detachAsk(inf, index, e) {
+      const p = M.detachPlan(model, index);
+      if (p.error) { e.textContent = p.error; e.hidden = false; return; }
+      const lines = [];
+      if (p.kind === 'virtual') lines.push(`Usunąć kanał wirtualny ${index} („${M.chanLabel(inf.channels, index)}”)? Kanał zostanie w SUPLA jako wolny (offline); nowy kanał wirtualny tego rodzaju może go kiedyś przejąć.`);
+      else lines.push(`Odłączyć urządzenie ${nodeText(inf, p.node)}? Jego kanały (${p.channels.join(', ')}) zostaną w SUPLA jako wolne (offline)${p.groups.length ? `, a z grup świateł zniknie miejsc: ${p.groups.length}` : ''}. Urządzenie zostaje sparowane; w panelu można je podłączyć ponownie.`);
+      if (p.rules.length) lines.push(`Usunięte reguły: ${p.rules.map((x) => x.text).join('; ')}.`);
+      if (p.remoteActions.length) lines.push(`Akcje pilotów zmienione na „brak”: ${p.remoteActions.map((x) => x.text).join('; ')}.`);
+      if (p.notify.length) lines.push(`Usunięte reguły powiadomień: ${p.notify.map((x) => x.text).join('; ')}.`);
+      if (confirm(lines.join('\n\n'))) apply(() => M.detachChannel(model, index), e);
     }
 
     function secGroups(inf) {
