@@ -4,7 +4,7 @@ Cała konfiguracja bramki leży w pamięci ESP32-S3: sparowane urządzenia Matte
 
 ## Pobranie kopii
 
-Panel, strona **Kopia zapasowa** (`/kopia`: „Kopia” w nawigacji panelu albo „Kopia zapasowa” na stronie głównej), przycisk „Pobierz kopię”. Przeglądarka zapisuje plik `matter2supla-kopia.m2s` (kilka-kilkanaście KB).
+Panel, strona **Kopia zapasowa** (`/kopia`: „Kopia” w nawigacji panelu albo „Kopia zapasowa” na stronie głównej), przycisk „Pobierz kopię”. Przeglądarka zapisuje plik z datą pobrania w nazwie, na przykład `matter2supla-kopia-2026-12-13.m2s` (kilka-kilkanaście KB; od wersji 0.1.30, wcześniej zawsze `matter2supla-kopia.m2s`).
 
 ![Panel: kopia zapasowa](../img/panel-kopia.png)
 
