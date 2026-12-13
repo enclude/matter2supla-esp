@@ -96,6 +96,10 @@ bool ota_device(uint64_t node, OtaDevice* out);
 // ---- aktualizacja ----
 // Zleca aktualizację węzła (kolejka, gdy trwa inna). 0 = przyjęte; -1 = odrzucone (powód w msg).
 int ota_request_start(uint64_t node, char* msg, size_t size);
+// Zleca aktualizację wielu węzłów naraz (aktualizacja zbiorcza). Zwraca liczbę przyjętych; msg = podsumowanie.
+int ota_request_bulk(const uint64_t* nodes, int n, char* msg, size_t size);
+// Czy węzeł czeka w kolejce (bez bieżącej aktualizacji).
+bool ota_is_queued(uint64_t node);
 // Przerywa bieżącą aktualizację (bramka przestaje ją śledzić; urządzenie może ją dokończyć samo) i czyści kolejkę.
 bool ota_request_stop();  // false = nic nie trwało ani nie czekało
 
@@ -125,7 +129,7 @@ struct OtaJobStatus {
   bool queue_offline[8];        // urządzenie offline: wpis czeka, aż wróci
   uint32_t queue_wait_s[8];     // za ile sekund wpis może ruszyć (przerwa przed ponowieniem), 0 = od razu
   char queue_prev_fail[8][120]; // powód porażki poprzedniej próby wpisu ("" = nowe zlecenie)
-  int queued;
+  int queued;                   // wszystkie wpisy kolejki; tablice wyżej mają tylko pierwsze 8
 };
 void ota_job_status(OtaJobStatus* out);
 

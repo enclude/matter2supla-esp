@@ -1880,7 +1880,11 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
       }
       send(req, "</p>");
     }
-    for (int i = 0; i < j.queued; i++) {
+    if (j.queued > 8) {
+      snprintf(b, kB, "<p class=muted>W kolejce razem: %d (niżej pierwsze 8).</p>", j.queued);
+      send(req, b);
+    }
+    for (int i = 0; i < j.queued && i < 8; i++) {
       int len = snprintf(b, kB, "<p class=muted>W kolejce: węzeł %llu", (unsigned long long)j.queue[i]);
       if (j.queue_attempt[i] > 1)
         len += snprintf(b + len, kB - len, " (ponowienie, próba %u z %d)", (unsigned)j.queue_attempt[i], j.attempts_max);
@@ -1963,15 +1967,23 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
     else if (d.lit)
       snprintf(extra, sizeof(extra), "<br><small>na baterii: po starcie naciśnij przycisk na urządzeniu</small>");
     const bool busy = (j.state != kJobIdle && j.node == d.node);
+    const bool queued = !busy && ota_is_queued(d.node);
     const bool can = d.state == kDevAvailable || d.state == kDevNotChecked || d.state == kDevDclError || d.state == kDevNoFiles;
     char num[16] = "";
     if (d.has_version) snprintf(num, sizeof(num), "%lu", (unsigned long)d.version);
     if (d.state == kDevNoInfo) snprintf(x->esc, sizeof(x->esc), "(bez opisu)");
-    snprintf(b, kB, "<tr><td>%s<br><small>węzeł %llu</small>%s</td><td>%s<br><small>%s</small></td><td>%s</td><td>", x->esc,
+    // Pole wyboru do aktualizacji zbiorczej: tylko urządzenia z dostępną wersją, które nie są w trakcie ani w kolejce.
+    char ck[120] = "";
+    if (ready && d.state == kDevAvailable && !busy && !queued)
+      snprintf(ck, sizeof(ck), "<input type=checkbox class=ck value=%llu data-m=\"%u:%u\" title=\"do aktualizacji zbiorczej\">",
+               (unsigned long long)d.node, (unsigned)d.vid, (unsigned)d.pid);
+    snprintf(b, kB, "<tr><td>%s%s<br><small>węzeł %llu</small>%s</td><td>%s<br><small>%s</small></td><td>%s</td><td>", ck, x->esc,
              (unsigned long long)d.node, extra, cur, num, avail);
     send(req, b);
     if (busy) {
       send(req, "<small>trwa</small>");
+    } else if (queued) {
+      send(req, "<small>w kolejce</small>");
     } else if (can) {
       send(req, "<form method=post>");
       send_csrf(req);
@@ -1981,10 +1993,14 @@ static esp_err_t otad_get(httpd_req_t* req, void*) {
     }
     send(req, "</td></tr>");
   }
-  send(req, "</table><p class=muted>Wersja: nazwa z urządzenia, pod nią numer (SoftwareVersion). Dostępna: najnowsza wersja z rejestru DCL "
+  send(req, "</table>" "<div id=blk hidden><p><b>Aktualizacja zbiorcza.</b> Zaznacz urządzenia w tabeli albo cały typ przyciskiem:</p><p id=blt></p><form method=post onsubmit=\"try{sessionStorage.removeItem('m2sOtaSel')}catch(e){}\">");
+  send_csrf(req);
+  send(req, "<input type=hidden name=action value=bulk><input type=hidden name=nodes id=bln><button id=blb disabled>Aktualizuj zaznaczone</button></form></div><script>(function(){var c=[].slice.call(document.querySelectorAll('input.ck'));if(!c.length)return;var K='m2sOtaSel',B=document.getElementById('blb'),T=document.getElementById('blt'),s=[];document.getElementById('blk').hidden=false;try{s=(sessionStorage.getItem(K)||'').split(',')}catch(e){}c.forEach(function(x){if(s.indexOf(x.value)>=0)x.checked=true});function up(){var v=c.filter(function(x){return x.checked}).map(function(x){return x.value});document.getElementById('bln').value=v.join(',');B.disabled=!v.length;B.textContent='Aktualizuj zaznaczone ('+v.length+')';try{sessionStorage.setItem(K,v.join(','))}catch(e){}}function btn(t,f){var b=document.createElement('button');b.type='button';b.className='s s2';b.textContent=t;b.onclick=function(){f();up()};T.appendChild(b);T.appendChild(document.createTextNode(' '))}var m={},o=[];c.forEach(function(x){var k=x.getAttribute('data-m');if(!m[k]){m[k]=[];o.push(k)}m[k].push(x)});o.forEach(function(k){var g=m[k];btn((g[0].nextSibling?g[0].nextSibling.textContent:k)+' ('+g.length+')',function(){var a=g.every(function(x){return x.checked});g.forEach(function(x){x.checked=!a})})});btn('Wszystkie',function(){c.forEach(function(x){x.checked=true})});btn('Odznacz',function(){c.forEach(function(x){x.checked=false})});c.forEach(function(x){x.onchange=up});up()})();</script>");
+  send(req, "<p class=muted>Wersja: nazwa z urządzenia, pod nią numer (SoftwareVersion). Dostępna: najnowsza wersja z rejestru DCL "
             "(CSA), którą producent udostępnia do pobrania i która pasuje do obecnej wersji urządzenia. Gdy rejestr nie podaje pliku, "
             "„Aktualizuj” zostaje: dostawca zapyta DCL ponownie i odpowie urządzeniu, że nie ma aktualizacji. Naraz trwa jedna aktualizacja, "
-            "kolejne czekają w kolejce.</p></div>");
+            "kolejne czekają w kolejce (do 32). Kolejka bierze najpierw urządzenia tego samego typu co poprzednie: dostawca trzyma jeden "
+            "plik naraz i kolejne urządzenie tego typu dostaje go od razu, bez ponownego pobierania z internetu.</p></div>");
 
   send_history(req, x);
   heap_caps_free(x);
@@ -2040,6 +2056,27 @@ static esp_err_t otad_post(httpd_req_t* req, const Supla::EspIdfWebServer::Custo
     char msg[200];
     const int r = ota_request_start(strtoull(value, nullptr, 10), msg, sizeof(msg));
     otad_set(r != 0, msg);
+  } else if (strcmp(action, "bulk") == 0) {
+    char* list = static_cast<char*>(heap_caps_calloc(1, 1024, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (list == nullptr) {
+      otad_set(true, "Brak pamięci.");
+    } else {
+      post.getValue("nodes", list, 1024);
+      uint64_t nodes[32];
+      int n = 0;
+      for (char* c = list; *c && n < 32;) {
+        char* end = nullptr;
+        const uint64_t v = strtoull(c, &end, 10);
+        if (end == c) break;
+        if (v != 0) nodes[n++] = v;
+        c = *end == ',' ? end + 1 : end;
+        if (*end != ',' ) break;
+      }
+      heap_caps_free(list);
+      char msg[220];
+      const int ok = ota_request_bulk(nodes, n, msg, sizeof(msg));
+      otad_set(ok == 0, msg);
+    }
   } else if (strcmp(action, "stop") == 0) {
     if (!ota_request_stop()) otad_set(true, "Żadna aktualizacja nie trwa.");
     else otad_set(false, "Aktualizacja przerwana, kolejka wyczyszczona.");

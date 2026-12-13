@@ -16,7 +16,7 @@
 
 (function () {
   // ---- zgodność z firmware ---------------------------------------------------------------------------------------------------
-  // Najnowsza wersja firmware, której układy rekordów zna ten edytor (sprawdzone na kodzie wydania v0.1.30). Plik z nowszej wersji
+  // Najnowsza wersja firmware, której układy rekordów zna ten edytor (sprawdzone na kodzie wydania v0.1.31). Plik z nowszej wersji
   // (X.Y.Z z nagłówka większe) jest pokazywany tylko w widoku surowym, bez rozpoznanych sekcji i bez edycji.
   // Po zmianie firmware, która dotyka zapisu w NVS, sprawdź i popraw poniżej:
   //  - rozmiary rekordów w REC (Entry, Group, Remote, SensorRule, LevelRule, NotifyRule, NotifyConfig, DevInfo; static_assert
@@ -24,7 +24,7 @@
   //  - nowe klucze przestrzeni m2s w KEYS i ich sekcje, numery rodzajów kanałów (KINDS), akcji (ACTIONS), pomiarów (MEASURES),
   //  - zakresy z firmware: level_valid (m2s_level.cpp), długości nazw (clean_name, maxlength w m2s_web.cpp), limity supla-device,
   //  - potem podnieś KNOWN_FIRMWARE do wersji wydania, z którą sprawdzono układ.
-  const KNOWN_FIRMWARE = '0.1.30';
+  const KNOWN_FIRMWARE = '0.1.31';
 
   const T = { U8: 0x01, I8: 0x11, U16: 0x02, I16: 0x12, U32: 0x04, I32: 0x14, U64: 0x08, I64: 0x18, STR: 0x21, BLOB: 0x42 };
   const TYPE_NAMES = { 0x01: 'u8', 0x11: 'i8', 0x02: 'u16', 0x12: 'i16', 0x04: 'u32', 0x14: 'i32', 0x08: 'u64', 0x18: 'i64', 0x21: 'napis', 0x42: 'blob' };
