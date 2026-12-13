@@ -52,6 +52,8 @@
   .chg li { margin-bottom: 2px; font-size: 14px; }
   details summary { cursor: pointer; font: 600 14.5px/1.4 var(--display); color: var(--go); margin: 6px 0; }
   details .row .field { flex: 1; min-width: 200px; margin: 0; }
+  .delbox { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 4px; }
+  .delbox .callout p { margin: 0 0 6px; }
   .fsec .check input[type=checkbox] { margin-right: 6px; }
   @media (max-width: 640px) {
     .grid2, .kv { grid-template-columns: 1fr; gap: 2px; }
@@ -75,7 +77,7 @@
     <div class="hero compact">
       <p class="eyebrow">Kopia zapasowa · tylko w Twojej przeglądarce</p>
       <h1>Plik kopii zapasowej bramki</h1>
-      <p class="lead">Podgląd i proste zmiany w pliku <strong>.m2s</strong> pobranym z panelu bramki (strona „Kopia zapasowa”): nazwy kanałów i pilotów, odłączanie kanałów, reguły, powiadomienia, Wi-Fi i konto SUPLA. Zmieniony plik odtwarzasz w panelu jak zwykłą kopię.</p>
+      <p class="lead">Podgląd i proste zmiany w pliku <strong>.m2s</strong> pobranym z panelu bramki (strona „Kopia zapasowa”): nazwy kanałów i pilotów, odłączanie i usuwanie kanałów, reguły, powiadomienia, Wi-Fi i konto SUPLA. Zmieniony plik odtwarzasz w panelu jak zwykłą kopię.</p>
     </div>
   </div>
 </header>
@@ -97,8 +99,8 @@
       <p class="kicker">Zasady</p>
       <h3>Co można zmienić</h3>
       <p>Nazwy kanałów i pilotów; włączenie, wyłączenie i usunięcie reguł czujników, reguł progowych i reguł powiadomień; próg i czas trwania reguł progowych; tekst i priorytet powiadomień; ustawienia powiadomień i licznika bramek; nazwę i hasło sieci Wi-Fi; serwer i e-mail SUPLA. Zakresy i długości są takie jak w panelu bramki.</p>
-      <p>Kanały: odłączenie urządzenia albo usunięcie kanału wirtualnego tak jak w panelu (kanał zostaje w SUPLA jako wolny, numery kanałów bez zmian).</p>
-      <p>Nie można: dodawać reguł i kanałów, usuwać kanałów ani zmieniać ich kolejności, zmieniać danych Matter i Thread (są tylko w widoku surowym). Wszystkie wpisy, których edytor nie zmienia, trafiają do nowego pliku bajt w bajt, w tej samej kolejności, a plik dostaje nową sumę SHA-256. Pobrany plik ma w nazwie dopisek <code>-zmieniony</code>, żeby nie nadpisać oryginału.</p>
+      <p>Kanały: odłączenie urządzenia albo usunięcie kanału wirtualnego tak jak w panelu (kanał zostaje w SUPLA jako wolny, numery bez zmian) oraz usunięcie kanałów z przenumerowaniem pozostałych, reguł, akcji pilotów, powiadomień i nazw. Usunięcie kanałów nadaje bramce nowy GUID i AuthKey: w SUPLA Cloud powstaje nowe urządzenie, a nazwy, lokalizacje, sceny, harmonogramy i historia kanałów zostają przy starym. Nową tożsamość SUPLA można też nadać bez zmiany kanałów.</p>
+      <p>Nie można: dodawać reguł i kanałów, zmieniać kolejności kanałów, zmieniać danych Matter i Thread (są tylko w widoku surowym). Wszystkie wpisy, których edytor nie zmienia, trafiają do nowego pliku bajt w bajt, w tej samej kolejności, a plik dostaje nową sumę SHA-256. Pobrany plik ma w nazwie dopisek <code>-zmieniony</code>, żeby nie nadpisać oryginału.</p>
       <p class="muted">Odtworzenie kopii zastępuje całą konfigurację bramki i jest możliwe tylko na świeżo zainstalowanej bramce (instrukcja: „Kopia zapasowa” w dokumentacji). Plik z nowszego firmware niż znane tej stronie jest pokazywany tylko w widoku surowym.</p>
     </section>
   </div>
