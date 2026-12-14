@@ -5,11 +5,13 @@
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_matter.h>
+#include <esp_matter_controller_cluster_command.h>
 #include <esp_matter_controller_read_command.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <mbedtls/sha256.h>
 #include <nvs.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,6 +27,7 @@ const char* TAG = "m2s_devinfo";
 const char kNs[] = "m2s";
 const char kKey[] = "devinfo";
 const char kKeyOta[] = "devota";  // DevOta: osobny klucz, żeby rekord DevInfo (i edytor kopii) zostały bez zmian
+const char kKeyDac[] = "devdac";  // DevDac: odciski egzemplarzy (rozpoznanie urządzenia sparowanego ponownie)
 constexpr int kMax = 48;              // jak liczba sesji CASE i zapamiętanych adresów
 constexpr int kQueue = 16;            // węzły czekające na odczyt
 constexpr int kWaitMs = 30 * 1000;    // odpowiedź (urządzenie właśnie nawiązało subskrypcję, więc nie śpi)
@@ -34,6 +37,8 @@ DevInfo* g_list = nullptr;  // PSRAM
 int g_count = 0;
 DevOta* g_ota = nullptr;  // PSRAM
 int g_ota_count = 0;
+DevDac* g_dac = nullptr;  // PSRAM
+int g_dac_count = 0;
 uint32_t g_seq = 0;
 uint64_t g_queue[kQueue];
 int g_queue_len = 0;
@@ -68,7 +73,23 @@ void load() {
   if (nvs_open(kNs, NVS_READONLY, &h) != ESP_OK) return;
   size = sizeof(DevOta) * kMax;
   if (nvs_get_blob(h, kKeyOta, g_ota, &size) == ESP_OK && size % sizeof(DevOta) == 0) g_ota_count = size / sizeof(DevOta);
+  size = sizeof(DevDac) * kMax;
+  if (nvs_get_blob(h, kKeyDac, g_dac, &size) == ESP_OK && size % sizeof(DevDac) == 0) g_dac_count = size / sizeof(DevDac);
   nvs_close(h);
+}
+
+void save_dac() {
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return;
+  const esp_err_t err = g_dac_count > 0 ? nvs_set_blob(h, kKeyDac, g_dac, g_dac_count * sizeof(DevDac)) : nvs_erase_key(h, kKeyDac);
+  if (err == ESP_OK) nvs_commit(h);
+  nvs_close(h);
+}
+
+int find_dac(uint64_t node) {
+  for (int i = 0; i < g_dac_count; i++)
+    if (g_dac[i].node == node) return i;
+  return -1;
 }
 
 void save_ota() {
@@ -256,6 +277,105 @@ bool read_node(uint64_t node) {
   return g_result == 1 && (g_cur_fields & 3) != 0;
 }
 
+// ---- odcisk egzemplarza (DAC) ----------------------------------------------------------------------------------------------
+// CertificateChainRequest (klaster Operational Credentials 0x003E, polecenie 0x02, CertificateType 1 = DAC) nie wymaga trybu parowania
+// (fail-safe), więc działa także na urządzeniach sparowanych dawno temu. Odpowiedź CertificateChainResponse: pole 0 = certyfikat DER.
+// Jedno pobranie naraz: wołają je zadanie odczytów i parowanie (m2s_pair), wynik w zmiennych poniżej.
+constexpr uint32_t kClusterOpCreds = 0x003E;
+constexpr uint32_t kCmdCertChainRequest = 0x02;
+SemaphoreHandle_t g_fetch_mutex = nullptr;
+volatile uint32_t g_fetch_gen = 0;
+volatile int g_fetch_result = 0;  // 0 w toku, 1 odcisk w g_fetch_fp, 2 błąd
+uint8_t g_fetch_fp[8];
+
+// Wątek Matter: odpowiedź na CertificateChainRequest.
+void on_cert_chain(uint32_t gen, const chip::app::StatusIB& st, chip::TLV::TLVReader* data) {
+  if (gen != g_fetch_gen) return;
+  if (!st.IsSuccess() || data == nullptr || data->GetType() != chip::TLV::kTLVType_Structure) {
+    g_fetch_result = 2;
+    return;
+  }
+  chip::TLV::TLVReader r;
+  r.Init(*data);
+  chip::TLV::TLVType outer;
+  if (r.EnterContainer(outer) == CHIP_NO_ERROR) {
+    while (r.Next() == CHIP_NO_ERROR) {
+      if (chip::TLV::TagNumFromTag(r.GetTag()) != 0) continue;
+      chip::ByteSpan cert;
+      uint8_t sha[32];
+      // Certyfikat X.509 w DER ma kilkaset bajtów; krótsza odpowiedź to nie certyfikat.
+      if (r.Get(cert) != CHIP_NO_ERROR || cert.size() < 64 || mbedtls_sha256(cert.data(), cert.size(), sha, 0) != 0) break;
+      memcpy(g_fetch_fp, sha, sizeof(g_fetch_fp));
+      __sync_synchronize();  // odcisk zapisany przed wynikiem, który czyta zadanie czekające
+      g_fetch_result = 1;
+      return;
+    }
+  }
+  g_fetch_result = 2;
+}
+
+// Wątek wywołujący (nie stos Matter): pobiera DAC węzła i liczy odcisk. true i odcisk w fp, gdy urządzenie podało certyfikat.
+bool fetch_fp(uint64_t node, int wait_ms, uint8_t* fp) {
+  xSemaphoreTake(g_fetch_mutex, portMAX_DELAY);
+  const uint32_t gen = ++g_fetch_gen;
+  g_fetch_result = 0;
+  {
+    lock::ScopedChipStackLock lock(portMAX_DELAY);
+    auto* cmd = chip::Platform::New<cluster_command>(
+        node, static_cast<uint16_t>(0), kClusterOpCreds, kCmdCertChainRequest, "{\"0:U8\":1}", chip::NullOptional,
+        custom_command_callback::on_success_callback_t(
+            [gen](void*, const chip::app::ConcreteCommandPath&, const chip::app::StatusIB& st, chip::TLV::TLVReader* data) {
+              on_cert_chain(gen, st, data);
+            }),
+        custom_command_callback::on_error_callback_t([gen](void*, CHIP_ERROR) {
+          if (gen == g_fetch_gen) g_fetch_result = 2;
+        }),
+        on_connect_failure_cb_t([gen](void*, const chip::ScopedNodeId&, CHIP_ERROR) {
+          if (gen == g_fetch_gen) g_fetch_result = 2;
+        }));
+    if (cmd == nullptr || cmd->send_command() != ESP_OK) g_fetch_result = 2;
+  }
+  for (int t = 0; t < wait_ms / 250 && g_fetch_result == 0; t++) vTaskDelay(pdMS_TO_TICKS(250));
+  const bool ok = g_fetch_result == 1;
+  if (ok) memcpy(fp, g_fetch_fp, sizeof(g_fetch_fp));
+  g_fetch_gen = gen + 1;  // spóźniona odpowiedź nie trafi do następnego pobrania
+  xSemaphoreGive(g_fetch_mutex);
+  return ok;
+}
+
+// Pod g_mutex. true, gdy coś się zmieniło. Przy komplecie wypada odcisk węzła, którego nie ma na liście opisów (albo pierwszy).
+bool store_dac(uint64_t node, const uint8_t* fp) {
+  int i = find_dac(node);
+  if (i >= 0 && memcmp(g_dac[i].fp, fp, sizeof(g_dac[i].fp)) == 0) return false;
+  if (i < 0 && g_dac_count < kMax) {
+    i = g_dac_count++;
+  } else if (i < 0) {
+    i = 0;
+    for (int k = 0; k < g_dac_count; k++)
+      if (find(g_dac[k].node) < 0) {
+        i = k;
+        break;
+      }
+  }
+  g_dac[i].node = node;
+  memcpy(g_dac[i].fp, fp, sizeof(g_dac[i].fp));
+  return true;
+}
+
+// Pobranie i zapis odcisku; true, gdy odcisk węzła jest zapisany.
+bool fetch_and_store_dac(uint64_t node, int wait_ms) {
+  uint8_t fp[8];
+  const bool got = fetch_fp(node, wait_ms, fp);
+  xSemaphoreTake(g_mutex, portMAX_DELAY);
+  if (got && store_dac(node, fp)) save_dac();
+  const bool known = find_dac(node) >= 0;
+  xSemaphoreGive(g_mutex);
+  if (got) ESP_LOGI(TAG, "węzeł %llu: odcisk certyfikatu urządzenia %02x%02x%02x%02x%02x%02x%02x%02x", (unsigned long long)node, fp[0], fp[1],
+                    fp[2], fp[3], fp[4], fp[5], fp[6], fp[7]);
+  else ESP_LOGW(TAG, "węzeł %llu: nie odczytano certyfikatu urządzenia%s", (unsigned long long)node, known ? " (zostaje zapisany wcześniej)" : "");
+  return known;
+}
+
 // Stos 8 KB jak w zadaniu zrzutu (m2s_dump): wysłanie odczytu zestawia sesję CASE w tym zadaniu, a 4 KB kończyło się przepełnieniem stosu.
 // Stos musi być w pamięci wewnętrznej (CASE czyta NVS z flash), więc zadanie kończy się po minucie bez pracy i startuje ponownie przy
 // następnym żądaniu (devinfo_request) - odczyty są prawie wyłącznie po starcie bramki, a 8 KB wraca na stertę.
@@ -299,6 +419,8 @@ void task(void*) {
       for (int i = 0; i < g_done_len && !done; i++) done = g_done[i] == node;
       if (!done && g_done_len < kMax) g_done[g_done_len++] = node;
     }
+    // Odcisk egzemplarza: raz na węzeł (DAC się nie zmienia), także dla urządzeń sparowanych przed tą funkcją.
+    const bool need_dac = ok && find_dac(node) < 0;
     xSemaphoreGive(g_mutex);
     if (ok) {
       ESP_LOGI(TAG, "węzeł %llu: %s %s (VID 0x%04x, PID 0x%04x), fw %s (%lu)%s%s%s", (unsigned long long)node, g_cur.vendor, g_cur.product,
@@ -307,6 +429,7 @@ void task(void*) {
     } else {
       ESP_LOGW(TAG, "węzeł %llu: nie odczytano marki i modelu (ponowienie przy następnym połączeniu)", (unsigned long long)node);
     }
+    if (need_dac) fetch_and_store_dac(node, kWaitMs);
     vTaskDelay(pdMS_TO_TICKS(1000));  // odstęp między odczytami
   }
 }
@@ -323,7 +446,9 @@ void devinfo_start() {
   if (g_mutex != nullptr) return;
   g_list = static_cast<DevInfo*>(heap_caps_calloc(kMax, sizeof(DevInfo), MALLOC_CAP_SPIRAM));
   g_ota = static_cast<DevOta*>(heap_caps_calloc(kMax, sizeof(DevOta), MALLOC_CAP_SPIRAM));
-  if (g_list == nullptr || g_ota == nullptr) return;
+  g_dac = static_cast<DevDac*>(heap_caps_calloc(kMax, sizeof(DevDac), MALLOC_CAP_SPIRAM));
+  if (g_list == nullptr || g_ota == nullptr || g_dac == nullptr) return;
+  g_fetch_mutex = xSemaphoreCreateMutex();
   g_mutex = xSemaphoreCreateMutex();
   load();
   ESP_LOGI(TAG, "zapisane opisy urządzeń: %d", g_count);
@@ -395,10 +520,46 @@ void devinfo_dump() {
       snprintf(ota, sizeof(ota), " (%lu)%s%s", (unsigned long)g_ota[k].version,
                !(g_ota[k].flags & kDevOtaServerList) ? "" : (g_ota[k].flags & kDevOtaRequestor) ? ", OTA Requestor" : ", bez OTA Requestor",
                (g_ota[k].flags & kDevOtaLit) ? ", LIT" : "");
-    printf("wezel %llu: %s %s, VID 0x%04x, PID 0x%04x, fw %s%s%s\n", (unsigned long long)d.node, d.vendor, d.product, d.vendor_id, d.product_id,
-           d.software[0] ? d.software : "?", ota, done_this_boot(d.node) ? "" : " (nieodczytane od startu)");
+    const int f = find_dac(d.node);
+    char fp[32] = "";
+    if (f >= 0)
+      snprintf(fp, sizeof(fp), ", odcisk %02x%02x%02x%02x%02x%02x%02x%02x", g_dac[f].fp[0], g_dac[f].fp[1], g_dac[f].fp[2], g_dac[f].fp[3],
+               g_dac[f].fp[4], g_dac[f].fp[5], g_dac[f].fp[6], g_dac[f].fp[7]);
+    printf("wezel %llu: %s %s, VID 0x%04x, PID 0x%04x, fw %s%s%s%s\n", (unsigned long long)d.node, d.vendor, d.product, d.vendor_id, d.product_id,
+           d.software[0] ? d.software : "?", ota, fp, done_this_boot(d.node) ? "" : " (nieodczytane od startu)");
   }
   printf("razem: %d, w kolejce: %d\n", g_count, g_queue_len);
+  xSemaphoreGive(g_mutex);
+}
+
+bool devinfo_dac_fetch(uint64_t node, int wait_ms) {
+  if (g_mutex == nullptr || node == 0) return false;
+  return fetch_and_store_dac(node, wait_ms);
+}
+
+int devinfo_same_device(uint64_t node, uint64_t* out, int max) {
+  if (g_mutex == nullptr || node == 0) return 0;
+  xSemaphoreTake(g_mutex, portMAX_DELAY);
+  int n = 0;
+  const int self = find_dac(node);
+  for (int i = 0; self >= 0 && i < g_dac_count && n < max; i++) {
+    if (i == self || g_dac[i].node == node || memcmp(g_dac[i].fp, g_dac[self].fp, sizeof(g_dac[i].fp)) != 0) continue;
+    int k = n++;  // malejąco po numerze: najnowszy węzeł tego urządzenia pierwszy
+    for (; k > 0 && out[k - 1] < g_dac[i].node; k--) out[k] = out[k - 1];
+    out[k] = g_dac[i].node;
+  }
+  xSemaphoreGive(g_mutex);
+  return n;
+}
+
+void devinfo_dac_forget(uint64_t node) {
+  if (g_mutex == nullptr || node == 0) return;
+  xSemaphoreTake(g_mutex, portMAX_DELAY);
+  const int i = find_dac(node);
+  if (i >= 0) {
+    g_dac[i] = g_dac[--g_dac_count];
+    save_dac();
+  }
   xSemaphoreGive(g_mutex);
 }
 

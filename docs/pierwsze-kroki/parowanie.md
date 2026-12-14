@@ -25,6 +25,10 @@ Bez nazwy kanały dostają w SUPLA nazwę z modelu urządzenia, np. „KAJPLATS 
 
 **Stan sprawdzenia:** formularz (pole, ukrywanie, limit długości) i odmowa przy błędnym kodzie sprawdzone na bramce testowej; **nadanie nazwy kanałom i pilotowi po prawdziwym parowaniu nie było sprawdzane** (w próbie nie parowano nowego urządzenia).
 
+### Ponowne parowanie tego samego urządzenia
+
+Urządzenie zresetowane i sparowane jeszcze raz bramka rozpoznaje po certyfikacie urządzenia. Nie dostaje wtedy nowych kanałów, tylko przejmuje swoje dawne (numery, nazwy, historię w SUPLA, miejsca w grupach), a pilot swoje akcje. Szczegóły: [Kanały: zamiana i odłączanie urządzeń](../instrukcja/kanaly.md#zamiana-i-odłączanie-urządzeń).
+
 ## Z konsoli
 
 `matter esp m2s pair <MT:kod lub 11 cyfr> auto`, z nazwą: `matter esp m2s pair <kod> auto name Lampa salon` (`name` zawsze na końcu, nazwą jest cała reszta wiersza). Pozostałe polecenia: [Konsola szeregowa](../informacje/konsola.md).

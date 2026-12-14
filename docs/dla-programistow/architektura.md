@@ -24,7 +24,7 @@ Urządzenia Matter na Wi-Fi bramka znajduje przez mDNS w sieci lokalnej; urządz
 | `app_main.cpp` | start: płytka, radio, Matter, SUPLA, zadania w tle |
 | `m2s_matter` | cienka warstwa nad kontrolerem ESP-Matter: subskrypcje i komendy |
 | `m2s_supla` | klient SUPLA: kanały sterowane przez Matter i rejestr urządzeń w NVS |
-| `m2s_pair` | parowanie (BLE + Thread albo Wi-Fi) i tworzenie sieci Thread; wspólne dla konsoli i panelu |
+| `m2s_pair` | parowanie (BLE + Thread albo Wi-Fi) i tworzenie sieci Thread; wspólne dla konsoli i panelu. Po parowaniu porównuje odcisk certyfikatu DAC (`m2s_devinfo`, klucz NVS `devdac`) z już znanymi węzłami: to samo urządzenie przejmuje kanały starego węzła jak przy zamianie |
 | `m2s_remote`, `m2s_rules` | akcje lokalne: piloty (Generic Switch), reguły z czujników i reguły progowe (pomiar powyżej albo poniżej progu), z warunkiem i oknem godzinowym |
 | `m2s_window.h` | okno godzinowe reguły: rekord `RuleWindow`, „czy chwila mieści się w oknie” (przez północ, dni tygodnia), zapis i opis godzin; bez zależności od ESP-IDF, więc daje się sprawdzić na komputerze |
 | `m2s_clock` | zegar: stała strefa czasowa (Polska, `CET-1CEST,M3.5.0,M10.5.0/3`), SNTP i zegar `supla-device` (czas z serwera SUPLA tylko zastępczo, gdy NTP nie odpowiedział) |

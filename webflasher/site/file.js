@@ -16,8 +16,9 @@
 
 (function () {
   // ---- zgodność z firmware ---------------------------------------------------------------------------------------------------
-  // Najnowsza wersja firmware, której układy rekordów zna ten edytor (sprawdzone na kodzie wydania v0.1.32: okna godzinowe reguł,
-  // klucze rwin i lwin, bajt okna w SensorRule i LevelRule). Plik z nowszej wersji
+  // Najnowsza wersja firmware, której układy rekordów zna ten edytor (sprawdzone na kodzie wydania v0.1.34: odciski certyfikatów
+  // urządzeń, klucz devdac bez numerów kanałów; wcześniej v0.1.32: okna godzinowe reguł, klucze rwin i lwin, bajt okna w SensorRule
+  // i LevelRule). Plik z nowszej wersji
   // (X.Y.Z z nagłówka większe) jest pokazywany tylko w widoku surowym, bez rozpoznanych sekcji i bez edycji.
   // Po zmianie firmware, która dotyka zapisu w NVS, sprawdź i popraw poniżej:
   //  - rozmiary rekordów w REC (Entry, Group, Remote, SensorRule, LevelRule, NotifyRule, NotifyConfig, DevInfo; static_assert
@@ -25,7 +26,7 @@
   //  - nowe klucze przestrzeni m2s w KEYS i ich sekcje, numery rodzajów kanałów (KINDS), akcji (ACTIONS), pomiarów (MEASURES),
   //  - zakresy z firmware: level_valid (m2s_level.cpp), długości nazw (clean_name, maxlength w m2s_web.cpp), limity supla-device,
   //  - potem podnieś KNOWN_FIRMWARE do wersji wydania, z którą sprawdzono układ.
-  const KNOWN_FIRMWARE = '0.1.33';
+  const KNOWN_FIRMWARE = '0.1.34';
 
   const T = { U8: 0x01, I8: 0x11, U16: 0x02, I16: 0x12, U32: 0x04, I32: 0x14, U64: 0x08, I64: 0x18, STR: 0x21, BLOB: 0x42 };
   const TYPE_NAMES = { 0x01: 'u8', 0x11: 'i8', 0x02: 'u16', 0x12: 'i16', 0x04: 'u32', 0x14: 'i32', 0x08: 'u64', 0x18: 'i64', 0x21: 'napis', 0x42: 'blob' };
@@ -685,7 +686,7 @@
   //       vstate (bit = kanał); remotes (RemoteRule.channel); rules i lrules (src, dst, cond = kanał + 1); pushr (src dla typu 1 i 3);
   //       endpoint wpisów grup = numer grupy (rekordy groups); endpoint kanałów wirtualnych = numer kolejny w rodzaju.
   //  supla (supla-device): <nr>_<znacznik> i corr_<nr>_<pod> (ustawienia kanału z SUPLA Cloud).
-  // Bez numerów kanałów (zostają): sstate (węzeł/endpoint/rodzaj), devinfo, devota, naddr, mapext, loose, spare, otaprov, lastnode, push,
+  // Bez numerów kanałów (zostają): sstate (węzeł/endpoint/rodzaj), devinfo, devota, devdac, naddr, mapext, loose, spare, otaprov, lastnode, push,
   //       rwin i lwin (okna godzinowe; reguła wskazuje okno numerem rekordu, który przechodzi razem z regułą).
   const LOOSE_MAX = 16, SPARE_MAX = 8;
   const SUPLA_CHANNEL_KEY = /^(?:(\d+)_.+|corr_(\d+)_\d+)$/;
@@ -1077,6 +1078,7 @@
       cloud: 'pozostałość po starszej wersji firmware (identyfikatory SUPLA Cloud), nieużywana',
       otaprov: 'dostawca aktualizacji urządzeń: numer węzła Matter modułu ESP32-C6',
       devota: 'wersje firmware urządzeń i obsługa aktualizacji (rekordy po 16 B)',
+      devdac: 'odciski certyfikatów urządzeń: rozpoznanie urządzenia sparowanego ponownie (rekordy po 16 B)',
     },
     supla: {
       wifissid: 'nazwa sieci Wi-Fi', wifipasswd: 'hasło Wi-Fi', suplaserver: 'serwer SUPLA', email: 'e-mail konta SUPLA', guid: 'GUID urządzenia SUPLA',

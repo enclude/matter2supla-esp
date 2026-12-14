@@ -200,6 +200,36 @@ bool remote_copy(int to, int from) {
   return true;
 }
 
+int remote_replace_node(uint64_t old_node, uint64_t new_node, const uint8_t* eps, int ep_count) {
+  const uint8_t type = ep_count == 2 ? kRemoteDual : (ep_count == 9 ? kRemoteWheel : 0);
+  if (type == 0 || old_node == 0 || new_node == 0 || old_node == new_node) return -1;
+  int index = -1;
+  {
+    Lock lock;
+    for (int i = 0; i < g_remote_count && index < 0; i++)
+      if (g_remotes[i].node == old_node) index = i;
+    if (index < 0 || g_remotes[index].type != type) return -1;
+    for (int i = 0; i < g_remote_count; i++)
+      if (g_remotes[i].node == new_node) return -1;  // nowy węzeł już jest pilotem
+    Remote& r = g_remotes[index];
+    const Remote before = r;
+    r.node = new_node;
+    r.ep_count = static_cast<uint8_t>(ep_count);
+    memset(r.eps, 0, sizeof(r.eps));
+    for (int i = 0; i < ep_count; i++) r.eps[i] = eps[i];
+    g_state[index] = State();
+    g_hold.active = false;
+    if (!save()) {
+      r = before;
+      return -1;
+    }
+    g_subscribe_now = true;
+  }
+  matter_unsubscribe(old_node);
+  ESP_LOGI(TAG, "pilot %d: węzeł %llu zastąpił węzeł %llu (akcje bez zmian)", index, (unsigned long long)new_node, (unsigned long long)old_node);
+  return index;
+}
+
 bool remote_remove(int index) {
   uint64_t node = 0;
   {

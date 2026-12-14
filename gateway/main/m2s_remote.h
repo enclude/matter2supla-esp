@@ -65,6 +65,9 @@ bool remote_set_name(int index, const char* name);
 // Kopiuje akcje wszystkich gestów z pilota from do pilota to (ten sam rodzaj pilota), np. do nowego pilota w miejsce zepsutego.
 // Nazwę przenosi tylko wtedy, gdy pilot docelowy jej nie ma. Jeden zapis; działa od razu.
 bool remote_copy(int to, int from);
+// Ten sam pilot sparowany ponownie (nowy węzeł): pilot old_node dostaje nowy węzeł i endpointy, akcje i nazwa zostają. Układ
+// endpointów musi dawać ten sam rodzaj pilota. Zwraca indeks albo -1 (brak pilota old_node, inny rodzaj, błąd zapisu).
+int remote_replace_node(uint64_t old_node, uint64_t new_node, const uint8_t* eps, int ep_count);
 // Usuwa pilota z bramki (bez rozparowania: węzeł trafia na listę zapasowych).
 bool remote_remove(int index);
 

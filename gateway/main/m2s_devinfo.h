@@ -37,6 +37,16 @@ constexpr uint8_t kDevOtaRequestor = 0x04;   // klaster OTA Requestor (0x002A) n
 constexpr uint8_t kDevOtaIcd = 0x08;         // klaster ICD Management (0x0046) na endpoincie 0
 constexpr uint8_t kDevOtaLit = 0x10;         // urządzenie z długim uśpieniem (LIT): OperatingMode = LIT albo funkcja LITS bez odczytu trybu
 
+// Odcisk egzemplarza urządzenia (klucz NVS m2s/devdac, tablica rekordów po 16 B): pierwsze 8 B skrótu SHA-256 certyfikatu urządzenia
+// (DAC, polecenie CertificateChainRequest klastra Operational Credentials). DAC jest inny w każdym egzemplarzu i nie zmienia się po
+// resecie fabrycznym, więc rozpoznaje urządzenie sparowane ponownie (w przeciwieństwie do UniqueID, który po resecie może się zmienić).
+// Układu pól nie wolno zmieniać.
+struct DevDac {
+  uint64_t node;
+  uint8_t fp[8];
+};
+static_assert(sizeof(DevDac) == 16, "układ rekordu DevDac jest zapisany w NVS");
+
 // Uruchamia zadanie odczytów (raz, przy starcie).
 void devinfo_start();
 // Węzeł połączony: zaplanuj odczyt, jeśli w tym starcie bramki jeszcze go nie było. Wołane z dowolnego wątku (także stosu Matter).
@@ -51,5 +61,12 @@ void devinfo_refresh(uint64_t node);
 void devinfo_text(uint64_t node, char* buf, size_t size);
 // Wszystkie wpisy na konsolę (m2s info).
 void devinfo_dump();
+// Odcisk egzemplarza: pobiera certyfikat urządzenia (czeka najwyżej wait_ms) i zapisuje odcisk węzła. Blokuje: nie wołać z wątku
+// stosu Matter. true, gdy odcisk jest zapisany (także pobrany wcześniej).
+bool devinfo_dac_fetch(uint64_t node, int wait_ms);
+// Inne węzły z tym samym odciskiem co node (to samo urządzenie sparowane wcześniej), od najnowszego numeru. Zwraca ich liczbę.
+int devinfo_same_device(uint64_t node, uint64_t* out, int max);
+// Usuwa odcisk węzła (węzeł zastąpiony przez to samo urządzenie pod nowym numerem).
+void devinfo_dac_forget(uint64_t node);
 
 }  // namespace m2s

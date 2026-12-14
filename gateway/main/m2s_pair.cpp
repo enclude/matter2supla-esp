@@ -144,6 +144,10 @@ EpInfo* ep_get(uint16_t endpoint) {
 bool g_detect_dry = false;
 int g_pair_group = -1;        // numer grupy, do której trafia nowa żarówka (-1: osobny kanał)
 uint64_t g_replace_node = 0;  // zamiana: nowe urządzenie przejmuje kanały tego węzła (0: zwykłe dodanie kanałów)
+// To samo urządzenie sparowane ponownie (ten sam odcisk certyfikatu, m2s_devinfo): zamiana zlecona przez bramkę, nie przez użytkownika.
+// Kanały: g_replace_node = stary węzeł i g_auto_same. Pilot: g_same_remote = stary węzeł (pilot przejmuje akcje).
+bool g_auto_same = false;
+uint64_t g_same_remote = 0;
 FoundChannel g_found[16];     // zamiana: kanały rozpoznane na nowym urządzeniu
 int g_found_count = 0;
 bool g_group_mismatch = false;  // żarówka nie pasuje rodzajem (biel/RGB) do wybranej grupy
@@ -232,6 +236,10 @@ int add_light(uint64_t node, uint16_t endpoint, uint8_t kind) {
 
 void detect_finish(bool ok) {
   const uint64_t node = g_detect_node;
+  const uint64_t same_remote = g_same_remote;  // pilot sparowany ponownie: przejmuje akcje starego (niżej)
+  g_same_remote = 0;
+  const bool auto_same = g_auto_same;  // zamiana zlecona przez bramkę (to samo urządzenie), inne komunikaty
+  g_auto_same = false;
   const int first = registry_count();  // nowe kanały dopisują się na końcu rejestru
   int added = 0;
   g_found_count = 0;
@@ -315,10 +323,15 @@ void detect_finish(bool ok) {
   if (g_replace_node != 0) {
     const uint64_t old_node = g_replace_node;
     g_replace_node = 0;
-    char msg[160];
+    char msg[256];
     if (!ok || g_found_count == 0) {
-      snprintf(msg, sizeof(msg), "Sparowano jako węzeł %llu, ale nie rozpoznano typu, więc nie zastąpiono węzła %llu. Spróbuj w Zaawansowanych: przypisz węzeł %llu.",
-               (unsigned long long)node, (unsigned long long)old_node, (unsigned long long)node);
+      if (auto_same)
+        snprintf(msg, sizeof(msg), "To urządzenie było już sparowane jako węzeł %llu, ale nie rozpoznano typu, więc nie przejęło jego kanałów. Jest "
+                 "sparowane jako węzeł %llu bez kanału: w Zaawansowanych przypisz je w miejsce węzła %llu.",
+                 (unsigned long long)old_node, (unsigned long long)node, (unsigned long long)old_node);
+      else
+        snprintf(msg, sizeof(msg), "Sparowano jako węzeł %llu, ale nie rozpoznano typu, więc nie zastąpiono węzła %llu. Spróbuj w Zaawansowanych: przypisz węzeł %llu.",
+                 (unsigned long long)node, (unsigned long long)old_node, (unsigned long long)node);
       if (old_node != node) spare_add(node);
       set_status(PairState::Failed, node, msg);
       return;
@@ -329,13 +342,23 @@ void detect_finish(bool ok) {
       return;
     }
     char why[120];
-    if (node_replace(old_node, node, g_found, g_found_count, why, sizeof(why)) < 0) {
-      snprintf(msg, sizeof(msg), "Węzeł %llu nie zastąpił %llu: %s", (unsigned long long)node, (unsigned long long)old_node, why);
+    const int moved = node_replace(old_node, node, g_found, g_found_count, why, sizeof(why));
+    if (moved < 0) {
+      if (auto_same)
+        snprintf(msg, sizeof(msg), "Urządzenie było już sparowane jako węzeł %llu, ale nie przejęło kanałów: %s Zostało bez kanału jako węzeł %llu "
+                 "(Zaawansowane).", (unsigned long long)old_node, why, (unsigned long long)node);
+      else
+        snprintf(msg, sizeof(msg), "Węzeł %llu nie zastąpił %llu: %s", (unsigned long long)node, (unsigned long long)old_node, why);
       if (old_node != node) spare_add(node);
       set_status(PairState::Failed, node, msg);
       return;
     }
-    snprintf(msg, sizeof(msg), "%s Bramka restartuje się.", why);
+    if (old_node != node) devinfo_dac_forget(old_node);  // stary numer nie wróci (nowy węzeł ma własny odcisk)
+    if (auto_same)
+      snprintf(msg, sizeof(msg), "To urządzenie było już sparowane jako węzeł %llu: przejęło swoje dotychczasowe kanały, nazwy i miejsca w grupach "
+               "(%d, teraz węzeł %llu). Bramka restartuje się.", (unsigned long long)old_node, moved, (unsigned long long)node);
+    else
+      snprintf(msg, sizeof(msg), "%s Bramka restartuje się.", why);
     set_status(PairState::Success, node, msg);
     schedule_restart(6000);
     return;
@@ -359,6 +382,21 @@ void detect_finish(bool ok) {
       if (g_eps[i].sw && g_eps[i].endpoint != 0 && g_eps[i].endpoint < 255) eps[n++] = static_cast<uint8_t>(g_eps[i].endpoint);
     for (int i = 1; i < n; i++)  // rosnąco: kolejność endpointów wyznacza przyciski
       for (int k = i; k > 0 && eps[k - 1] > eps[k]; k--) { const uint8_t t = eps[k]; eps[k] = eps[k - 1]; eps[k - 1] = t; }
+    if (n > 0 && same_remote != 0) {
+      g_pair_group = -1;
+      g_pair_name[0] = 0;
+      char msg[200];
+      const int index = remote_replace_node(same_remote, node, eps, n);
+      if (index >= 0) {
+        devinfo_dac_forget(same_remote);
+        snprintf(msg, sizeof(msg), "Ten pilot był już sparowany jako węzeł %llu: przejął swoje dotychczasowe akcje i nazwę (teraz węzeł %llu).",
+                 (unsigned long long)same_remote, (unsigned long long)node);
+        set_status(PairState::Success, node, msg);
+        return;
+      }
+      ESP_LOGW(TAG, "pilot węzła %llu: nie przejęto akcji przez węzeł %llu (inny rodzaj pilota?), dodaję nowego", (unsigned long long)same_remote,
+               (unsigned long long)node);
+    }
     if (n > 0) {
       g_pair_group = -1;
       char msg[120];
@@ -542,11 +580,61 @@ static esp_err_t pair_provider(uint64_t node, const char* ssid, const char* pass
   return ESP_OK;
 }
 
+static void after_pair(uint64_t node);
+
+// Węzeł ma kanały albo miejsca w grupach, które może przejąć (jak przy zamianie: także kanały odłączone).
+static bool node_has_slots(uint64_t node) {
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (e && e->node == node && e->kind != kKindLightGroup && e->kind != kKindRgbLightGroup) return true;
+  }
+  for (int g = 0; g < group_count(); g++) {
+    const Group* grp = group_get(g);
+    for (int k = 0; grp && k < grp->count; k++)
+      if (grp->m[k].node == node) return true;
+  }
+  return false;
+}
+
+// Po sparowaniu: czy to samo urządzenie (ten sam certyfikat DAC) było już sparowane pod innym numerem. Przed ponownym parowaniem
+// urządzenie trzeba zresetować, więc stary węzeł już nie działa; nowy przejmuje jego kanały (jak „Zamień”) albo akcje pilota.
+// Zadanie, bo pobranie certyfikatu czeka na odpowiedź urządzenia; stos jak przy odczytach m2s_devinfo (zestawienie sesji CASE).
+static uint64_t g_check_node = 0;
+static void same_device_task(void*) {
+  const uint64_t node = g_check_node;
+  // Urządzenie tuż po sparowaniu dołącza do sieci Thread i bywa chwilę nieosiągalne: kilka prób.
+  bool known = false;
+  for (int attempt = 1; attempt <= 3 && !known; attempt++) {
+    known = devinfo_dac_fetch(node, 10000);
+    if (!known && attempt < 3) vTaskDelay(pdMS_TO_TICKS(3000));
+  }
+  if (known && g_replace_node == 0) {  // zamiana wybrana przez użytkownika ma pierwszeństwo
+    uint64_t same[4];
+    const int n = devinfo_same_device(node, same, 4);
+    for (int i = 0; i < n; i++) {
+      if (node_has_slots(same[i])) {
+        g_replace_node = same[i];
+        g_auto_same = true;
+      } else if (remote_has_node(same[i])) {
+        g_same_remote = same[i];
+      } else {
+        continue;
+      }
+      g_pair_group = -1;
+      ESP_LOGI(TAG, "węzeł %llu to urządzenie sparowane wcześniej jako węzeł %llu: przejmuje jego %s", (unsigned long long)node,
+               (unsigned long long)same[i], g_auto_same ? "kanały" : "akcje pilota");
+      break;
+    }
+  } else if (!known) {
+    ESP_LOGW(TAG, "węzeł %llu: bez odcisku certyfikatu, nie sprawdzono, czy było już sparowane", (unsigned long long)node);
+  }
+  after_pair(node);
+  vTaskDelete(nullptr);
+}
+
 static void on_success(chip::ScopedNodeId peer) {
   g_last_payload[0] = 0;  // urządzenie sparowane: ponowienie tym samym kodem nie ma sensu
   const uint64_t node = peer.GetNodeId();
-  bool added = false;
-  const int first = registry_count();
   // Dostawca OTA: bez kanałów i bez restartu; uprawnienia (ACL) zapisuje na nim m2s_ota, gdy będzie online.
   if (provider_profile()) {
     char msg[200];
@@ -560,8 +648,23 @@ static void on_success(chip::ScopedNodeId peer) {
     set_status(PairState::Success, node, msg);
     return;
   }
+  g_check_node = node;
+  g_auto_same = false;
+  g_same_remote = 0;
+  set_status(PairState::Running, node, "Sparowano. Sprawdzam, czy to urządzenie było już sparowane...");
+  if (xTaskCreate(same_device_task, "m2s_same", 8192, nullptr, 5, nullptr) != pdPASS) {
+    ESP_LOGW(TAG, "węzeł %llu: nie uruchomiono sprawdzenia ponownego parowania", (unsigned long long)node);
+    after_pair(node);
+  }
+}
+
+// Dalszy ciąg parowania (kanały według profilu albo rozpoznanie typu); w zadaniu same_device_task.
+static void after_pair(uint64_t node) {
+  bool added = false;
+  const int first = registry_count();
+  const bool same = g_replace_node != 0 || g_same_remote != 0;  // zamiana (użytkownika albo to samo urządzenie): zawsze rozpoznanie typu
   // Bez kanału: urządzenie na zapas (do późniejszej zamiany w Zaawansowanych); rejestr bez zmian, więc bez restartu.
-  if (strcmp(g_profile, "none") == 0 && g_replace_node == 0) {
+  if (strcmp(g_profile, "none") == 0 && !same) {
     spare_add(node);
     char msg[120];
     snprintf(msg, sizeof(msg), "Sparowano jako węzeł %llu bez kanału. Przypiszesz je w Zaawansowanych (Zamień albo Przypisz).", (unsigned long long)node);
@@ -574,7 +677,7 @@ static void on_success(chip::ScopedNodeId peer) {
   // Zamiana zawsze rozpoznaje typ (rodzaje kanałów muszą się zgadzać ze starym urządzeniem).
   // "cover2": rozpoznanie jak "auto", ale dwa przekaźniki tworzą jeden kanał rolety.
   const bool cover2 = strcmp(g_profile, "cover2") == 0;
-  if (g_profile[0] == 0 || strcmp(g_profile, "auto") == 0 || cover2 || g_replace_node != 0) {
+  if (g_profile[0] == 0 || strcmp(g_profile, "auto") == 0 || cover2 || same) {
     g_detect_dry = false;   // parowanie zawsze zapisuje kanały (tryb próbny dotyczy tylko komendy detect)
     g_cover_relays = cover2 && g_replace_node == 0;
     g_detect_node = node;
