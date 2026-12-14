@@ -4,6 +4,7 @@
 #include "m2s_auth.h"
 #include "m2s_clock.h"
 #include "m2s_devinfo.h"
+#include "m2s_energy.h"
 #include "m2s_level.h"
 #include "m2s_notify.h"
 #include "m2s_ota.h"
@@ -16,6 +17,7 @@
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <freertos/queue.h>
 #include <nvs.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -761,6 +763,14 @@ class VirtualChannel {
   virtual bool localAction(uint8_t action, int amount) = 0;
   // Opis stanu do panelu i konsoli. Z dowolnego zadania.
   virtual void describe(char* buf, size_t size) const = 0;
+  // Suwaki panelu WWW (wołać tylko z zadania SUPLA): jasność 1-100 i biel 0-100 (0 = ciepła). Przełącznik ich nie ma.
+  virtual bool panelLevel(int) { return false; }
+  virtual bool panelWhite(int) { return false; }
+  // Stan do panelu: włączony 1/0, jasność, biel; -1 = brak (rodzaj bez tej wielkości albo bez danych). Z dowolnego zadania.
+  virtual void panelState(int* on, int* level, int* white) const {
+    *on = value();
+    *level = *white = -1;
+  }
 
  protected:
   std::atomic<int8_t> value_{-1};
@@ -913,6 +923,13 @@ class MatterMeter : public Supla::Sensor::ElectricityMeter {
     return true;
   }
 
+  // Energia pobrana w mWh (historia zużycia w panelu); false, gdy gniazdko jej jeszcze nie przysłało.
+  bool energy(int64_t* mWh) const {
+    if (!(seen_.load() & (1u << kMeterEnergy))) return false;
+    *mWh = energy_mWh_.load();
+    return true;
+  }
+
   void readValuesFromDevice() override {
     const uint32_t all = (1u << kMeterVoltage) | (1u << kMeterCurrent) | (1u << kMeterPower) | (1u << kMeterEnergy);
     // Gniazdko zgłasza tylko zmiany wartości, więc wieku danych nie wolno traktować jak utraty łączności; o offline decyduje subskrypcja.
@@ -1037,6 +1054,17 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     if (m.on.load()) *rgbOut = swatch(color, m.hue.load(), m.sat.load(), m.mireds.load());
     return true;
   }
+  // Stan do panelu WWW (suwaki): włączone 1/0, jasność 1-100, biel 0-100 (0 = ciepła); -1 = bez danych.
+  void panelState(int* on, int* level, int* white) const {
+    const uint32_t s = seen_.load();
+    if (!online_.load() || (s & (kSeenOnOff | kSeenLevel)) != (kSeenOnOff | kSeenLevel)) {
+      *on = *level = *white = -1;
+      return;
+    }
+    *on = localIsOn() ? 1 : 0;
+    *level = (localBrightValid_ && millis() - localBrightMs_ < 3000) ? localBright_ : brightness();
+    *white = (localTempValid_ && millis() - localTempMs_ < 3000) ? localTemp_ : ((s & kSeenMireds) ? temperature() : -1);
+  }
   bool identifyAll(int member) {
     bool any = false;
     for (int i = 0; i < count_; i++) {
@@ -1090,11 +1118,12 @@ class MatterLight : public Supla::Control::LightingPwmBase {
     localOnValid_ = true;
     return localQueued();
   }
-  // Temperatura bieli w skali SUPLA (0 = ciepła, 100 = zimna): delta w procentach albo next = kolejna z trzech (ciepła, neutralna, zimna).
-  bool localWhite(int delta, bool next) {
+  // Temperatura bieli w skali SUPLA (0 = ciepła, 100 = zimna): delta w procentach albo next = kolejna z trzech (ciepła, neutralna, zimna);
+  // absolute >= 0 ustawia wprost (suwak panelu).
+  bool localWhite(int delta, bool next, int absolute = -1) {
     const uint32_t now = millis();
     const int base = (localTempValid_ && now - localTempMs_ < 3000) ? localTemp_ : temperature();
-    int target = next ? (base < 25 ? 50 : (base < 75 ? 100 : 0)) : base + delta;
+    int target = absolute >= 0 ? absolute : (next ? (base < 25 ? 50 : (base < 75 ? 100 : 0)) : base + delta);
     target = target < 0 ? 0 : (target > 100 ? 100 : target);
     if (target == base) {  // skraj zakresu bieli: bez polecenia
       localTemp_ = target;
@@ -1461,6 +1490,34 @@ class VirtualLight : public Supla::Control::LightingPwmBase, public VirtualChann
     snprintf(buf, size, "włączona%s%s", white, color);
   }
 
+  void panelState(int* on, int* level, int* white) const override {
+    *on = value();
+    *level = *white = -1;
+    if (*on < 0) return;
+    const uint64_t v = shown_.load();
+    const int cb = (v >> 24) & 0xFF, wb = (v >> 32) & 0xFF;
+    *level = wb > cb ? wb : cb;
+    if (*level == 0) *level = lastNonZero.whiteBrightness;  // zgaszone: suwak na jasności, do której wróci „włącz”
+    if (kind_ != kKindVirtualDimmer) *white = (v >> 40) & 0xFF;
+  }
+  bool panelLevel(int level) override {
+    if (!ready_ || removed_) return false;
+    level = level < 1 ? 1 : (level > 100 ? 100 : level);
+    const bool rgb = kind_ == kKindVirtualRgb;
+    const int wb = requested.whiteBrightness, cb = rgb ? requested.colorBrightness : 0;
+    const bool on = wb > 0 || cb > 0;
+    const bool color = on ? cb > 0 : (rgb && (parts_ & 2));
+    const bool white = on ? wb > 0 : (!color || (parts_ & 1));
+    setRGBCCT(-1, -1, -1, color ? level : -1, white ? level : -1, -1);
+    return true;
+  }
+  bool panelWhite(int t) override {
+    if (!ready_ || removed_ || kind_ == kKindVirtualDimmer) return false;
+    t = t < 0 ? 0 : (t > 100 ? 100 : t);
+    if (t != requested.whiteTemperature) setRGBCCT(-1, -1, -1, -1, -1, t);
+    return true;
+  }
+
   bool localAction(uint8_t action, int amount) override {
     if (!ready_ || removed_) return false;
     const bool rgb = kind_ == kKindVirtualRgb;
@@ -1680,6 +1737,15 @@ class MatterCover : public Supla::Control::RollerShutterInterface {
     if (!seen_.load()) { snprintf(buf, size, "brak danych"); return; }
     if (isCalibrationInProgress()) { snprintf(buf, size, "kalibracja w toku"); return; }
     cover_position_text(buf, size, devicePosition(), cover_direction(operational_.load()));
+  }
+
+  // Panel WWW (wołać z zadania SUPLA): cel jak z serwera (0 = otwórz, 100 = zamknij, STOP_REQUEST, 1-99 = pozycja).
+  void panelCommand(int target) { pendingCommand_ = target; }
+  // Pozycja 0-100 (0 = otwarta) albo -1; czy urządzenie umie jechać do pozycji pośredniej. Z dowolnego zadania.
+  int panelPosition() const { return online_.load() && seen_.load() ? devicePosition() : -1; }
+  bool panelCanPosition() const {
+    const int32_t f = features_.load();
+    return f < 0 || (f & kFeaturePositionAwareLift);
   }
 
   // Kalibracja tylko przyciskiem na urządzeniu; polecenie z Cloud (np. przy fladze zapamiętanej z wcześniejszej wersji) odrzucamy.
@@ -2105,6 +2171,17 @@ static MatterLight* g_lights[kMaxEntries] = {};
 static MatterMeter* g_meters[kMaxEntries] = {};
 static MatterCover* g_covers[kMaxEntries] = {};
 static MatterRelayCover* g_relay_covers[kMaxEntries] = {};
+
+// Polecenia panelu czekają w kolejce na zadanie SUPLA (elementy supla-device i polecenia Matter obsługuje tylko ono).
+namespace {
+struct PanelRequest {
+  int8_t channel;
+  uint8_t cmd;
+  int16_t value;
+};
+}  // namespace
+static QueueHandle_t g_panel_queue = nullptr;
+static void panel_tick();
 static std::atomic<bool> g_subscribed[kMaxEntries] = {};  // subskrypcja wpisu działa (węzeł odpowiada)
 
 // ---- zapamiętany stan czujników ----------------------------------------------------------------------------------------
@@ -2501,6 +2578,8 @@ static void supla_task(void*) {
     remotes_tick(now);
     rules_tick(now);
     notify_tick(now);
+    panel_tick();
+    energy_tick(now);
     if (!cfg_requested && now > 90000 && !M2sNetwork::StationConfigured()) {
       cfg_requested = true;
       ESP_LOGW(TAG, "brak danych Wi-Fi: tryb konfiguracji (punkt dostępowy)");
@@ -2565,6 +2644,7 @@ void supla_start() {
   g_config->init();
   MatterCallbacks callbacks = {OnOnOff, OnOnline, OnMeter, OnLight, OnSensor, OnSwitch, OnCover};
   matter_set_callbacks(callbacks);
+  if (!g_panel_queue) g_panel_queue = xQueueCreate(16, sizeof(PanelRequest));
   xTaskCreate(supla_task, "supla", 10240, nullptr, 5, nullptr);
 }
 
@@ -2698,6 +2778,112 @@ bool channel_run_action(int index, uint8_t action, int amount) {
     case kActWhiteNext: return light->localWhite(0, true);
     default: return false;
   }
+}
+
+bool channel_energy(int index, int64_t* mWh) {
+  if (index < 0 || index >= g_count || (g_entries[index].flags & kEntryDetached)) return false;
+  const MatterMeter* m = g_meters[index];
+  return m && m->online() && m->energy(mWh);
+}
+
+// ---- sterowanie z panelu WWW ----
+
+int channel_control_class(int index) {
+  if (index < 0 || index >= g_count || (g_entries[index].flags & kEntryDetached)) return kCtlNone;
+  const uint8_t kind = g_entries[index].kind;
+  if (kind == kKindVirtual && g_virtuals[index]) return kCtlSwitch;
+  if (kind == kKindVirtualDimmer && g_virtuals[index]) return kCtlDimmer;
+  if ((kind == kKindVirtualLight || kind == kKindVirtualRgb) && g_virtuals[index]) return kCtlLight;
+  if (g_lights[index]) return kCtlLight;
+  if (kind == kKindRelay && g_relays[index]) return kCtlSwitch;
+  if (g_covers[index] || g_relay_covers[index]) return kCtlCover;
+  return kCtlNone;
+}
+
+bool channel_control_state(int index, ControlState* st) {
+  st->on = st->level = st->white = st->position = -1;
+  st->can_position = false;
+  switch (channel_control_class(index)) {
+    case kCtlSwitch:
+    case kCtlDimmer:
+    case kCtlLight: {
+      int on = -1, level = -1, white = -1;
+      if (g_virtuals[index]) g_virtuals[index]->panelState(&on, &level, &white);
+      else if (g_lights[index]) g_lights[index]->panelState(&on, &level, &white);
+      else if (g_relays[index]) on = g_relays[index]->online() ? g_relays[index]->lastReported() : -1;
+      st->on = static_cast<int8_t>(on);
+      st->level = static_cast<int8_t>(level);
+      st->white = static_cast<int8_t>(white);
+      return true;
+    }
+    case kCtlCover:
+      if (g_covers[index]) {
+        st->position = static_cast<int8_t>(g_covers[index]->panelPosition());
+        st->can_position = g_covers[index]->panelCanPosition();
+      } else {
+        const MatterRelayCover* c = g_relay_covers[index];
+        st->position = static_cast<int8_t>(c->online() ? c->getCurrentPosition() : -1);
+        st->can_position = c->online();
+      }
+      if (st->position < 0 || st->position > 100) st->position = -1;
+      return true;
+    default: return false;
+  }
+}
+
+
+bool channel_request(int index, uint8_t cmd, int value) {
+  const int cls = channel_control_class(index);
+  if (!g_panel_queue || cls == kCtlNone) return false;
+  const bool onoff = cmd == kPanelOn || cmd == kPanelOff || cmd == kPanelToggle;
+  const bool cover = cmd == kPanelOpen || cmd == kPanelClose || cmd == kPanelStop || cmd == kPanelPosition;
+  if (onoff && cls == kCtlCover) return false;
+  if (cover && cls != kCtlCover) return false;
+  if (cmd == kPanelLevel && cls != kCtlDimmer && cls != kCtlLight) return false;
+  if (cmd == kPanelWhite && cls != kCtlLight) return false;
+  if (!onoff && !cover && cmd != kPanelLevel && cmd != kPanelWhite) return false;
+  if (value < 0) value = 0;
+  if (value > 100) value = 100;
+  const PanelRequest r = {static_cast<int8_t>(index), cmd, static_cast<int16_t>(value)};
+  return xQueueSend(g_panel_queue, &r, 0) == pdTRUE;
+}
+
+static void panel_run(const PanelRequest& r) {
+  const int i = r.channel;
+  if (channel_control_class(i) == kCtlNone) return;
+  bool ok = false;
+  switch (r.cmd) {
+    case kPanelOn: ok = channel_run_action(i, kActOn, 0); break;
+    case kPanelOff: ok = channel_run_action(i, kActOff, 0); break;
+    case kPanelToggle: ok = channel_run_action(i, kActToggle, 0); break;
+    case kPanelLevel:
+      if (g_virtuals[i]) ok = g_virtuals[i]->panelLevel(r.value);
+      else if (g_lights[i]) ok = g_lights[i]->localBrightness(0, r.value < 1 ? 1 : r.value);
+      break;
+    case kPanelWhite:
+      if (g_virtuals[i]) ok = g_virtuals[i]->panelWhite(r.value);
+      else if (g_lights[i]) ok = g_lights[i]->localWhite(0, false, r.value);
+      break;
+    default: {
+      const int target = r.cmd == kPanelOpen ? 0 : (r.cmd == kPanelClose ? 100 : (r.cmd == kPanelStop ? STOP_REQUEST : r.value));
+      if (MatterCover* c = g_covers[i]) {
+        c->panelCommand(target);
+        ok = c->online();
+      } else if (MatterRelayCover* c = g_relay_covers[i]) {
+        if (r.cmd == kPanelOpen) c->open();
+        else if (r.cmd == kPanelClose) c->close();
+        else if (r.cmd == kPanelStop) c->stop();
+        else c->setTargetPosition(target);
+        ok = c->online();
+      }
+    }
+  }
+  ESP_LOGI(TAG, "panel: kanał %d, polecenie %u (%d)%s", i, (unsigned)r.cmd, (int)r.value, ok ? "" : ": nie wykonano");
+}
+
+static void panel_tick() {
+  PanelRequest r;
+  for (int n = 0; n < 8 && g_panel_queue && xQueueReceive(g_panel_queue, &r, 0) == pdTRUE; n++) panel_run(r);
 }
 
 bool virtual_request(int index, uint8_t action) {

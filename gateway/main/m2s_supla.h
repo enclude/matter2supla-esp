@@ -142,6 +142,40 @@ int channel_binary_value(int index);
 bool channel_measure(int index, int what, int32_t* centi);
 // Wykonuje akcję na kanale; amount = krok w procentach dla akcji krokowych. Wołać tylko z zadania SUPLA.
 bool channel_run_action(int index, uint8_t action, int amount);
+// Energia pobrana licznika energii w mWh (historia zużycia w panelu); false, gdy kanał nie jest licznikiem, nie odpowiada albo nie
+// podał jeszcze energii.
+bool channel_energy(int index, int64_t* mWh);
+
+// ---- sterowanie kanałami z panelu WWW ----
+// Rodzaj sterowania kanałem w panelu.
+constexpr int kCtlNone = 0;    // bez sterowania (czujnik, licznik, kanał odłączony)
+constexpr int kCtlSwitch = 1;  // włącz / wyłącz (przekaźnik, przełącznik wirtualny)
+constexpr int kCtlDimmer = 2;  // włącz / wyłącz i jasność (ściemniacz wirtualny)
+constexpr int kCtlLight = 3;   // włącz / wyłącz, jasność i biel (światło, grupa świateł, żarówki wirtualne)
+constexpr int kCtlCover = 4;   // roleta: otwórz, stop, zamknij, pozycja
+int channel_control_class(int index);
+// Polecenia panelu (tylko w RAM, nie są akcjami lokalnymi z NVS); value: jasność 1-100, biel 0-100 (0 = ciepła), pozycja rolety
+// 0-100 (0 = otwarta, 100 = zamknięta).
+enum PanelCommand : uint8_t {
+  kPanelOn = 1,
+  kPanelOff,
+  kPanelToggle,
+  kPanelLevel,
+  kPanelWhite,
+  kPanelOpen,
+  kPanelClose,
+  kPanelStop,
+  kPanelPosition,
+};
+// Stan kanału dla kontrolek panelu; -1 = nieznany albo kanał nie ma tej wielkości. Z dowolnego zadania.
+struct ControlState {
+  int8_t on, level, white, position;
+  bool can_position;  // roleta umie jechać do pozycji pośredniej
+};
+bool channel_control_state(int index, ControlState* st);
+// Zleca polecenie panelu z dowolnego zadania; wykonuje je zadanie SUPLA (zwykle w ciągu kilkudziesięciu ms). false: kanał nie przyjmuje
+// takiego polecenia albo kolejka jest pełna.
+bool channel_request(int index, uint8_t cmd, int value);
 
 // ---- odłączanie i zamiana urządzeń (kanałów SUPLA nie wolno usuwać, ale można zmienić urządzenie za kanałem) ----
 // Odłącza węzeł: jego kanały zostają w SUPLA jako wolne (offline), a z grup jest usuwany. Urządzenia nie rozparowuje

@@ -30,7 +30,8 @@ Urządzenia Matter na Wi-Fi bramka znajduje przez mDNS w sieci lokalnej; urządz
 | `m2s_clock` | zegar: stała strefa czasowa (Polska, `CET-1CEST,M3.5.0,M10.5.0/3`), SNTP i zegar `supla-device` (czas z serwera SUPLA tylko zastępczo, gdy NTP nie odpowiedział) |
 | `m2s_level` | progi pomiarów wspólne dla `m2s_rules` i `m2s_notify`: kody pomiarów, zakresy, histereza, automat progu z czasem trwania |
 | `m2s_notify` | powiadomienia Pushover: reguły, zdarzenia bramki, kolejka i zadanie wysyłające przez HTTPS ([Powiadomienia](../instrukcja/powiadomienia.md)) |
-| `m2s_web`, `web/` | strony własne panelu (`/matter`, `/akcje`, `/powiadomienia`, `/zaawansowane`, `/ota`, `/ota-urzadzenia`, `/mapa`, `/logi`, `/dev`, `/kopia`, `/haslo`) |
+| `m2s_web`, `web/` | strony własne panelu (`/matter`, `/akcje`, `/powiadomienia`, `/zaawansowane`, `/ota`, `/ota-urzadzenia`, `/mapa`, `/logi`, `/dev`, `/kopia`, `/haslo`) i `/energia.json`. Sterowanie kanałami z panelu: `channel_request` w `m2s_supla` (kolejka poleceń wykonywanych przez zadanie SUPLA, jak akcje lokalne) |
+| `m2s_energy` | historia zużycia energii liczników do wykresów panelu: średnia moc co 5 min (24 h) i energia co godzinę (7 dni), w PSRAM, od startu bramki |
 | `m2s_auth` | hasło panelu (HTTP Basic) |
 | `m2s_network` | Wi-Fi dla `supla-device` na sterowniku uruchomionym przez ESP-Matter, punkt dostępowy konfiguracji |
 | `m2s_config` | konfiguracja `supla-device` w NVS |
@@ -48,6 +49,7 @@ Urządzenia Matter na Wi-Fi bramka znajduje przez mDNS w sieci lokalnej; urządz
 
 - **Urządzenie → SUPLA:** raport z subskrypcji Matter trafia do obiektu kanału w `m2s_supla`, a biblioteka `supla-device` wysyła wartość na serwer.
 - **SUPLA → urządzenie:** polecenie z serwera trafia do kanału, a ten wysyła komendę Matter (On/Off, poziom, kolor, roleta).
+- **Panel → urządzenie:** przełącznik, suwak albo przycisk rolety na stronie `/matter` wysyła formularz w tle (`action=ctl`); `channel_request` wkłada polecenie do kolejki, a zadanie SUPLA wykonuje je jak akcję lokalną pilota (komenda Matter prosto do urządzenia). Stan wraca raportem subskrypcji, więc kanał w SUPLA zmienia się tak samo jak przy przycisku na urządzeniu.
 - **Akcje lokalne:** zdarzenie pilota albo zmiana stanu czujnika przychodzi w wątku Matter, trafia do kolejki i jest wykonywane w zadaniu SUPLA na kanale bramki, bez udziału serwera. Polecenia z kilku gestów w krótkim czasie są łączone w jedno.
 
 ## Pamięć trwała

@@ -40,6 +40,7 @@
 #include "m2s_mem.h"
 #include "m2s_log.h"
 #include "m2s_dump.h"
+#include "m2s_energy.h"
 #include "m2s_map.h"
 #include "m2s_matter.h"
 #include "m2s_notify.h"
@@ -308,6 +309,17 @@ static void send_devinfo(httpd_req_t* req, uint64_t node) {
   send(req, b);
 }
 
+// Marka i model węzła w tej samej małej linii co szczegóły kanału (karta na stronie /matter); skip = kanał bez urządzenia.
+static void send_devinfo_inline(httpd_req_t* req, uint64_t node, bool skip) {
+  static char text[96], esc[160];
+  if (skip || node == 0) return;
+  devinfo_text(node, text, sizeof(text));
+  if (!text[0]) return;
+  escape_to(esc, sizeof(esc), text);
+  send(req, "<br>");
+  send(req, esc);
+}
+
 // Kanał grupy świateł (numer kanału SUPLA) albo -1.
 static int group_channel(int group) {
   for (int i = 0; i < registry_count(); i++) {
@@ -315,26 +327,6 @@ static int group_channel(int group) {
     if (e && (e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup) && e->endpoint == group) return i;
   }
   return -1;
-}
-
-// Komórka tabeli z kanałem: lokalna nazwa pogrubiona, pod nią rodzaj i szczegóły; bez nazwy rodzaj jest tytułem.
-// title i details to gotowy HTML (bez danych od użytkownika); nazwa przechodzi przez ucieczkę.
-static void send_channel_cell(httpd_req_t* req, int index, const char* prefix, const char* title, const char* details) {
-  const char* name = channel_name(index);
-  send(req, "<td>");
-  send(req, prefix);
-  if (name[0]) {
-    send(req, "<b>");
-    send_escaped(req, name);
-    send(req, "</b><br><small>");
-    send(req, title);
-    send(req, ", ");
-  } else {
-    send(req, title);
-    send(req, "<br><small>");
-  }
-  send(req, details);
-  send(req, "</small></td>");
 }
 
 // jsQR 1.4.0 (Apache-2.0, plik web/jsqr.js.gz) do odczytu kodu QR ze zdjęcia w przeglądarce.
@@ -401,24 +393,151 @@ static void send_state(httpd_req_t* req, const char* desc, int32_t color, int le
 
 // ---------------------------------------------------------------------------------------------------------------- /matter
 
-// Wspólne skrypty strony: „Lokalizuj” w tle (obsługa na dokumencie, bo tabela jest podmieniana) i odświeżanie listy kanałów
-// co 10 s bez przeładowania strony (zostaje przewinięcie i wpisywany formularz). Lista nie jest podmieniana, gdy karta jest
-// niewidoczna, trwa „Lokalizuj” albo użytkownik ma fokus na przycisku w tabeli. Po błędzie (np. restart bramki) pod listą pojawia
-// się informacja o braku połączenia, a po powrocie bramki strona wczytuje się od nowa (nowy token formularzy).
+// Wygląd strony /matter: lista kanałów (tabela; jeden kanał = tbody z wierszem głównym i wierszami pod nim) z kontrolkami, filtry,
+// wykresy zużycia energii. Na telefonie wiersz kanału zawija się: numer, nazwa i przełącznik w pierwszej linii, stan i przyciski niżej.
+static const char kMatterCss[] =
+    "<style>"
+    ".flt{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px}.flt button,.seg button{display:inline-block;width:auto;margin:0;padding:5px 11px;"
+    "font-size:13px;border-radius:14px;background:#eee;color:#222}.flt button span{margin-left:6px;color:#666;font-size:12px}"
+    ".flt button.on,.seg button.on{background:#000;color:#fff}.flt button.on span{color:#ccc}.flt button.fo{color:#a30000}"
+    "table.chl{margin-bottom:6px}table.chl th{font-size:12px;color:#666;font-weight:normal}table.chl td{border:0;vertical-align:middle}"
+    "tbody.cd{border-bottom:1px solid #e8e8e8}tbody.cd[hidden]{display:none!important}tbody.cd:hover{background:#fafafa}"
+    "tbody.o2 td,tbody.o2 .tt b{color:#888}tbody.o2 .st.off{color:#a30000}"
+    "td.n{width:30px;padding-right:0}.nr{display:inline-block;min-width:24px;height:24px;line-height:24px;border-radius:12px;background:#e6f6eb;"
+    "color:#00571f;font-size:12px;text-align:center;font-weight:bold;padding:0 4px;box-sizing:border-box}tr.sub .nr{background:#f0f0f0;color:#555}"
+    "td.tt{width:36%}td.tt b{display:block;overflow-wrap:anywhere}td.tt small{display:block;overflow-wrap:anywhere}td.ac{width:1%;white-space:nowrap}"
+    "td.tc{width:54px;text-align:right}tr.sub td{padding-top:0}tr.r2 td{padding-top:0}"
+    "button.tgl{display:inline-block;width:48px;height:28px;border-radius:14px;background:#aaa;margin:0;padding:0;position:relative;vertical-align:middle}"
+    "button.tgl:before{content:\"\";position:absolute;left:4px;top:4px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}"
+    "button.tgl[aria-checked=true]{background:#0a7a2f}button.tgl[aria-checked=true]:before{left:24px}button.tgl[data-u]{background:#ccc}"
+    ".ctls{display:flex;flex-wrap:wrap;align-items:center;gap:2px 20px}.ctls form.sl{flex:1 1 240px;max-width:380px}"
+    "form.sl label{display:flex;align-items:center;gap:8px;font-size:13px;color:#444}form.sl span{flex:none;min-width:58px}"
+    "form.sl output{width:52px;text-align:right;flex:none;font-variant-numeric:tabular-nums}"
+    "input[type=range]{flex:1;min-width:0;padding:0;border:0;margin:0;height:28px;accent-color:#0a7a2f}input.wt{accent-color:#b36b00}"
+    ".cv{display:flex;gap:6px}.cv button{width:auto;padding:5px 10px}"
+    "table.chl details summary{font-size:13px;padding:2px 0}ul.mb{list-style:none;padding:0;margin:2px 0 4px}"
+    "ul.mb li{display:flex;gap:10px;align-items:center;font-size:13px;padding:3px 0;border-top:1px solid #f0f0f0}ul.mb li .mn{width:36%;flex:none}"
+    "ul.mb li>span:nth-child(2){flex:1}"
+    "details.box>summary{list-style:none;display:flex;align-items:center;gap:8px}details.box>summary::-webkit-details-marker{display:none}"
+    "details.box>summary h3{margin:6px 0;flex:1}details.box>summary:after{content:\"\\25BC\";font-size:12px;color:#666}"
+    "details.box[open]>summary:after{content:\"\\25B2\"}"
+    ".seg{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}.em{border-top:1px solid #eee;padding:10px 0 4px}.em h4{margin:0;font-size:15px}"
+    ".em .kp{margin:2px 0 6px;font-size:13px;color:#444}.chart{position:relative}.chart svg{display:block}"
+    ".tip{position:absolute;pointer-events:none;background:#222;color:#fff;font-size:12px;padding:3px 7px;border-radius:5px;white-space:nowrap;"
+    "transform:translate(-50%,-115%)}"
+    "@media(max-width:600px){table.chl,table.chl tbody{display:block}table.chl thead{display:none}"
+    "table.chl tr{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:2px;padding:4px 0}table.chl td{padding:1px 0;width:auto}"
+    "tr.r1 td.n{flex:0 0 30px}tr.r1 td.tt{flex:1 1 calc(100% - 100px);min-width:0;width:auto;order:1}tr.r1 td.tc{flex:none;width:auto;order:2}"
+    "tr.r1 td.st{flex:1 1 140px;min-width:0;margin-left:38px;order:3}tr.r1 td.ac{flex:none;margin-left:auto;width:auto;order:4}td.ac .act:empty{display:none}"
+    ".act{flex-direction:row;align-items:center;justify-content:flex-end;flex-wrap:wrap}.act button{width:auto}"
+    "tr.r2 td:first-child{display:none}tr.r2 td{flex:1 1 100%;padding-left:38px}.ctls form.sl{max-width:none}ul.mb li .mn{width:auto;flex:1}}"
+    "</style>";
+
+// Skrypt listy kanałów: „Lokalizuj” i kontrolki w tle (obsługa na dokumencie, bo lista jest podmieniana), filtry (zapamiętane
+// w przeglądarce) i odświeżanie listy co 10 s bez przeładowania strony (zostaje przewinięcie, filtr i rozwinięte grupy). Lista nie
+// jest podmieniana, gdy karta jest niewidoczna, trwa polecenie albo „Lokalizuj”, albo użytkownik ma fokus w liście (np. przesuwa
+// suwak). Po poleceniu lista odświeża się po 1,5 s (raport stanu z urządzenia). Po błędzie (np. restart bramki) pod listą pojawia się
+// informacja o braku połączenia, a po powrocie bramki strona wczytuje się od nowa (nowy token formularzy).
 static const char kMatterScript[] =
-    "<script>window.mb=0;(function(){var lost=0;document.addEventListener('submit',function(e){var f=e.target;"
-    "if(!f.classList||!f.classList.contains('loc'))return;e.preventDefault();"
-    "var b=f.querySelector('button'),d=new URLSearchParams(new FormData(f));d.append('js','1');b.disabled=true;b.textContent='...';mb++;"
-    "fetch('/matter',{method:'POST',body:d}).then(function(r){b.textContent=r.status==204?'Miga (10 s)':'Bez odpowiedzi';})"
+    "<script>window.mb=0;(function(){var lost=0,tm=0,F=localStorage.getItem('m2sf')||'*';function $(i){return document.getElementById(i)}"
+    "function send(f){var d=new URLSearchParams(new FormData(f));d.append('js','1');return fetch('/matter',{method:'POST',body:d});}"
+    "function note(t){var n=$('cn');if(!n){if(!t)return;n=document.createElement('p');n.id='cn';n.className='err';"
+    "var c=$('chs');c.parentNode.insertBefore(n,c.nextSibling);}n.textContent=t;n.style.display=t?'':'none';}"
+    "document.addEventListener('submit',function(e){var f=e.target;if(!f.classList)return;"
+    "if(f.classList.contains('ctl')){e.preventDefault();ctl(f);return;}"
+    "if(!f.classList.contains('loc'))return;e.preventDefault();"
+    "var b=f.querySelector('button');b.disabled=true;b.textContent='...';mb++;"
+    "send(f).then(function(r){b.textContent=r.status==204?'Miga (10 s)':'Bez odpowiedzi';})"
     ".catch(function(){b.textContent='Błąd połączenia';}).then(function(){setTimeout(function(){b.disabled=false;b.textContent='Lokalizuj';b.blur();mb--;},10000);});});"
-    "function note(t){var n=document.getElementById('cn');if(!n){n=document.createElement('p');n.id='cn';n.className='err';"
-    "var c=document.getElementById('chs');c.parentNode.insertBefore(n,c.nextSibling);}n.textContent=t;n.style.display=t?'':'none';}"
-    "setInterval(function(){var c=document.getElementById('chs'),a=document.activeElement;"
-    "if(document.visibilityState!='visible'||mb||!c||(a&&c.contains(a)))return;"
+    "function ctl(f){var b=f.querySelector('button.tgl');if(b){b.setAttribute('aria-checked',b.getAttribute('aria-checked')=='true'?'false':'true');b.removeAttribute('data-u');}"
+    "mb++;send(f).then(function(r){if(r.status!=204)throw 0;note('');}).catch(function(){note('Polecenie nie zostało przyjęte (kanał offline albo brak połączenia z bramką).');})"
+    ".then(function(){mb--;var a=document.activeElement;if(a&&f.contains(a))a.blur();clearTimeout(tm);tm=setTimeout(rf,1500);});}"
+    "function out(i){var o=i.parentNode.querySelector('output');if(o)o.textContent=i.classList.contains('wt')?Math.round(1e6/(454-Math.floor(i.value*301/100)))+' K':i.value+'%';}"
+    "document.addEventListener('input',function(e){var i=e.target;if(i.type=='range'&&i.form&&i.form.classList.contains('ctl'))out(i);});"
+    "document.addEventListener('change',function(e){var i=e.target;if(i.type=='range'&&i.form&&i.form.classList.contains('ctl'))ctl(i.form);});"
+    "document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('#flt button');if(!b)return;F=b.getAttribute('data-f');"
+    "try{localStorage.setItem('m2sf',F)}catch(x){}af();b.blur();});"
+    "function af(){var c=$('chs');if(!c)return;var fl=$('flt'),n=0;if(fl&&!fl.querySelector('[data-f=\"'+F+'\"]'))F='*';"
+    "c.querySelectorAll('.cd').forEach(function(d){var s=F=='*'||(F=='o'?d.classList.contains('o2'):d.getAttribute('data-k')==F);d.hidden=!s;if(s)n++;});"
+    "if(fl)fl.querySelectorAll('button').forEach(function(b){var on=b.getAttribute('data-f')==F;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);});"
+    "var fe=$('fe');if(fe)fe.hidden=n>0;}"
+    "function rf(){var c=$('chs'),a=document.activeElement;if(document.visibilityState!='visible'||mb||!c||(a&&c.contains(a)))return;"
     "fetch('/matter?t=1').then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){if(lost){location.reload();return}"
-    "if(mb)return;var t=document.createElement('div');t.innerHTML=h;"
-    "var n=t.querySelector('#chs'),f=t.querySelector('#ft'),o=document.getElementById('ft');if(n)c.replaceWith(n);if(f&&o)o.replaceWith(f);})"
-    ".catch(function(){lost=1;note('Brak połączenia z bramką (restart albo zanik sieci). Stany poniżej mogą być nieaktualne; ponawiam co 10 s.');});},10000);"
+    "if(mb)return;a=document.activeElement;if(a&&c.contains(a))return;var t=document.createElement('div');t.innerHTML=h;var op=[];"
+    "c.querySelectorAll('details[open]').forEach(function(d){op.push(d.id)});"
+    "var n=t.querySelector('#chs'),f=t.querySelector('#ft'),o=$('ft');if(n){c.replaceWith(n);op.forEach(function(i){var d=$(i);if(d)d.open=true});af();}"
+    "if(f&&o)o.replaceWith(f);})"
+    ".catch(function(){lost=1;note('Brak połączenia z bramką (restart albo zanik sieci). Stany poniżej mogą być nieaktualne; ponawiam co 10 s.');});}"
+    "af();setInterval(rf,10000);"
+    "})();</script>";
+
+// Wykresy zużycia energii (dane z /energia.json, odświeżane co minutę): średnia moc z 24 h (linia), energia w kolejnych godzinach
+// (ostatnie 24 h) albo dniach (słupki). Czas przedziałów liczy przeglądarka z czasu pracy bramki, więc działa także bez zegara bramki.
+// Najechanie (albo dotknięcie) wykresu pokazuje wartość przedziału.
+static const char kEnergyScript[] =
+    "<script>(function(){var E=document.getElementById('ens'),V=localStorage.getItem('m2sv')||'p',J=null;"
+    "function fx(v,d){return v.toFixed(d).replace('.',',')}function z(n){return('0'+n).slice(-2)}"
+    "function hm(t){var d=new Date(t*1000);return z(d.getHours())+':'+z(d.getMinutes())}"
+    "function dm(t){var d=new Date(t*1000);return d.getDate()+'.'+z(d.getMonth()+1)}"
+    "function wd(t){return['nd','pn','wt','śr','cz','pt','sb'][new Date(t*1000).getDay()]}"
+    // st = krok osi: liczba miejsc po przecinku wystarczająca, żeby etykiety osi się różniły (0,25 W, a nie 0,3 W).
+    "function dg(v,st){return st?(st<0.1?2:st<1?(st*10%1?2:1):st%1?1:0):(v<10?1:0)}"
+    "function W(v,st){return(st?st>=250:v>=1000)?fx(v/1000,dg(v/1000,st&&st/1000))+' kW':fx(v,dg(v,st))+' W'}"
+    "function Wh(v,st){return(st?st>=250:v>=1000)?fx(v/1000,st?dg(v/1000,st/1000):v>=10000?1:2)+' kWh':fx(v,dg(v,st))+' Wh'}"
+    "function nice(m){if(!(m>0))return 1;var p=Math.pow(10,Math.floor(Math.log(m)/Math.LN10)),r=m/p;return(r<=1?1:r<=2?2:r<=2.5?2.5:r<=5?5:10)*p}"
+    // Przedziały: {t: początek, e: koniec, v: wartość albo null}.
+    "function slots(st,val,div,now){var a=[];for(var i=0;i<st.length;i++){var t=now-(J.up-st[i]),e=i+1<st.length?now-(J.up-st[i+1]):now;"
+    "a.push({t:t,e:e,v:val[i]==null?null:val[i]/div})}return a}"
+    "function days(h){var m={},a=[];h.forEach(function(p){var d=new Date(p.t*1000);d.setHours(0,0,0,0);var k=d.getTime()/1000;"
+    "if(!m[k]){m[k]={t:k,e:k+86400,v:null};a.push(m[k])}if(p.v!=null)m[k].v=(m[k].v||0)+p.v});return a.slice(-7)}"
+    "function draw(box,P,bar,fmt,lab,tip){box.innerHTML='';var w=box.clientWidth||600,H=170,L=52,R=8,T=10,B=24,iw=w-L-R,ih=H-T-B;"
+    "if(!P.length||!P.some(function(p){return p.v!=null})){box.innerHTML='<p class=muted>Brak danych w tym okresie.</p>';return}"
+    "var mx=0;P.forEach(function(p){if(p.v>mx)mx=p.v});var top=nice(mx*1.08),t0=P[0].t,t1=P[P.length-1].e;"
+    "function sx(t){return L+(t-t0)/(t1-t0||1)*iw}function sy(v){return T+ih-v/top*ih}"
+    "var s='<svg width='+w+' height='+H+' role=img aria-label=\"'+lab+'\">',g,x,y;"
+    "for(g=0;g<=4;g++){y=sy(top*g/4);s+='<line x1='+L+' x2='+(w-R)+' y1='+y+' y2='+y+' stroke='+(g?'#ececec':'#bbb')+' />'"
+    "+'<text x='+(L-6)+' y='+(y+4)+' text-anchor=end font-size=11 fill=#666>'+fmt(top*g/4,top/4)+'</text>'}"
+    "if(bar&&P.length<=8){P.forEach(function(p){s+='<text x='+(sx(p.t)+sx(p.e))/2+' y='+(H-6)+' text-anchor=middle font-size=11 fill=#666>'+wd(p.t)+' '+dm(p.t)+'</text>'})}"
+    "else{var sp=t1-t0,st=sp>30*3600?6:sp>12*3600?3:sp>4*3600?1:0.5,d=new Date(t0*1000);d.setMinutes(0,0,0);"
+    "for(var k=d.getTime()/1000;k<=t1;k+=1800){var hd=new Date(k*1000),q=hd.getHours()+hd.getMinutes()/60;if(k<t0||q%st)continue;x=sx(k);"
+    "if(x<L+14||x>w-R-14)continue;s+='<line x1='+x+' x2='+x+' y1='+(T+ih)+' y2='+(T+ih+4)+' stroke=#bbb />'"
+    "+'<text x='+x+' y='+(H-6)+' text-anchor=middle font-size=11 fill=#666>'+hm(k)+'</text>'}}"
+    "if(bar){P.forEach(function(p){if(p.v==null||p.v<=0)return;var a=sx(p.t)+1,b=sx(p.e)-1,bw=Math.max(1,b-a),yy=sy(p.v),r=Math.min(4,bw/2,T+ih-yy);"
+    "s+='<path fill=#257de0 d=\"M'+a+' '+(T+ih)+'V'+(yy+r)+'Q'+a+' '+yy+' '+(a+r)+' '+yy+'H'+(a+bw-r)+'Q'+(a+bw)+' '+yy+' '+(a+bw)+' '+(yy+r)+'V'+(T+ih)+'Z\"/>'})}"
+    "else{var ln='',ar='',dots='',seg=[];P.forEach(function(p,i){if(p.v==null){seg=[];return}x=(sx(p.t)+sx(p.e))/2;y=sy(p.v);"
+    "if(!seg.length){ln+='M'+x+' '+y;ar+='M'+x+' '+(T+ih)+'L'+x+' '+y}else{ln+='L'+x+' '+y;ar+='L'+x+' '+y}seg.push(x);"
+    "var nx=P[i+1];if(!nx||nx.v==null){ar+='L'+x+' '+(T+ih)+'Z';if(seg.length==1)dots+='<circle cx='+x+' cy='+y+' r=3 fill=#257de0 />'}});"
+    "s+='<path d=\"'+ar+'\" fill=#257de0 fill-opacity=.12 /><path d=\"'+ln+'\" fill=none stroke=#257de0 stroke-width=2 stroke-linejoin=round />'+dots}"
+    "s+='<line class=cx y1='+T+' y2='+(T+ih)+' stroke=#999 stroke-dasharray=3,3 visibility=hidden /><circle class=cd2 r=4 fill=#257de0 stroke=#fff stroke-width=2 visibility=hidden />'"
+    "+'</svg><div class=tip hidden></div>';box.innerHTML=s;"
+    "var sv=box.querySelector('svg'),tp=box.querySelector('.tip'),cx=sv.querySelector('.cx'),cc=sv.querySelector('.cd2');"
+    "function mv(ev){var r=sv.getBoundingClientRect(),px=(ev.touches?ev.touches[0].clientX:ev.clientX)-r.left,t=t0+(px-L)/iw*(t1-t0),p=null;"
+    "P.forEach(function(q){if(t>=q.t&&t<q.e)p=q});if(!p){hide();return}x=(sx(p.t)+sx(p.e))/2;y=p.v==null?T+ih:sy(p.v);"
+    "cx.setAttribute('x1',x);cx.setAttribute('x2',x);cx.setAttribute('visibility','visible');"
+    "if(p.v!=null&&!bar){cc.setAttribute('cx',x);cc.setAttribute('cy',y);cc.setAttribute('visibility','visible')}else cc.setAttribute('visibility','hidden');"
+    "tp.hidden=false;tp.textContent=tip(p);tp.style.left=Math.max(60,Math.min(w-60,x))+'px';tp.style.top=Math.max(y,24)+'px'}"
+    "function hide(){tp.hidden=true;cx.setAttribute('visibility','hidden');cc.setAttribute('visibility','hidden')}"
+    "sv.addEventListener('mousemove',mv);sv.addEventListener('touchstart',mv,{passive:true});sv.addEventListener('touchmove',mv,{passive:true});"
+    "sv.addEventListener('mouseleave',hide)}"
+    "function render(){document.querySelectorAll('#eseg button').forEach(function(b){var on=b.getAttribute('data-v')==V;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});"
+    "if(!J){return}if(!J.m.length){E.innerHTML='<p class=muted>Brak liczników energii.</p>';return}"
+    "var now=J.t||Date.now()/1000,today=new Date();today.setHours(0,0,0,0);today=today.getTime()/1000;"
+    "if(E.children.length!=J.m.length){E.innerHTML='';J.m.forEach(function(m){var d=document.createElement('div');d.className='em';d.id='e'+m.ch;"
+    "d.innerHTML='<h4></h4><p class=kp></p><div class=chart></div>';E.appendChild(d)})}"
+    "J.m.forEach(function(m,i){var d=E.children[i];d.id='e'+m.ch;var P=slots(J.pt,m.p,10,now),Hh=slots(J.et,m.e,10,now),td=0,hd=0;"
+    "Hh.forEach(function(p){if(p.v!=null&&p.t>=today){td+=p.v;hd=1}});"
+    "d.querySelector('h4').textContent=(m.n||'Licznik energii')+' · kanał '+m.ch;"
+    "d.querySelector('.kp').innerHTML='Teraz <b>'+(m.w==null?'–':W(m.w/10))+'</b> · dziś <b>'+(hd?Wh(td):'–')+'</b> · licznik urządzenia <b>'+(m.wh==null?'–':Wh(m.wh))+'</b>';"
+    "var c=d.querySelector('.chart');"
+    "if(V=='p')draw(c,P,0,W,'Średnia moc co 5 minut, ostatnie 24 godziny',function(p){return hm(p.t)+'–'+hm(p.e)+' · '+(p.v==null?'brak danych':W(p.v))});"
+    "else if(V=='h')draw(c,Hh.slice(-24),1,Wh,'Energia w kolejnych godzinach, ostatnie 24 godziny',function(p){return hm(p.t)+'–'+hm(p.e)+' · '+(p.v==null?'brak danych':Wh(p.v))});"
+    "else draw(c,days(Hh),1,Wh,'Energia w kolejnych dniach',function(p){return wd(p.t)+' '+dm(p.t)+' · '+(p.v==null?'brak danych':Wh(p.v))})})}"
+    "function load(){if(document.visibilityState!='visible')return;fetch('/energia.json').then(function(r){if(!r.ok)throw 0;return r.json()})"
+    ".then(function(j){J=j;render()}).catch(function(){if(!J)E.innerHTML='<p class=err>Nie udało się pobrać historii zużycia.</p>'})}"
+    "document.getElementById('eseg').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;V=b.getAttribute('data-v');"
+    "try{localStorage.setItem('m2sv',V)}catch(x){}render()});"
+    "var rt=0;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(render,200)});"
+    "document.addEventListener('visibilitychange',load);load();setInterval(load,60000);"
     "})();</script>";
 
 // Formularz parowania: grupy tylko dla żarówek (i tylko pasującego rodzaju), sprawdzenie i ujednolicenie kodu przed wysłaniem.
@@ -519,69 +638,205 @@ static uint64_t query_node(httpd_req_t* req, const char* key) {
   return strtoull(v, nullptr, 10);
 }
 
-// Lista kanałów (podsumowanie + tabela) w elemencie #chs. Skrypt strony pobiera ją co 10 s osobno (/matter?t=1) i podmienia
-// w miejscu, bez przeładowania strony.
-static void send_channel_list(httpd_req_t* req) {
-  // Podsumowanie nad tabelą: liczba kanałów i ile z nich nie odpowiada.
-  int offline = 0;
-  for (int i = 0; i < registry_count(); i++) {
-    static char desc[128];
-    entry_describe(i, desc, sizeof(desc));
-    if (state_level(desc) == 2) offline++;
+// Kategoria karty kanału dla filtrów listy: l światła, s gniazdka i przekaźniki, c rolety, z czujniki, v kanały wirtualne.
+static char card_kind(const Entry* e) {
+  if (is_virtual_kind(e->kind)) return 'v';
+  switch (e->kind) {
+    case kKindLight: case kKindRgbLight: case kKindLightGroup: case kKindRgbLightGroup: return 'l';
+    case kKindRelay: case kKindMeter: return 's';
+    case kKindCover: case kKindCoverRelays: return 'c';
+    default: return 'z';
   }
-  static char sum[160];  // bufor statyczny: mały stos serwera WWW
-  if (offline > 0)
-    snprintf(sum, sizeof(sum), "<div id=chs><p class=sum>Kanały: %d · <b class=off>offline: %d</b></p>", registry_count(), offline);
-  else
-    snprintf(sum, sizeof(sum), "<div id=chs><p class=sum>Kanały: %d · wszystkie online</p>", registry_count());
-  send(req, registry_count() > 0 ? sum : "<div id=chs>");
-  send(req, "<table class=ch><tr class=h><th>Nr</th><th>Urządzenie</th><th>Stan</th><th></th></tr>");
+}
+
+// Licznik energii gniazdka pokazywany w karcie jego przekaźnika (kanał zaraz po przekaźniku, ten sam węzeł).
+static bool folded_meter(int i) {
+  const Entry* e = registry_get(i);
+  const Entry* p = i > 0 ? registry_get(i - 1) : nullptr;
+  return e && p && e->kind == kKindMeter && p->kind == kKindRelay && p->node == e->node && !(e->flags & kEntryDetached) &&
+         !(p->flags & kEntryDetached);
+}
+
+// Początek formularza kontrolki: skrypt strony wysyła go w tle (pole js=1, odpowiedź 204); bez skryptu działa zwykły POST.
+static void send_ctl_form(httpd_req_t* req, int ch, int cmd, const char* cls) {
+  static char b[200];
+  snprintf(b, sizeof(b), "<form method=post class=\"ctl %s\">", cls);
+  send(req, b);
+  send_csrf(req);
+  snprintf(b, sizeof(b), "<input type=hidden name=action value=ctl><input type=hidden name=ch value=%d><input type=hidden name=cmd value=%d>", ch, cmd);
+  send(req, b);
+}
+
+// Suwak (jasność albo biel); value < 0: brak danych (suwak w połowie, bez liczby).
+static void send_slider(httpd_req_t* req, int ch, int cmd, const char* label, int value, bool enabled) {
+  static char b[300];
+  const bool white = cmd == kPanelWhite;
+  const int v = value < 0 ? 50 : value;
+  char shown[16] = "–";
+  if (value >= 0) {
+    if (white) snprintf(shown, sizeof(shown), "%d K", 1000000 / (454 - v * 301 / 100));
+    else snprintf(shown, sizeof(shown), "%d%%", v);
+  }
+  send_ctl_form(req, ch, cmd, "sl");
+  snprintf(b, sizeof(b), "<label><span>%s</span><input type=range name=v min=%d max=100 value=%d%s%s aria-label=\"%s, kanał %d\"><output>%s</output></label></form>",
+           label, white ? 0 : 1, v, white ? " class=wt" : "", enabled ? "" : " disabled", label, ch, shown);
+  send(req, b);
+}
+
+// Kontrolki kanału: przełącznik w ostatniej kolumnie (head = true) albo suwaki i przyciski rolety w wierszu pod kanałem.
+static void send_controls(httpd_req_t* req, int ch, bool head, bool online) {
+  ControlState st;
+  const int cls = channel_control_class(ch);
+  if (!channel_control_state(ch, &st)) return;
+  static char b[200];
+  if (head) {
+    if (cls == kCtlCover) return;
+    send_ctl_form(req, ch, kPanelToggle, "tg");
+    snprintf(b, sizeof(b), "<button class=tgl role=switch aria-checked=%s aria-label=\"Włącz albo wyłącz kanał %d\"%s></button></form>",
+             st.on < 0 ? "false data-u=1" : (st.on ? "true" : "false"), ch, online ? "" : " disabled");
+    send(req, b);
+    return;
+  }
+  if (cls == kCtlDimmer || cls == kCtlLight) send_slider(req, ch, kPanelLevel, "Jasność", st.level, online);
+  if (cls == kCtlLight && (st.white >= 0 || st.level < 0)) send_slider(req, ch, kPanelWhite, "Biel", st.white, online);
+  if (cls == kCtlCover) {
+    static const struct { int cmd; const char* label; } kCover[] = {{kPanelOpen, "&#9650; Otwórz"}, {kPanelStop, "&#9632; Stop"}, {kPanelClose, "&#9660; Zamknij"}};
+    send(req, "<div class=cv>");
+    for (const auto& c : kCover) {
+      send_ctl_form(req, ch, c.cmd, "cb");
+      snprintf(b, sizeof(b), "<button class=s%s>%s</button></form>", online ? "" : " disabled", c.label);
+      send(req, b);
+    }
+    send(req, "</div>");
+    if (st.can_position) send_slider(req, ch, kPanelPosition, "Zamknięcie", st.position, online);
+  }
+}
+
+// Lista kanałów (filtry + tabela) w elemencie #chs. Skrypt strony pobiera ją co 10 s osobno (/matter?t=1) i podmienia w miejscu, bez
+// przeładowania strony. Licznik energii gniazdka jest wciętym wierszem pod jego przekaźnikiem (ze swoim numerem kanału SUPLA).
+static void send_channel_list(httpd_req_t* req) {
+  static char desc[128], b[400], title[48], details[160];  // statyczne: mały stos serwera WWW
+  int offline = 0, count[5] = {};
+  static const char kKinds[] = "lsczv";
   for (int i = 0; i < registry_count(); i++) {
+    entry_describe(i, desc, sizeof(desc));
+    if (folded_meter(i)) continue;
+    if (state_level(desc) == 2) offline++;
+    const char* k = strchr(kKinds, card_kind(registry_get(i)));
+    if (k) count[k - kKinds]++;
+  }
+  send(req, "<div id=chs>");
+  if (registry_count() == 0) {
+    send(req, "<p>Brak kanałów. Sparuj pierwsze urządzenie poniżej.</p></div>");
+    return;
+  }
+  // Filtry: tylko kategorie, które występują; „Offline” tylko, gdy coś nie odpowiada.
+  static const char* const kLabels[] = {"Światła", "Gniazdka i przekaźniki", "Rolety", "Czujniki", "Wirtualne"};
+  int total = 0;
+  for (int k = 0; k < 5; k++) total += count[k];
+  snprintf(b, sizeof(b), "<div class=flt id=flt role=group aria-label=\"Filtr kanałów\"><button type=button data-f=*>Wszystkie<span>%d</span></button>", total);
+  send(req, b);
+  for (int k = 0; k < 5; k++) {
+    if (count[k] == 0) continue;
+    snprintf(b, sizeof(b), "<button type=button data-f=%c>%s<span>%d</span></button>", kKinds[k], kLabels[k], count[k]);
+    send(req, b);
+  }
+  if (offline > 0) {
+    snprintf(b, sizeof(b), "<button type=button data-f=o class=fo>Offline<span>%d</span></button>", offline);
+    send(req, b);
+  }
+  send(req, "</div><table class=chl><thead><tr><th>Nr</th><th>Kanał</th><th>Stan</th><th></th><th></th></tr></thead>");
+  for (int i = 0; i < registry_count(); i++) {
+    if (folded_meter(i)) continue;
     const Entry* e = registry_get(i);
-    static char row[320], desc[128], title[48], details[160];  // statyczne: mały stos serwera WWW
     entry_describe(i, desc, sizeof(desc));
     const int level = state_level(desc);
+    const bool detached = (e->flags & kEntryDetached) != 0;
     const bool is_group = e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup;
-    // licznik gniazdka pod jego przekaźnikiem, jak w wersji na Linuksa
-    const bool sub = !is_group && e->kind == kKindMeter && i > 0 && registry_get(i - 1)->node == e->node;
     if (is_group) {
       const unsigned n = (unsigned)entry_member_count(i);
       snprintf(title, sizeof(title), "grupa świateł %u", (unsigned)e->endpoint + 1);
       snprintf(details, sizeof(details), "%s, %u %s", e->kind == kKindRgbLightGroup ? "RGB" : "biel", n, bulbs_word(n));
     } else if (is_virtual_kind(e->kind)) {
       snprintf(title, sizeof(title), "%s", kind_name(e->kind));
-      snprintf(details, sizeof(details), "bez urządzenia; stan ustawia SUPLA, pilot albo reguła");
+      snprintf(details, sizeof(details), "bez urządzenia");
     } else {
       snprintf(title, sizeof(title), "%s", kind_name(e->kind));
       snprintf(details, sizeof(details), "węzeł %llu, ep %u%s", (unsigned long long)e->node, (unsigned)e->endpoint, fallback_note(e->node));
     }
-    snprintf(row, sizeof(row), "<tr%s><td>%d</td>", sub ? " class=sub" : "", i);
-    send(req, row);
-    send_channel_cell(req, i, sub ? "&#8627; " : "", title, details);
-    send_state(req, desc, entry_color(i), level);
-    send(req, "<td><div class=act>");
-    if (controllable(e) && !(e->flags & kEntryDetached)) send_locate(req, i, -1, level != 2);
-    if ((e->kind == kKindLight || e->kind == kKindRgbLight) && !(e->flags & kEntryDetached) && group_count() < kMaxGroups) send_to_group(req, i);
-    send(req, "</div></td></tr>");
-    if (!is_group) continue;
-    for (int m = 0; m < entry_member_count(i); m++) {
-      uint64_t mn = 0;
-      uint16_t me = 0;
-      int32_t color = -1;
-      static char md[128];
-      if (!entry_member_info(i, m, &mn, &me, md, sizeof(md), &color)) break;
-      const int ml = state_level(md);
-      snprintf(row, sizeof(row), "<tr class=sub><td></td><td>&#8627; żarówka<br><small>węzeł %llu, ep %u%s</small></td>", (unsigned long long)mn, (unsigned)me,
-               fallback_note(mn));
-      send(req, row);
-      send_state(req, md, color, ml);
-      send(req, "<td><div class=act>");
-      send_locate(req, i, m, ml != 2);
+    // Jeden kanał = jedna grupa wierszy (tbody): filtr ukrywa ją w całości.
+    snprintf(b, sizeof(b), "<tbody class=\"cd o%d\" data-k=%c id=c%d><tr class=r1><td class=n><span class=nr title=\"kanał SUPLA %d\">%d</span></td><td class=tt>",
+             level, card_kind(e), i, i, i);
+    send(req, b);
+    const char* name = channel_name(i);
+    if (name[0]) {
+      send(req, "<b>");
+      send_escaped(req, name);
+      send(req, "</b><small>");
+      send(req, title);
+      send(req, ", ");
+    } else {
+      send(req, "<b>");
+      send(req, title);
+      send(req, "</b><small>");
+    }
+    send(req, details);
+    send_devinfo_inline(req, e->node, is_group || is_virtual_kind(e->kind));
+    send(req, level == 2 ? "</small></td><td class=\"st off\">" : (level == 1 ? "</small></td><td class=\"st warn\">" : "</small></td><td class=st>"));
+    if (level != 2) send_swatch(req, entry_color(i));
+    send_escaped(req, desc);
+    send(req, "</td><td class=ac><div class=act>");
+    const bool locate = controllable(e) && !detached;
+    const bool togroup = (e->kind == kKindLight || e->kind == kKindRgbLight) && !detached && group_count() < kMaxGroups;
+    if (locate) send_locate(req, i, -1, level != 2);
+    if (togroup) send_to_group(req, i);
+    if (e->kind == kKindMeter && !detached) {
+      snprintf(b, sizeof(b), "<a href=\"#e%d\" class=\"s s2\">Wykres</a>", i);
+      send(req, b);
+    }
+    send(req, "</div></td><td class=tc>");
+    if (!detached) send_controls(req, i, true, level != 2);
+    send(req, "</td></tr>");
+    // Suwaki i przyciski rolety w wierszu pod kanałem.
+    const int cls = detached ? kCtlNone : channel_control_class(i);
+    if (cls == kCtlDimmer || cls == kCtlLight || cls == kCtlCover) {
+      send(req, "<tr class=r2><td></td><td colspan=4><div class=ctls>");
+      send_controls(req, i, false, level != 2);
       send(req, "</div></td></tr>");
     }
+    // Licznik energii gniazdka (kanał i+1) jako wcięty wiersz pod przekaźnikiem.
+    if (i + 1 < registry_count() && folded_meter(i + 1)) {
+      entry_describe(i + 1, desc, sizeof(desc));
+      const int ml = state_level(desc);
+      snprintf(b, sizeof(b), "<tr class=\"r1 sub\"><td class=n><span class=nr title=\"kanał SUPLA %d\">%d</span></td><td class=tt><small>&#8627; licznik energii</small></td>"
+               "<td class=\"st%s\">", i + 1, i + 1, ml == 2 ? " off" : "");
+      send(req, b);
+      send_escaped(req, desc);
+      snprintf(b, sizeof(b), "</td><td class=ac><div class=act><a href=\"#e%d\" class=\"s s2\">Wykres</a></div></td><td class=tc></td></tr>", i + 1);
+      send(req, b);
+    }
+    if (is_group) {
+      snprintf(b, sizeof(b), "<tr class=r2><td></td><td colspan=4><details id=g%d><summary>Żarówki w grupie (%d)</summary><ul class=mb>", i, entry_member_count(i));
+      send(req, b);
+      for (int m = 0; m < entry_member_count(i); m++) {
+        uint64_t mn = 0;
+        uint16_t me = 0;
+        int32_t color = -1;
+        if (!entry_member_info(i, m, &mn, &me, desc, sizeof(desc), &color)) break;
+        const int ml = state_level(desc);
+        snprintf(b, sizeof(b), "<li><span class=mn>węzeł %llu, ep %u%s</span><span class=\"%s\">", (unsigned long long)mn, (unsigned)me, fallback_note(mn), ml == 2 ? "off" : "");
+        send(req, b);
+        if (ml != 2) send_swatch(req, color);
+        send_escaped(req, desc);
+        send(req, "</span>");
+        send_locate(req, i, m, ml != 2);
+        send(req, "</li>");
+      }
+      send(req, "</ul></details></td></tr>");
+    }
+    send(req, "</tbody>");
   }
-  if (registry_count() == 0) send(req, "<tr><td colspan=4>Brak kanałów. Sparuj pierwsze urządzenie poniżej.</td></tr>");
-  send(req, "</table></div>");
+  send(req, "</table><p class=\"muted none\" id=fe hidden>Żaden kanał nie pasuje do filtra.</p></div>");
 }
 
 static void send_matter_foot(httpd_req_t* req, bool thread) {
@@ -605,6 +860,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
     return httpd_resp_sendstr_chunk(req, nullptr);
   }
   send_page_start(req, "urządzenia", "/matter", st.state == PairState::Running ? "<meta http-equiv=refresh content=3>" : nullptr);
+  send(req, kMatterCss);
 
   if (update_available()) {
     char banner[200];
@@ -639,16 +895,28 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
 
   send(req, "<div class=box><h3>Kanały SUPLA</h3>");
   send_channel_list(req);
-  send(req, "<p class=muted>Kolejność kanałów jest trwała (SUPLA): kanały można tylko dopisywać. Stany odświeżają się same co 10 s. "
-            "Nazwy kanałów i przypisanie żarówek do grup: <a href=\"/zaawansowane\">Zaawansowane</a>.</p></div>");
+  send(req, "<p class=muted>Przełącznikiem, suwakami i przyciskami rolet sterujesz kanałem tak jak z aplikacji SUPLA (polecenie idzie "
+            "prosto do urządzenia, także bez połączenia z serwerem SUPLA). Stany odświeżają się same co 10 s. Numer w kółku to numer kanału "
+            "SUPLA; kolejność kanałów jest trwała. Nazwy kanałów i przypisanie żarówek do grup: <a href=\"/zaawansowane\">Zaawansowane</a>.</p></div>");
 
-  send(req, "<div class=box><h3>Parowanie urządzenia Matter</h3>");
+  if (energy_has_meters()) {
+    send(req, "<div class=box id=en><h3>Zużycie energii</h3><div class=seg id=eseg role=group aria-label=\"Rodzaj wykresu\">"
+              "<button type=button data-v=p>Moc (24 h)</button><button type=button data-v=h>Energia na godzinę (24 h)</button>"
+              "<button type=button data-v=d>Energia na dzień (7 dni)</button></div><div id=ens><p class=muted>Wczytuję historię...</p></div>"
+              "<p class=muted>Historia jest liczona w bramce od jej ostatniego startu (moc: średnia co 5 minut z ostatnich 24 godzin, energia: "
+              "kolejne godziny z ostatnich 7 dni) i znika po restarcie. Pełną historię zapisuje SUPLA Cloud.</p></div>");
+  }
+
+  // Parowanie zwinięte, gdy są już kanały i nic się nie dzieje; rozwinięte przy pierwszym urządzeniu, w trakcie, po błędzie i przy zamianie.
+  const bool pair_open = registry_count() == 0 || st.state == PairState::Running || st.state == PairState::Failed || query_node(req, "replace") != 0;
+  send(req, pair_open ? "<details class=box id=pair open>" : "<details class=box id=pair>");
+  send(req, "<summary><h3>Sparuj nowe urządzenie Matter</h3></summary>");
   if (st.state == PairState::Running) {
     send(req, "<p class=muted>Formularz wróci po zakończeniu parowania.</p><form method=post>");
     send_csrf(req);
-    send(req, "<input type=hidden name=action value=paircancel><button>Przerwij parowanie</button></form></div>");
+    send(req, "<input type=hidden name=action value=paircancel><button>Przerwij parowanie</button></form></details>");
   } else if (!thread) {
-    send(req, "<p class=muted>Parowanie wymaga sieci Thread (przycisk wyżej).</p></div>");
+    send(req, "<p class=muted>Parowanie wymaga sieci Thread (przycisk wyżej).</p></details>");
   } else {
     // Zamiana urządzenia (z zakładki Zaawansowane): nowe urządzenie przejmuje kanały starego węzła.
     static char places[400];
@@ -706,7 +974,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
                 "<p class=muted>Nazwa kanału w panelu i jego nazwa początkowa w SUPLA (bez nazwy: model urządzenia z rodzajem kanału). Przy kilku "
                 "kanałach kolejne dostają dopisek z rodzajem, np. „Lampa salon - licznik”. Pilot dostaje tę nazwę w zakładce Akcje.</p></div>");
     if (replacing) {
-      send(req, "<button id=pb>Paruj i zamień</button></form></div><script src=\"/jsqr.js\"></script>");
+      send(req, "<button id=pb>Paruj i zamień</button></form></details><script src=\"/jsqr.js\"></script>");
     } else {
       send(req, "<button id=pb>Paruj</button></form>"
                 "<details><summary>Nowa grupa świateł</summary><p class=muted>Grupa to jeden kanał SUPLA dla wielu żarówek tego samego rodzaju "
@@ -714,7 +982,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
                 "po restarcie bramki, który następuje po sparowaniu.</p><form method=post>");
       send_csrf(req);
       send(req, "<input type=hidden name=action value=newgroup><p>Rodzaj<select name=kind><option value=light>żarówki z regulacją bieli</option>"
-                "<option value=rgb>żarówki kolorowe RGB</option></select></p><button>Utwórz grupę</button></form></details></div>"
+                "<option value=rgb>żarówki kolorowe RGB</option></select></p><button>Utwórz grupę</button></form></details></details>"
                 "<script src=\"/jsqr.js\"></script>");
     }
     send(req, kPairScript);
@@ -722,7 +990,17 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
 
   send_matter_foot(req, thread);
   send(req, kMatterScript);
+  if (energy_has_meters()) send(req, kEnergyScript);
   send(req, "</main></body></html>");
+  return httpd_resp_sendstr_chunk(req, nullptr);
+}
+
+// Historia zużycia energii do wykresów strony /matter (m2s_energy).
+static void energy_out(void* ctx, const char* text) { send(static_cast<httpd_req_t*>(ctx), text); }
+static esp_err_t energy_json_get(httpd_req_t* req, void*) {
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  energy_json(energy_out, req);
   return httpd_resp_sendstr_chunk(req, nullptr);
 }
 
@@ -764,6 +1042,18 @@ static esp_err_t matter_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
       httpd_resp_set_status(req, sent ? "204 No Content" : "409 Conflict");
       return httpd_resp_send(req, nullptr, 0);
     }
+  } else if (strcmp(action, "ctl") == 0) {
+    char ch[8] = {}, cmd[8] = {}, v[8] = {}, js[4] = {};
+    post.getValue("ch", ch, sizeof(ch));
+    post.getValue("cmd", cmd, sizeof(cmd));
+    post.getValue("v", v, sizeof(v));
+    post.getValue("js", js, sizeof(js));
+    const bool sent = ch[0] && channel_request(atoi(ch), static_cast<uint8_t>(atoi(cmd)), atoi(v));
+    if (js[0]) {
+      httpd_resp_set_status(req, sent ? "204 No Content" : "409 Conflict");
+      return httpd_resp_send(req, nullptr, 0);
+    }
+    if (!sent) snprintf(g_web_msg, sizeof(g_web_msg), "Nie wysłano polecenia do kanału %d (kanał offline albo nie przyjmuje takiego polecenia).", atoi(ch));
   } else if (strcmp(action, "togroup") == 0) {
     char ch[8] = {};
     post.getValue("ch", ch, sizeof(ch));
@@ -3895,6 +4185,7 @@ static Supla::EspIdfWebServer::CustomPage g_page_dev_dump;
 static Supla::EspIdfWebServer::CustomPage g_page_dev_coredump;
 static Supla::EspIdfWebServer::CustomPage g_page_backup;
 static Supla::EspIdfWebServer::CustomPage g_page_backup_file;
+static Supla::EspIdfWebServer::CustomPage g_page_energy_json;
 
 void web_register(Supla::EspIdfWebServer* server) {
   g_server = server;
@@ -3963,6 +4254,9 @@ void web_register(Supla::EspIdfWebServer* server) {
   g_page_backup_file.uri = "/kopia.m2s";
   g_page_backup_file.getHandler = backup_file_get;
   if (!server->registerCustomPage(&g_page_backup_file)) ESP_LOGW(TAG, "nie zarejestrowano /kopia.m2s");
+  g_page_energy_json.uri = "/energia.json";
+  g_page_energy_json.getHandler = energy_json_get;
+  if (!server->registerCustomPage(&g_page_energy_json)) ESP_LOGW(TAG, "nie zarejestrowano /energia.json");
   if (!server->registerCustomPage(&g_page_advanced)) ESP_LOGW(TAG, "nie zarejestrowano /zaawansowane");
   if (!server->registerCustomPage(&g_page_haslo)) ESP_LOGW(TAG, "nie zarejestrowano /haslo");
   if (!server->registerCustomPage(&g_page_jsqr)) ESP_LOGW(TAG, "nie zarejestrowano /jsqr.js");
