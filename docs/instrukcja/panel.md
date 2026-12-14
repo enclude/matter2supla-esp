@@ -23,7 +23,7 @@ Tę samą sieć `Matter2Supla-XXXX` bramka wystawia też w trybie ratunkowym, gd
 
 ### Zrzuty ekranu
 
-Nazwy kanałów, dane sieci i konta oraz adresy na zrzutach są przykładowe albo zamaskowane.
+Dane sieci i konta oraz adresy na zrzutach są przykładowe albo zamaskowane; nazwy kanałów pochodzą z bramki testowej.
 
 Strona główna (`/`): stan bramki, ustawienia Wi-Fi, SUPLA i MQTT oraz odnośniki do pozostałych stron:
 

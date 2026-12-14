@@ -3,7 +3,7 @@
 ## Z panelu (zalecane)
 
 1. Zresetuj urządzenie do trybu parowania (poniżej).
-2. W panelu `/matter` zrób zdjęcie kodu QR („Zrób zdjęcie”) albo wybierz je z galerii (albo wpisz kod `MT:...` lub 11 cyfr z naklejki, bez myślników), typ zostaw na „Rozpoznaj automatycznie”. Pole „Nazwa” możesz zostawić puste (niżej). Kliknij Paruj.
+2. W panelu `/matter` rozwiń sekcję „Sparuj nowe urządzenie Matter” (na bramce bez urządzeń jest już rozwinięta), zrób zdjęcie kodu QR („Zrób zdjęcie”) albo wybierz je z galerii (albo wpisz kod `MT:...` lub 11 cyfr z naklejki, bez myślników), typ zostaw na „Rozpoznaj automatycznie”. Pole „Nazwa” możesz zostawić puste (niżej). Kliknij Paruj.
 3. Parowanie trwa do 2 minut, potem bramka rozpoznaje typ, dodaje kanały, odczytuje markę i model (najwyżej 20 s) i restartuje się, żeby zarejestrować kanały w SUPLA. Po restarcie kanały są online po 70-100 s. Pilot i urządzenie parowane „bez kanału” nie dostają kanału SUPLA, więc bramka się po nich nie restartuje.
 4. Jeśli bramka nie rozpozna typu, urządzenie zostaje sparowane bez kanału; zrzut jego atrybutów (strona `/dev`) pozwala dopisać obsługę: [Urządzenie nieobsługiwane](../informacje/urzadzenia.md#urządzenie-nieobsługiwane).
 
