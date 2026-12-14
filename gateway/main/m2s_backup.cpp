@@ -31,6 +31,10 @@ struct Marker {
 };
 
 static int g_restored = 0;
+static bool g_was_reset = false;
+// Bajt nagłówka z rodzajem pliku: 0 = kopia z panelu, 1 = plik czyszczenia (tylko wpisy zachowywane przy czyszczeniu).
+constexpr size_t kKindOffset = kHeader - 1;
+constexpr uint8_t kKindReset = 1;
 
 static bool skipped(const char* ns, const char* key) {
   if (strcmp(ns, "phy") == 0) return true;
@@ -39,6 +43,21 @@ static bool skipped(const char* ns, const char* key) {
   return strcmp(key, "bootlog") == 0 || strcmp(key, "bootlog2") == 0 || strcmp(key, "bootfail") == 0 || strcmp(key, "rstlog") == 0 ||
          strcmp(key, "stat_id") == 0;
 }
+
+// Czyszczenie do stanu początkowego zostawia tylko to, co należy do tego egzemplarza i miejsca, a nie do konfiguracji:
+// Wi-Fi (ustawienia SUPLA i stan sterownika Wi-Fi), hasło panelu, tryb anteny, ustawienie licznika bramek i dzienniki startów.
+// Znika wszystko inne, także konto SUPLA (GUID, AuthKey, e-mail, serwer), więc bramka zachowuje się jak świeżo zainstalowana.
+static bool kept_on_reset(const char* ns, const char* key) {
+  if (strcmp(ns, "nvs.net80211") == 0) return true;
+  if (strcmp(ns, "supla") == 0) return strcmp(key, "wifissid") == 0 || strcmp(key, "wifipasswd") == 0 || strcmp(key, "wifi_cfg") == 0;
+  if (strcmp(ns, "m2s") != 0) return false;
+  static const char* const kKeep[] = {"pwhash", "pwsalt", "rant", "stat_en", "stat_id", "bootlog", "bootlog2", "bootfail", "rstlog"};
+  for (const char* k : kKeep)
+    if (strcmp(key, k) == 0) return true;
+  return false;
+}
+
+static bool exported(const char* ns, const char* key) { return !skipped(ns, key); }
 
 static size_t int_size(uint8_t type) {
   switch (type) {
@@ -129,7 +148,9 @@ static bool read_value(nvs_handle_t h, const nvs_entry_info_t& info, uint8_t** b
   return err == ESP_OK;
 }
 
-bool backup_export(BackupWrite write, void* ctx) {
+typedef bool (*EntryFilter)(const char* ns, const char* key);
+
+static bool export_entries(BackupWrite write, void* ctx, EntryFilter filter, uint8_t kind) {
   Out o = {};
   o.write = write;
   o.ctx = ctx;
@@ -149,6 +170,7 @@ bool backup_export(BackupWrite write, void* ctx) {
   memcpy(header, kFileMagic, sizeof(kFileMagic));
   memcpy(header + 8, &kFormat, 4);
   strlcpy(reinterpret_cast<char*>(header + 12), esp_app_get_description()->version, kBackupVersionLen);
+  header[kKindOffset] = kind;
   out_put(o, header, sizeof(header));
 
   int count = 0;
@@ -158,7 +180,7 @@ bool backup_export(BackupWrite write, void* ctx) {
     nvs_entry_info_t info;
     nvs_entry_info(it, &info);
     const size_t ns_len = strlen(info.namespace_name), key_len = strlen(info.key);
-    if (!skipped(info.namespace_name, info.key) && ns_len >= 1 && ns_len <= kNameMax && key_len >= 1 && key_len <= kNameMax) {
+    if (filter(info.namespace_name, info.key) && ns_len >= 1 && ns_len <= kNameMax && key_len >= 1 && key_len <= kNameMax) {
       nvs_handle_t h;
       size_t len = 0;
       if (nvs_open(info.namespace_name, NVS_READONLY, &h) == ESP_OK) {
@@ -193,9 +215,11 @@ bool backup_export(BackupWrite write, void* ctx) {
   mbedtls_sha256_free(&o.sha);
   free(o.buf);
   free(val);
-  ESP_LOGI(TAG, "eksport kopii: %d wpisów, %s", count, complete && o.ok ? "ok" : "przerwany");
+  ESP_LOGI(TAG, "%s: %d wpisów, %s", kind == kKindReset ? "plik czyszczenia" : "eksport kopii", count, complete && o.ok ? "ok" : "przerwany");
   return complete && o.ok;
 }
+
+bool backup_export(BackupWrite write, void* ctx) { return export_entries(write, ctx, exported, 0); }
 
 // ---- sprawdzenie i odtworzenie pliku -----------------------------------------------------------------------------------------
 
@@ -344,9 +368,37 @@ const char* backup_stage_commit(size_t size) {
   return nullptr;
 }
 
+namespace {
+struct StageOut {
+  size_t written;
+  bool ok;
+};
+}  // namespace
+
+// Plik czyszczenia ma kilka KB (Wi-Fi, hasło, dzienniki); 32 KB to duży zapas. Tylko tyle poczekalni jest skasowane.
+constexpr size_t kResetMaxSize = 32 * 1024;
+
+static bool stage_out(void* ctx, const uint8_t* data, size_t len) {
+  StageOut& s = *static_cast<StageOut*>(ctx);
+  s.ok = s.ok && s.written + len <= kResetMaxSize && backup_stage_write(s.written, data, len) == nullptr;
+  if (s.ok) s.written += len;
+  return s.ok;
+}
+
+const char* backup_stage_reset() {
+  if (const char* e = backup_stage_begin(kResetMaxSize)) return e;
+  StageOut s = {0, true};
+  if (!export_entries(stage_out, &s, kept_on_reset, kKindReset) || !s.ok) return "Nie można przygotować czyszczenia (błąd zapisu).";
+  char version[kBackupVersionLen];
+  // Ponowne sprawdzenie zapisanego pliku. Pusty plik (bramka bez żadnych ustawień Wi-Fi) też zostaje odrzucony.
+  if (backup_stage_verify(s.written, version)) return "Nie można przygotować czyszczenia (plik w poczekalni nie przeszedł sprawdzenia).";
+  return backup_stage_commit(s.written);
+}
+
 // ---- start -------------------------------------------------------------------------------------------------------------------
 
 int backup_restored() { return g_restored; }
+bool backup_was_reset() { return g_was_reset; }
 
 void backup_apply_pending() {
   const esp_partition_t* part = stage_partition();
@@ -357,6 +409,7 @@ void backup_apply_pending() {
   int count = -1;
   if (m.size >= kHeader + 1 + kSha && m.size <= kBackupMaxSize) f = stage_load(part, m.size);
   if (f && memcmp(f + m.size - kSha, m.sha, kSha) == 0) count = walk(f, m.size, nullptr, nullptr);
+  const bool reset = count > 0 && f[kKindOffset] == kKindReset;
   if (count <= 0) {
     // Plik nie przeszedł ponownego sprawdzenia: NVS zostaje nietknięte.
     ESP_LOGE(TAG, "kopia w poczekalni jest błędna: pomijam, konfiguracja bez zmian");
@@ -384,10 +437,12 @@ void backup_apply_pending() {
     nvs_flash_erase();
     nvs_flash_init();
   } else {
-    ESP_LOGW(TAG, "odtworzono kopię zapasową: %d wpisów", count);
+    if (reset) ESP_LOGW(TAG, "bramka przywrócona do stanu początkowego (zachowane wpisy: %d)", count);
+    else ESP_LOGW(TAG, "odtworzono kopię zapasową: %d wpisów", count);
   }
   esp_partition_erase_range(part, 0, 4096);
   g_restored = ok ? count : -1;
+  g_was_reset = ok && reset;
 }
 
 }  // namespace m2s

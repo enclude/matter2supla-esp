@@ -32,9 +32,16 @@ const char* backup_stage_verify(size_t size, char version[kBackupVersionLen]);
 // Zapisuje znacznik: kopia zostanie odtworzona przy następnym starcie.
 const char* backup_stage_commit(size_t size);
 
+// Czyszczenie do stanu początkowego: do poczekalni trafia plik z samymi wpisami Wi-Fi, hasła panelu i ustawień tego
+// egzemplarza, ze znacznikiem. Przy następnym starcie backup_apply_pending() kasuje NVS i zapisuje tylko te wpisy,
+// więc bramka nie ma sieci Thread, urządzeń ani konta SUPLA i przyjmie kopię zapasową.
+const char* backup_stage_reset();
+
 // Wywoływane raz, zaraz po nvs_flash_init(). Jeśli w poczekalni czeka sprawdzona kopia, kasuje NVS i odtwarza wpisy.
 void backup_apply_pending();
 // Liczba wpisów odtworzonych przy tym starcie (0 = nie odtwarzano), -1 = odtwarzanie nieudane.
 int backup_restored();
+// true: przy tym starcie wykonano czyszczenie do stanu początkowego (a nie odtworzenie kopii).
+bool backup_was_reset();
 
 }  // namespace m2s

@@ -8,7 +8,7 @@ Panel, strona **Kopia zapasowa** (`/kopia`: „Kopia” w nawigacji panelu albo 
 
 ![Panel: kopia zapasowa](../img/panel-kopia.png)
 
-Na zrzucie bramka z utworzoną siecią Thread: odtworzenie jest wtedy niedostępne, a strona to wyjaśnia. Na świeżej bramce w tym miejscu jest wybór pliku i przycisk „Wyślij plik i odtwórz”.
+Na zrzucie bramka z utworzoną siecią Thread: odtworzenie jest wtedy niedostępne, a strona to wyjaśnia. Na świeżej bramce w tym miejscu jest wybór pliku i przycisk „Wyślij plik i odtwórz”. Od wersji 0.1.33 pod spodem jest jeszcze sekcja „Stan początkowy” (opis niżej).
 
 - **Pobieraj kopię po każdym parowaniu i większej zmianie.** Urządzeń sparowanych później w starszej kopii nie ma i po odtworzeniu trzeba je dodać ponownie.
 - **Plik nie jest zaszyfrowany.** Zawiera hasło Wi-Fi, klucze sieci Thread, Matter i SUPLA oraz klucze Pushover, jeśli używasz [powiadomień](powiadomienia.md). Przechowuj go jak hasło.
@@ -16,7 +16,20 @@ Na zrzucie bramka z utworzoną siecią Thread: odtworzenie jest wtedy niedostęp
 
 ## Odtworzenie
 
-Odtworzenie zastępuje **całą** konfigurację bramki, dlatego panel pozwala na nie tylko na świeżej bramce: bez utworzonej sieci Thread i bez sparowanych urządzeń. Na bramce z urządzeniami strona pokazuje wyjaśnienie zamiast formularza.
+Odtworzenie zastępuje **całą** konfigurację bramki, dlatego panel pozwala na nie tylko na świeżej bramce: bez utworzonej sieci Thread i bez sparowanych urządzeń. Na bramce z siecią Thread albo z urządzeniami strona pokazuje wyjaśnienie zamiast formularza. Taką bramkę można doprowadzić do stanu świeżej na dwa sposoby: przyciskiem w panelu (od wersji 0.1.33, bez wymazywania flash) albo wgraniem firmware z wymazaniem.
+
+### Na działającej bramce: stan początkowy
+
+1. Pobierz aktualną kopię („Pobierz kopię”), nawet jeśli zamierzasz odtworzyć starszą: to jedyny zapis obecnej konfiguracji.
+2. W sekcji **Stan początkowy** na stronie `/kopia` wpisz `RESET` i kliknij „Przywróć bramkę do stanu początkowego”.
+3. Bramka uruchamia się ponownie i usuwa konfigurację. Po ok. 45 s strona `/kopia` otwiera się sama, z komunikatem „bramka wróciła do stanu początkowego” i formularzem odtworzenia.
+4. Wybierz plik `.m2s` i kliknij „Wyślij plik i odtwórz”.
+
+Czyszczenie **zostawia** Wi-Fi (sieć, hasło i ustawienia adresu), hasło panelu, tryb anteny (XIAO), ustawienie [licznika działających bramek](aktualizacje.md#licznik-działających-bramek) z jego identyfikatorem i dzienniki startów. Bramka zostaje więc pod tym samym adresem w sieci domowej i nie trzeba łączyć się z jej punktem dostępowym. **Usuwa** wszystko inne: sieć Thread, sparowane urządzenia Matter i ich klucze, grupy, piloty, kanały i ich nazwy, reguły, powiadomienia i konto SUPLA (e-mail, serwer, GUID i AuthKey; bramka tworzy nowy GUID). Urządzenia sparowane z bramką wrócą tylko z kopii, która je zawiera; pozostałe trzeba zresetować i sparować od nowa.
+
+Czyszczenie korzysta z tego samego mechanizmu co odtworzenie: do poczekalni trafia plik z samymi zachowywanymi wpisami, a przy starcie bramka kasuje NVS i zapisuje tylko je. Zanik zasilania w trakcie nie zostawia konfiguracji w połowie.
+
+### Na wymazanej bramce
 
 1. Wgraj firmware bramki ze [strony wgrywania](https://matter2supla-esp.zjawa.tech) z zaznaczonym „Erase device” (wersja taka sama albo nowsza niż ta, z której pochodzi kopia).
 2. Połącz się z siecią `Matter2Supla-XXXX`, otwórz `192.168.4.1` i ustaw hasło panelu (dowolne; po odtworzeniu wraca hasło z kopii).
@@ -26,7 +39,7 @@ Odtworzenie zastępuje **całą** konfigurację bramki, dlatego panel pozwala na
 Zasady:
 
 - **Stara i nowa bramka nie mogą działać jednocześnie.** Miałyby tę samą tożsamość w Matter, Thread i SUPLA.
-- **Sieci Thread nie twórz przed odtworzeniem.** Po kliknięciu „Utwórz sieć Thread” import jest już zablokowany.
+- **Sieci Thread nie twórz przed odtworzeniem.** Po kliknięciu „Utwórz sieć Thread” import jest zablokowany; wtedy użyj przycisku „Przywróć bramkę do stanu początkowego”.
 - Połączenie świeżej bramki z siecią Wi-Fi przed odtworzeniem nie blokuje importu (blokują go tylko sieć Thread i sparowane urządzenia). Można więc ustawić Wi-Fi w panelu w punkcie dostępowym albo z [konsoli](../informacje/konsola.md) przez USB (`matter esp m2s passwd <hasło>`, `matter esp wifi connect <sieć> <hasło>`) i wysłać plik na `/kopia` pod adresem z sieci domowej.
 - Plik uszkodzony, ucięty albo pochodzący z nowszego firmware bramka odrzuca i nic nie zmienia.
 - Odtworzenie wymaga działającego radia: w trybie ratunkowym panel nie jest dostępny.
@@ -111,6 +124,8 @@ Pamięć: plik jest wysyłany i odbierany porcjami, bufory są w PSRAM; wolna pa
 Sprawdzone 10.12.2026 na jednej bramce (ESP32-S3-DevKitC-1 N16R8, radio na ESP32-C6, jedno gniazdko IKEA GRILLPLATS z licznikiem): pobranie kopii, wymazanie konfiguracji, odtworzenie z pliku. Po odtworzeniu (116 wpisów, ok. 1 s) bramka wróciła do Wi-Fi i SUPLA, została liderem sieci Thread, a gniazdko zgłosiło się po ok. 1,5 min i raportowało pomiary bez ponownego parowania. Pliki uszkodzony, ucięty, z nowszą wersją firmware i przypadkowy zostały odrzucone, a import na bramce z siecią Thread został odmówiony.
 
 Sprawdzone 11.12.2026: odtworzenie tej kopii (z firmware 0.1.21) na **innym egzemplarzu i innej płytce**, XIAO ESP32-S3 z radiem na XIAO ESP32-C6 (firmware 0.1.22), przy wyłączonej pierwotnej bramce. Plik wysłano przez sieć lokalną na bramkę bez sieci Thread i urządzeń. Po odtworzeniu (116 wpisów) bramka dostała z DHCP ten sam adres IP co przed odtworzeniem, została liderem sieci Thread po ok. 19 s, a gniazdko zgłosiło się po ok. 2 min 40 s i podało stan oraz pomiary bez ponownego parowania. Sterowania z SUPLA w tej próbie nie sprawdzano.
+
+Sprawdzone 14.12.2026: **stan początkowy i odtworzenie bez wymazywania flash** na bramce testowej (XIAO ESP32-S3, radio XIAO ESP32-C6, 16 kanałów, sieć Thread, piloty, moduł aktualizacji urządzeń; firmware testowy przed wydaniem 0.1.33). Po „Przywróć bramkę do stanu początkowego” bramka uruchomiła się ponownie pod tym samym adresem, z tym samym hasłem panelu, bez sieci Thread, kanałów i konta SUPLA, z nowym GUID i AuthKey; ustawienia Wi-Fi i tryb anteny zostały bez zmian (plik czyszczenia ok. 11 KB, 56 wpisów). Formularz odtworzenia był od razu dostępny. Kopię pobraną tuż przed czyszczeniem odtworzono przez sieć domową (174 wpisy): sieć Thread na tym samym kanale i z tym samym RLOC16, rejestracja w SUPLA, 16 kanałów, a po ok. 5 min wszystkie urządzenia, które przed próbą były online, znów były online, razem z pilotem i modułem aktualizacji. Złe słowo potwierdzenia albo jego brak nic nie zmieniają (komunikat „Nie wyczyszczono…”), żądanie bez tokenu formularza jest odrzucane. **Niesprawdzone:** czyszczenie bramki z adresem statycznym i zanik zasilania w trakcie czyszczenia.
 
 Sprawdzone 13.12.2026 na bramce z wieloma urządzeniami (XIAO ESP32-S3, radio XIAO ESP32-C6, 16 kanałów, 15 urządzeń, 4 piloty, moduł aktualizacji urządzeń): dwa pełne cykle wymazania flash, wgrania firmware i odtworzenia (plik zmieniony w edytorze, potem oryginał). Świeża bramka wystawiła punkt dostępowy `Matter2Supla-XXXX`, nie miała sieci Thread i przyjęła plik przez sieć domową po ustawieniu Wi-Fi z konsoli. Odtworzenie trwało ok. 1,1 s. Po restarcie bramka miała ten sam adres IP, po 7-9 s była zarejestrowana w SUPLA, moduł aktualizacji był online po ok. 30 s, a urządzenia zasilane z sieci i piloty wróciły w ciągu ok. 5 min (trzy urządzenia offline już przed próbą zostały offline). Kopia pobrana zaraz po odtworzeniu różni się od wysłanej tylko wpisami, które bramka zmienia sama: liczniki i sesje Matter, własny certyfikat operacyjny bramki (odnawiany przy każdym starcie), liczniki Thread i ostatnie wartości czujników.
 

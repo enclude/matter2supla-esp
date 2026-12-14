@@ -1571,6 +1571,34 @@ static const char* import_blocked() {
   return nullptr;
 }
 
+static char g_backup_msg[200] = {};  // wynik czyszczenia do stanu początkowego, pokazywany raz
+
+// Przygotowanie czyszczenia (eksport wybranych wpisów NVS, SHA-256, zapis do poczekalni) w osobnym zadaniu: stos serwera
+// WWW ma mały zapas. Serwer czeka na wynik.
+namespace {
+struct ResetJob {
+  TaskHandle_t waiter;
+  const char* err;
+};
+}  // namespace
+
+static void reset_task(void* arg) {
+  ResetJob* job = static_cast<ResetJob*>(arg);
+  job->err = backup_stage_reset();
+  xTaskNotifyGive(job->waiter);
+  vTaskDelete(nullptr);
+}
+
+static const char* stage_reset_in_task() {
+  static ResetJob job;
+  job.waiter = xTaskGetCurrentTaskHandle();
+  job.err = "Nie wyczyszczono: brak pamięci na zadanie.";
+  ulTaskNotifyTake(pdTRUE, 0);
+  if (xTaskCreate(reset_task, "m2s_reset", 6144, &job, 5, nullptr) != pdPASS) return job.err;
+  if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(20000)) == 0) return "Nie wyczyszczono: przygotowanie trwało za długo.";
+  return job.err;
+}
+
 static bool backup_chunk(void* ctx, const uint8_t* data, size_t len) {
   return httpd_resp_send_chunk(static_cast<httpd_req_t*>(ctx), reinterpret_cast<const char*>(data), len) == ESP_OK;
 }
@@ -1602,7 +1630,16 @@ static esp_err_t backup_file_get(httpd_req_t* req, void*) {
 static esp_err_t backup_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   send_page_start(req, "kopia zapasowa", "/kopia");
-  if (backup_restored() != 0) {
+  if (g_backup_msg[0]) {
+    send(req, "<div class=box><p class=err>");
+    send_escaped(req, g_backup_msg);
+    send(req, "</p></div>");
+    g_backup_msg[0] = 0;
+  }
+  if (backup_was_reset()) {
+    send(req, "<div class=box><p class=ok>Przy tym starcie bramka wróciła do stanu początkowego (zachowane Wi-Fi i hasło panelu). "
+              "Możesz teraz odtworzyć kopię zapasową.</p></div>");
+  } else if (backup_restored() != 0) {
     char msg[120];
     if (backup_restored() > 0)
       snprintf(msg, sizeof(msg), "<div class=box><p class=ok>Przy tym starcie odtworzono kopię zapasową (%d wpisów).</p></div>", backup_restored());
@@ -1618,9 +1655,10 @@ static esp_err_t backup_get(httpd_req_t* req, void*) {
             "Przechowuj go jak hasło.</p></div><div class=box><h2>Odtwórz z kopii</h2>");
   const char* blocked = import_blocked();
   if (blocked) {
-    send(req, "<p>Odtworzenie jest możliwe tylko na świeżo zainstalowanej bramce, a ta ");
+    send(req, "<p>Odtworzenie jest możliwe tylko na bramce bez sieci Thread i bez urządzeń, a ta ");
     send(req, blocked);
-    send(req, ". Żeby odtworzyć kopię, wgraj firmware ze strony wgrywania z opcją „Erase device”.</p></div>");
+    send(req, ". Żeby odtworzyć kopię, przywróć bramkę do stanu początkowego (niżej) albo wgraj firmware ze strony wgrywania "
+              "z opcją „Erase device”.</p></div>");
   } else {
     send(req, "<form onsubmit=\"return false\">");
     send_csrf(req);
@@ -1647,6 +1685,17 @@ static esp_err_t backup_get(httpd_req_t* req, void*) {
          "return post({action:'impbegin',size:u.length}).then(step)}).catch(function(e){s.className='err';"
          "s.textContent='Błąd: '+e.message;b.disabled=false})}})();</script>");
   }
+  send(req, "<div class=box><h2>Stan początkowy</h2>"
+            "<p>Usuwa całą konfigurację bramki: sieć Thread, sparowane urządzenia Matter, grupy, piloty, kanały, reguły, "
+            "powiadomienia i konto SUPLA (bramka dostanie nowy GUID). Zostają Wi-Fi, hasło panelu i tryb anteny, więc po "
+            "restarcie bramka jest pod tym samym adresem w sieci i przyjmie kopię zapasową.</p>"
+            "<p class=err><b>Najpierw pobierz kopię</b> (wyżej). Urządzenia wrócą tylko z kopii, w której są; bez niej każde "
+            "trzeba zresetować i sparować od nowa.</p>"
+            "<form method=post onsubmit=\"return confirm('Usunąć całą konfigurację bramki poza Wi-Fi i hasłem panelu?')\">");
+  send_csrf(req);
+  send(req, "<input type=hidden name=action value=reset>"
+            "<p>Wpisz <b>RESET</b>, żeby potwierdzić: <input name=potw size=8 autocomplete=off required></p>"
+            "<button type=submit>Przywróć bramkę do stanu początkowego</button></form></div>");
   send(req, "</main></body></html>");
   return httpd_resp_sendstr_chunk(req, nullptr);
 }
@@ -1655,6 +1704,30 @@ static esp_err_t backup_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
   char action[12] = {};
   post.getValue("action", action, sizeof(action));
   static char reason[120];
+  if (strcmp(action, "reset") == 0) {
+    char confirm[12] = {};
+    post.getValue("potw", confirm, sizeof(confirm));
+    const char* err = nullptr;
+    if (strcmp(confirm, "RESET") != 0) err = "Nie wyczyszczono: wpisz słowo RESET wielkimi literami.";
+    else if (g_ota_state == 1) err = "Nie wyczyszczono: trwa aktualizacja firmware.";
+    if (!err) {
+      upload_abort();  // porzucone wysyłanie pliku (poczekalnia to ta sama partycja)
+      err = stage_reset_in_task();
+    }
+    if (err) {
+      snprintf(g_backup_msg, sizeof(g_backup_msg), "%s", err);
+      httpd_resp_set_status(req, "303 See Other");
+      httpd_resp_set_hdr(req, "Location", "/kopia");
+      return httpd_resp_send(req, nullptr, 0);
+    }
+    ESP_LOGW(TAG, "czyszczenie do stanu początkowego zlecone z panelu: restart");
+    schedule_restart(3000);
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    send_page_start(req, "stan początkowy", "/kopia", "<meta http-equiv=refresh content=\"45;url=/kopia\">");
+    send(req, "<div class=box><p class=ok>Bramka uruchamia się ponownie i usuwa konfigurację (zostają Wi-Fi i hasło panelu). "
+              "Za ok. 45 s ta strona otworzy się ponownie i będzie można odtworzyć kopię.</p></div></main></body></html>");
+    return httpd_resp_sendstr_chunk(req, nullptr);
+  }
   if (const char* blocked = import_blocked()) {
     snprintf(reason, sizeof(reason), "Odtworzenie niedostępne: %s.", blocked);
     return upload_reply(req, false, reason);

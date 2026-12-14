@@ -55,7 +55,7 @@ Fabryczny program Seeed usypia układ. Przytrzymaj BOOT przy podłączaniu kabla
 
 ## Padł albo wymieniam ESP32-S3. Czy muszę parować wszystko od nowa?
 
-Nie, jeśli masz plik kopii zapasowej pobrany z panelu (strona „Kopia zapasowa”). Na nowy S3 wgrywasz firmware z opcją „Erase device”, ustawiasz hasło panelu i na stronie `/kopia` odtwarzasz konfigurację z pliku: [Kopia zapasowa](kopia-zapasowa.md). Bez kopii urządzenia trzeba zresetować i sparować ponownie. Wymiana samego radia (C5 albo C6) kopii nie wymaga, bo radio nie przechowuje ustawień.
+Nie, jeśli masz plik kopii zapasowej pobrany z panelu (strona „Kopia zapasowa”). Na nowy S3 wgrywasz firmware z opcją „Erase device”, ustawiasz hasło panelu i na stronie `/kopia` odtwarzasz konfigurację z pliku: [Kopia zapasowa](kopia-zapasowa.md). Bez kopii urządzenia trzeba zresetować i sparować ponownie. Wymiana samego radia (C5 albo C6) kopii nie wymaga, bo radio nie przechowuje ustawień. Żeby odtworzyć kopię na bramce, która już ma sieć Thread albo urządzenia, nie trzeba wymazywać flash: wystarczy przycisk „Przywróć bramkę do stanu początkowego” na stronie `/kopia` ([Kopia zapasowa](kopia-zapasowa.md#na-działającej-bramce-stan-początkowy)).
 
 ## Reguła z oknem godzinowym nie działa (albo działa o złej porze)
 
