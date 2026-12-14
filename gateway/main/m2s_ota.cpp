@@ -949,8 +949,13 @@ void job_event(uint32_t gen, uint64_t n, const chip::app::EventHeader& header, c
     case 2: {  // DownloadError: SoftwareVersion, BytesDownloaded, ProgressPercent, PlatformCode
       char pct[16] = "?";
       if (!null_f[2]) snprintf(pct, sizeof(pct), "%u%%", (unsigned)f[2]);
-      snprintf(j.error, sizeof(j.error), "błąd pobierania po %llu B (%s)%s", (unsigned long long)f[1], pct,
-               j.lit ? "; przy urządzeniach na baterii pomagają świeże baterie i bliskość routera" : "");
+      // DownloadError w stanie Querying (bez pobierania w tym zleceniu): DefaultOTARequestor zgłasza tak nieudane połączenie
+      // CASE z dostawcą albo brak odpowiedzi na QueryImage. Liczba bajtów może pochodzić z wcześniejszej, przerwanej próby.
+      if (j.update_state == 2 && !j.saw_download)
+        copy_text(j.error, sizeof(j.error), "nie połączyło się z modułem aktualizacji albo nie dostało od niego odpowiedzi");
+      else
+        snprintf(j.error, sizeof(j.error), "błąd pobierania po %llu B (%s)%s", (unsigned long long)f[1], pct,
+                 j.lit ? "; przy urządzeniach na baterii pomagają świeże baterie i bliskość routera" : "");
       ESP_LOGW(TAG, "węzeł %llu: zdarzenie DownloadError: %s, kod %lld", (unsigned long long)n, j.error, null_f[3] ? 0LL : static_cast<long long>(f[3]));
       break;
     }
