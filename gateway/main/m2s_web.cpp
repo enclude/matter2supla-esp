@@ -43,6 +43,7 @@
 #include "m2s_map.h"
 #include "m2s_matter.h"
 #include "m2s_notify.h"
+#include "m2s_brdiag.h"
 #include "m2s_ota.h"
 #include "m2s_pair.h"
 #include "m2s_remote.h"
@@ -3452,6 +3453,8 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
   }
   send(req, "\n=== Aktualizacje urządzeń (dostawca OTA) ===\n");
   ota_diag([](void* r, const char* line) { send(static_cast<httpd_req_t*>(r), line); }, req);
+  send(req, "\n=== Router graniczny Thread ===\n");
+  brdiag_write([](void* r, const char* line) { send(static_cast<httpd_req_t*>(r), line); }, req);
   send(req, "\n=== Grupy świateł ===\n");
   for (int g = 0; g < group_count(); g++) {
     const Group* grp = group_get(g);

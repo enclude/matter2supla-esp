@@ -41,7 +41,7 @@ Urządzenia Matter na Wi-Fi bramka znajduje przez mDNS w sieci lokalnej; urządz
 | `m2s_ota` | aktualizacje firmware urządzeń Matter przez osobny moduł dostawcy OTA: parowanie dostawcy i ACL, wersje z DCL, `AnnounceOTAProvider`, postęp, kolejka z ponawianiem ([Plan: OTA urządzeń przez C6](ota-urzadzen.md)) |
 | `m2s_backup` | kopia zapasowa konfiguracji (eksport i odtworzenie wpisów NVS) oraz czyszczenie do stanu początkowego (ten sam mechanizm poczekalni z plikiem zawierającym tylko Wi-Fi, hasło panelu i ustawienia egzemplarza) |
 | `m2s_stats` | licznik działających bramek: losowy identyfikator instalacji w NVS i dobowe zgłoszenie HTTPS w cyklu sprawdzania aktualizacji ([Aktualizacje](../instrukcja/aktualizacje.md#licznik-działających-bramek)) |
-| `m2s_boot`, `m2s_log`, `m2s_mem`, `m2s_devinfo`, `m2s_dump` | diagnostyka: historia startów, dziennik w RAM, raport pamięci, marka i model urządzeń, zrzut atrybutów węzła |
+| `m2s_boot`, `m2s_log`, `m2s_mem`, `m2s_devinfo`, `m2s_dump`, `m2s_brdiag` | diagnostyka: historia startów, dziennik w RAM, raport pamięci, marka i model urządzeń, zrzut atrybutów węzła, stan routera granicznego Thread i dostępność modułu aktualizacji z sieci Thread |
 | `m2s_console` | polecenia `matter esp m2s ...` ([Konsola szeregowa](../informacje/konsola.md)) |
 
 ## Przepływ danych
