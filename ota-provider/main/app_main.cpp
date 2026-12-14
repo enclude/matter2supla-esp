@@ -102,6 +102,7 @@ void app_event_cb(const ChipDeviceEvent* event, intptr_t) {
       break;
     case chip::DeviceLayer::DeviceEventType::kInterfaceIpAddressChanged:
       ESP_LOGI(TAG, "zmiana adresu IP");
+      otap::net_check();
       break;
     default:
       break;
@@ -156,6 +157,7 @@ void banner_task(void*) {
 esp_err_t cmd_otap(int argc, char** argv) {
   if (argc >= 1 && strcmp(argv[0], "status") == 0) {
     otap::provider_print_status();
+    otap::net_print_status();
     return ESP_OK;
   }
   if (argc >= 1 && strcmp(argv[0], "code") == 0) {
@@ -207,6 +209,7 @@ extern "C" void app_main() {
   }
   chip::DeviceLayer::PlatformMgr().LockChipStack();
   otap::provider_init(kProviderEndpoint);
+  otap::net_init();
   chip::DeviceLayer::PlatformMgr().UnlockChipStack();
 
 #if CONFIG_ENABLE_CHIP_SHELL

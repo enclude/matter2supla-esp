@@ -72,6 +72,14 @@ void* provider_delegate();
 // Stan na konsolę. Pod blokadą stosu CHIP (polecenia konsoli działają w wątku Matter i ją już mają).
 void provider_print_status();
 
+// --- Adresy IPv6 (otap_net.cpp) ---
+// Filtr adresów ogłaszanych w mDNS (bez adresów spoza link-local, ULA i globalnych). Po esp_matter::start, pod blokadą stosu CHIP.
+void net_init();
+// Sprawdzenie adresów po zmianie adresu IP: ostrzeżenie o nieprawidłowym prefiksie z routera i o braku adresu osiągalnego z Thread.
+void net_check();
+// Adresy IPv6 z rodzajem na konsolę (polecenie "otap status").
+void net_print_status();
+
 // --- Kod parowania (otap_code.cpp) ---
 // Dostawca danych parowania z losowym kodem (NVS). Przed esp_matter::start.
 void code_init();

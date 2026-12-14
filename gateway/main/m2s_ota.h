@@ -123,12 +123,12 @@ struct OtaJobStatus {
   char message[160];   // co się dzieje / co zrobić
   int attempt;         // numer próby bieżącego zlecenia (1..attempts_max)
   int attempts_max;
-  char prev_fail[120]; // powód porażki poprzedniej próby ("" = pierwsza próba)
+  char prev_fail[200]; // powód porażki poprzedniej próby ("" = pierwsza próba)
   uint64_t queue[8];
   uint8_t queue_attempt[8];     // numer próby, którą zacznie wpis (1 = nowe zlecenie)
   bool queue_offline[8];        // urządzenie offline: wpis czeka, aż wróci
   uint32_t queue_wait_s[8];     // za ile sekund wpis może ruszyć (przerwa przed ponowieniem), 0 = od razu
-  char queue_prev_fail[8][120]; // powód porażki poprzedniej próby wpisu ("" = nowe zlecenie)
+  char queue_prev_fail[8][200]; // powód porażki poprzedniej próby wpisu ("" = nowe zlecenie)
   int queued;                   // wszystkie wpisy kolejki; tablice wyżej mają tylko pierwsze 8
 };
 void ota_job_status(OtaJobStatus* out);
@@ -141,7 +141,7 @@ struct OtaHistory {
   uint32_t ago_s;      // ile sekund temu się skończyła
   uint32_t took_s;     // od zlecenia do wyniku (wszystkie próby)
   uint8_t attempts;    // ile prób
-  char message[120];
+  char message[220];
 };
 // Ostatnie aktualizacje od startu bramki (od najnowszej). Zwraca liczbę.
 int ota_history(OtaHistory* out, int max);

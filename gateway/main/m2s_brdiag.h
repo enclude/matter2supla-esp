@@ -12,4 +12,9 @@ namespace m2s {
 // Wypisuje sekcję wierszami (każdy zakończony \n). Blokuje do ok. 5 s (zapytanie mDNS o moduł aktualizacji).
 void brdiag_write(void (*out)(void* ctx, const char* line), void* ctx);
 
+// Router sieci Wi-Fi ogłasza prefiks on-link spoza ULA i adresów globalnych (np. 0:0:0:0::/64 z routera z IPv6 bez prefiksu od
+// operatora). Router graniczny bramki przyjmuje go wtedy jako prefiks sieci Wi-Fi i nie ogłasza własnego, więc urządzenia w Wi-Fi
+// (moduł aktualizacji) nie mają adresu osiągalnego z sieci Thread. Czeka na blokadę OpenThread najwyżej 100 ms (wtedy false).
+bool brdiag_bad_onlink_prefix();
+
 }  // namespace m2s

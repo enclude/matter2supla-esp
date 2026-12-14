@@ -30,7 +30,7 @@ namespace {
 using Out = void (*)(void* ctx, const char* line);
 
 // Wiersz wyjścia: serwer WWW obsługuje jedno żądanie naraz, więc bufor statyczny (nie na małym stosie serwera).
-char g_line[320];
+char g_line[640];
 
 void outf(Out out, void* ctx, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
 void outf(Out out, void* ctx, const char* fmt, ...) {
@@ -50,14 +50,33 @@ bool prefix_has(const otIp6Prefix& p, const otIp6Address& a) {
   return (p.mPrefix.mFields.m8[full] & mask) == (a.mFields.m8[full] & mask);
 }
 
+bool is_link_local(const otIp6Address& a) { return a.mFields.m8[0] == 0xFE && (a.mFields.m8[1] & 0xC0) == 0x80; }
+
+// Adres osiągalny przez router graniczny: ULA (fc00::/7) albo globalny (2000::/3).
+bool is_routable(const otIp6Address& a) {
+  const uint8_t b0 = a.mFields.m8[0];
+  return (b0 & 0xFE) == 0xFC || (b0 & 0xE0) == 0x20;
+}
+
 // Rodzaj adresu albo prefiksu (zostaje po anonimizacji, która zastępuje same adresy).
 const char* addr_kind(const otIp6Address& a) {
-  const uint8_t b0 = a.mFields.m8[0], b1 = a.mFields.m8[1];
-  if (b0 == 0xFE && (b1 & 0xC0) == 0x80) return "link-local";
+  const uint8_t b0 = a.mFields.m8[0];
+  if (is_link_local(a)) return "link-local";
   if ((b0 & 0xFE) == 0xFC) return "ULA";
   if ((b0 & 0xE0) == 0x20) return "globalny";
-  return "inny";
+  static const uint8_t kNat64[] = {0x00, 0x64, 0xFF, 0x9B};
+  if (memcmp(a.mFields.m8, kNat64, sizeof(kNat64)) == 0) return "NAT64 64:ff9b::/96";
+  return "NIEPRAWIDŁOWY: zakres zarezerwowany";
 }
+
+// Prefiks on-link z ogłoszeń RA, którego nie da się użyć (spoza ULA i adresów globalnych).
+bool bad_onlink(const otIp6Prefix& p) { return p.mLength > 0 && !is_routable(p.mPrefix) && !is_link_local(p.mPrefix); }
+
+constexpr const char* kBadOnlinkHint =
+    "router sieci Wi-Fi ogłasza nieprawidłowy prefiks IPv6 (zwykle 0:0:0:0::/64: IPv6 włączone w sieci domowej bez prefiksu od "
+    "operatora). Router graniczny bramki przyjmuje go jako prefiks sieci Wi-Fi i nie ogłasza własnego, więc moduł aktualizacji nie ma "
+    "adresu osiągalnego z sieci Thread. Napraw IPv6 w routerze albo wyłącz w nim ogłoszenia IPv6 (RA, SLAAC), potem uruchom ponownie "
+    "bramkę i moduł";
 
 const char* prefix_kind(const otIp6Prefix& p) {
   if (p.mLength == 0) return "trasa domyślna ::/0";
@@ -177,8 +196,12 @@ void brdiag_write(Out out, void* ctx) {
   if (otBorderRoutingGetOnLinkPrefix(inst, &own) == OT_ERROR_NONE)
     outf(out, ctx, "prefiks on-link tej bramki (ogłaszany w Wi-Fi, gdy sieć domowa nie ma własnego): %s (%s)\n", prefix_str(own, a, sizeof(a)),
          prefix_kind(own));
-  if (otBorderRoutingGetFavoredOnLinkPrefix(inst, &fav) == OT_ERROR_NONE)
+  bool onlink_bad = false;
+  if (otBorderRoutingGetFavoredOnLinkPrefix(inst, &fav) == OT_ERROR_NONE) {
     outf(out, ctx, "prefiks on-link używany w Wi-Fi: %s (%s)\n", prefix_str(fav, a, sizeof(a)), prefix_kind(fav));
+    onlink_bad = bad_onlink(fav);
+    if (onlink_bad) outf(out, ctx, "UWAGA: %s\n", kBadOnlinkHint);
+  }
 
   out(ctx, "routery w sieci Wi-Fi (z ogłoszeń RA):\n");
   otBorderRoutingPrefixTableIterator it;
@@ -291,7 +314,10 @@ void brdiag_write(Out out, void* ctx) {
     int match = -1;
     for (int r = 0; r < route_count && strcmp(kind, "link-local") != 0; r++)
       if (prefix_has(routes[r].mPrefix, addr) && (match < 0 || routes[r].mPrefix.mLength > routes[match].mPrefix.mLength)) match = r;
-    if (match >= 0) {
+    if (strcmp(kind, "link-local") != 0 && !is_routable(addr)) {
+      outf(out, ctx, "  %s (%s): urządzenia Thread do niego nie dotrą%s\n", addr_str(addr, b, sizeof(b)), kind,
+           match >= 0 ? ", choć pasuje do trasy z sieci Thread" : "");
+    } else if (match >= 0) {
       reachable++;
       outf(out, ctx, "  %s (%s): trasa z sieci Thread %s (%s, router RLOC16 0x%04x%s)\n", addr_str(addr, b, sizeof(b)), kind,
            prefix_str(routes[match].mPrefix, a, sizeof(a)), prefix_kind(routes[match].mPrefix), routes[match].mRloc16,
@@ -303,11 +329,22 @@ void brdiag_write(Out out, void* ctx) {
   }
   if (g_mdns.count == 0)
     out(ctx, "  wniosek: moduł nie podał adresu IPv6, a urządzenia Thread łączą się tylko po IPv6\n");
+  else if (reachable == 0 && onlink_bad)
+    outf(out, ctx, "  wniosek: urządzenia Thread nie dotrą do modułu, bo %s\n", kBadOnlinkHint);
   else if (reachable == 0)
     out(ctx, "  wniosek: żaden adres modułu nie ma trasy z sieci Thread, więc urządzenia Thread do niego nie dotrą\n");
   else
     outf(out, ctx, "  wniosek: adresów modułu z trasą z sieci Thread: %d; jeśli aktualizacje i tak nie dochodzą, sprawdź konsolę modułu (czy dostaje "
                    "zapytania urządzeń i ogłoszenia RIO bramki)\n", reachable);
+}
+
+bool brdiag_bad_onlink_prefix() {
+  if (!esp_openthread_lock_acquire(pdMS_TO_TICKS(100))) return false;
+  otInstance* inst = esp_openthread_get_instance();
+  otIp6Prefix fav = {};
+  const bool bad = inst != nullptr && otBorderRoutingGetFavoredOnLinkPrefix(inst, &fav) == OT_ERROR_NONE && bad_onlink(fav);
+  esp_openthread_lock_release();
+  return bad;
 }
 
 }  // namespace m2s

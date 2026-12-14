@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "m2s_brdiag.h"
 #include "m2s_devinfo.h"
 #include "m2s_notify.h"
 #include "m2s_remote.h"
@@ -144,13 +145,13 @@ struct Job {
   uint32_t read_version;
   bool read_got;
   char message[160];
-  char error[120];
+  char error[200];
   int64_t idle_since_us;  // Idle po aktywności, przed zakończeniem (0 = nie)
   char idle_msg[200];     // komunikat porażki, jeśli urządzenie nie wróci do pracy
   bool idle_transient;    // ta porażka pozwala na ponowienie
   int attempt;            // numer próby (1..kAttemptsMax)
   int64_t order_us;       // początek zlecenia (pierwszej próby)
-  char prev_fail[120];    // powód porażki poprzedniej próby
+  char prev_fail[200];    // powód porażki poprzedniej próby
 };
 
 // Wpis kolejki: nowe zlecenie albo ponowienie.
@@ -161,7 +162,7 @@ struct QEntry {
   int64_t not_before_us;    // przerwa przed ponowieniem
   int64_t order_us;         // początek zlecenia
   int64_t offline_since_us; // od kiedy wpis czeka na urządzenie offline (0 = nie czeka)
-  char prev_fail[120];
+  char prev_fail[200];
 };
 
 // Stan online urządzeń zgłaszany przez m2s_supla (brak wpisu = nieznany, traktowany jak online).
@@ -179,7 +180,7 @@ struct History {
   int64_t end_us;
   uint32_t took_s;
   uint8_t attempts;
-  char message[120];
+  char message[220];
 };
 
 struct Battery {
@@ -810,7 +811,7 @@ void job_finish(bool ok, const char* message, Retry retry = kNoRetry) {
       return;
     }
   }
-  char final_msg[160];
+  char final_msg[220];
   if (!ok && j.attempt > 1) snprintf(final_msg, sizeof(final_msg), "%s (próba %d z %d)", message, j.attempt, kAttemptsMax);
   else copy_text(final_msg, sizeof(final_msg), message);
   message = final_msg;
@@ -951,7 +952,11 @@ void job_event(uint32_t gen, uint64_t n, const chip::app::EventHeader& header, c
       if (!null_f[2]) snprintf(pct, sizeof(pct), "%u%%", (unsigned)f[2]);
       // DownloadError w stanie Querying (bez pobierania w tym zleceniu): DefaultOTARequestor zgłasza tak nieudane połączenie
       // CASE z dostawcą albo brak odpowiedzi na QueryImage. Liczba bajtów może pochodzić z wcześniejszej, przerwanej próby.
-      if (j.update_state == 2 && !j.saw_download)
+      // Częsta przyczyna: router Wi-Fi ogłasza nieprawidłowy prefiks IPv6 i moduł nie ma adresu osiągalnego z sieci Thread.
+      if (j.update_state == 2 && !j.saw_download && brdiag_bad_onlink_prefix())
+        copy_text(j.error, sizeof(j.error), "nie połączyło się z modułem aktualizacji: router Wi-Fi ogłasza nieprawidłowy prefiks IPv6 "
+                                            "(napraw IPv6 w routerze albo wyłącz w nim RA)");
+      else if (j.update_state == 2 && !j.saw_download)
         copy_text(j.error, sizeof(j.error), "nie połączyło się z modułem aktualizacji albo nie dostało od niego odpowiedzi");
       else
         snprintf(j.error, sizeof(j.error), "błąd pobierania po %llu B (%s)%s", (unsigned long long)f[1], pct,

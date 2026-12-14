@@ -145,10 +145,12 @@ UART0 (115200 bodów, DevKitC: gniazdo „UART”, piny TX = GPIO16, RX = GPIO17
 
 | Polecenie | Działanie |
 | --- | --- |
-| `otap status` | plik w partycji (VID, PID, wersja, rozmiar, zakres wersji), postęp pobierania, sesja BDX, czy sparowany, wolna pamięć (wewnętrzna i PSRAM) |
+| `otap status` | plik w partycji (VID, PID, wersja, rozmiar, zakres wersji), postęp pobierania, sesja BDX, czy sparowany, wolna pamięć (wewnętrzna i PSRAM), od 0.1.36 adresy IPv6 Wi-Fi z rodzajem (link-local, ULA, globalny, nieprawidłowy) |
 | `otap code` | kod parowania (QR i ręczny) |
 | `otap erase` | usuwa plik z listy (następne zapytanie pobierze go od nowa) |
 | `matter help`, `matter esp help` | polecenia connectedhomeip i ESP-Matter, np. `matter onboardingcodes ble`, `matter esp wifi connect <sieć> <hasło>`, `matter esp factoryreset`; `otap ...` działa też jako `matter esp otap ...` |
+
+Adresy IPv6 (`otap_net.cpp`, od 0.1.36): moduł ogłasza w mDNS tylko adresy link-local, ULA (`fc00::/7`) i globalne (`2000::/3`). Polityka adresów minimal mDNS z connectedhomeip jest opakowana filtrem po starcie Matter. Powód: router z IPv6 włączonym w sieci lokalnej, ale bez prefiksu od operatora, potrafi ogłaszać prefiks `0:0:0:0::/64` (zakres zarezerwowany `::/8`). Moduł buduje z niego adres, a router graniczny bramki przyjmuje ten prefiks jako prefiks sieci Wi-Fi i nie ogłasza własnego ULA. Urządzenia Thread dostawały wtedy w DNS-SD tylko adres, pod który pakiety nie docierały (zgłoszenie z 14.12.2026: konsola modułu bez żadnego `Sigma1` od urządzenia w trakcie próby). Po zmianie adresu moduł ostrzega na konsoli o takim prefiksie i o braku adresu ULA albo globalnego. Bramka w tej sytuacji opisuje porażkę aktualizacji jako nieprawidłowy prefiks IPv6 z routera (`brdiag_bad_onlink_prefix()`).
 
 Przycisk BOOT przytrzymany 10 s przywraca ustawienia fabryczne Matter (moduł znika z sieci bramki i czeka na parowanie).
 
