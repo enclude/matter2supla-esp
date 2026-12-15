@@ -39,7 +39,17 @@ void M2sConfig::commit() {
   }
 }
 
+// supla-device woła to przy starcie, gdy nie odczyta GUID albo AuthKey. Nową tożsamość dostaje tylko bramka bez konta SUPLA
+// (pierwsze uruchomienie, czyszczenie do stanu początkowego). Bramka z zapisanym e-mailem albo serwerem była już zarejestrowana:
+// brak GUID oznacza uszkodzone albo niepełne NVS, a nowy GUID zrobiłby z niej w SUPLA Cloud nowe urządzenie, bez reakcji,
+// powiadomień i scen starego. Wtedy odmawiamy: supla-device zgłasza brak GUID (status 22) i nie łączy się z serwerem, panel
+// pokazuje ostrzeżenie, a tożsamość wraca z kopii zapasowej.
 bool M2sConfig::generateGuidAndAuthkey() {
+  if (getStringSize("email") > 1 || getStringSize("suplaserver") > 1) {
+    identityMissing_ = true;
+    ESP_LOGE(TAG, "brak GUID albo AuthKey w konfiguracji bramki z kontem SUPLA: nie tworzę nowej tożsamości (odtwórz kopię zapasową)");
+    return false;
+  }
   char guid[SUPLA_GUID_SIZE];
   char authkey[SUPLA_AUTHKEY_SIZE];
   esp_fill_random(guid, sizeof(guid));

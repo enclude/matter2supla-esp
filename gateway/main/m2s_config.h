@@ -33,6 +33,10 @@ class M2sConfig : public Supla::Config {
   bool setUInt32(const char* key, const uint32_t value) override;
   bool eraseKey(const char* key) override;
 
+  // true: brakuje GUID albo AuthKey bramki z kontem SUPLA, a generateGuidAndAuthkey() odmówiło nowej tożsamości.
+  bool identityMissing() const { return identityMissing_; }
+
  private:
   nvs_handle_t handle_ = 0;
+  bool identityMissing_ = false;
 };

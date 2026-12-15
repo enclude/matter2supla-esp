@@ -117,6 +117,10 @@ Plik to lista wpisów NVS (przestrzenie `chip-config`, `chip-counters`, `CHIP_KV
 
 Import ma dwa etapy, żeby nie zapisywać NVS pod pracującym Matter i Thread. Panel zapisuje plik w nieużywanej partycji OTA i sprawdza go (struktura, suma, wersja). Dopiero poprawny plik dostaje znacznik i bramka restartuje się. Przy starcie, zanim cokolwiek otworzy NVS, bramka jeszcze raz sprawdza plik, kasuje NVS i zapisuje wpisy z kopii. Znacznik znika na końcu, więc po zaniku zasilania w trakcie odtwarzanie powtarza się przy następnym starcie. Kod: `gateway/main/m2s_backup.cpp`.
 
+Gdy zapis wpisów się nie uda (np. zabraknie miejsca w NVS), bramka kasuje NVS, żeby nie zostać z konfiguracją odtworzoną w połowie, ale zapisuje z powrotem konto SUPLA: GUID, AuthKey, e-mail i serwer z kopii, a gdy ich w kopii nie ma, sprzed odtwarzania (przy czyszczeniu do stanu początkowego konto nie wraca). Strona „Kopia” pisze wtedy, że konto zostało zachowane. Po ustawieniu Wi-Fi bramka łączy się z SUPLA Cloud jako to samo urządzenie, z reakcjami, powiadomieniami i scenami.
+
+Ochrona tożsamości SUPLA: nowy GUID i AuthKey dostaje tylko bramka bez konta SUPLA, czyli świeżo zainstalowana albo po czyszczeniu do stanu początkowego. Bramka, która ma zapisany e-mail albo serwer SUPLA, a nie ma GUID albo AuthKey (np. uszkodzone NVS), nie tworzy nowej tożsamości, bo w SUPLA Cloud byłaby nowym urządzeniem bez reakcji, powiadomień i scen starego. Nie łączy się wtedy z SUPLA (status 22, brak GUID), na każdej stronie panelu pokazuje ostrzeżenie z odnośnikiem do strony „Kopia”, a dane diagnostyczne mają wiersz `UWAGA`. Tożsamość wraca z kopii zapasowej. Kod: `gateway/main/m2s_config.cpp`.
+
 Pamięć: plik jest wysyłany i odbierany porcjami, bufory są w PSRAM; wolna pamięć wewnętrzna się nie zmienia.
 
 ## Stan sprawdzenia
@@ -137,4 +141,5 @@ Sprawdzone przez użytkownika (stan na 11.12.2026, bez zapisanych czasów i pomi
 
 Niesprawdzone:
 
-- zanik zasilania w trakcie odtwarzania.
+- zanik zasilania w trakcie odtwarzania,
+- nieudane odtwarzanie z zachowaniem konta SUPLA i blokada nowego GUID w bramce z kontem SUPLA (stan 16.12.2026: sprawdzone tylko analizą kodu i kompilacją).

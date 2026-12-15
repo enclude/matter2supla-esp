@@ -2907,6 +2907,7 @@ void supla_private_strings(char* ssid, size_t ssid_size, char* server, size_t se
 }
 
 int supla_status_code() { return static_cast<int>(SuplaDevice.getCurrentStatus()); }
+bool supla_identity_missing() { return g_config && g_config->identityMissing(); }
 
 void supla_print_status() {
   char buf[128] = {};

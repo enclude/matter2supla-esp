@@ -230,6 +230,8 @@ void supla_print_status();
 // Nazwa sieci Wi-Fi, serwer i e-mail konta SUPLA (do anonimizacji danych diagnostycznych).
 void supla_private_strings(char* ssid, size_t ssid_size, char* server, size_t server_size, char* email, size_t email_size);
 int supla_status_code();
+// true: bramka z kontem SUPLA nie ma w konfiguracji GUID albo AuthKey i nie łączy się z SUPLA (nowa tożsamość zablokowana).
+bool supla_identity_missing();
 // Wejście w tryb konfiguracji (punkt dostępowy i panel), jak po przytrzymaniu przycisku w supla-device.
 void supla_request_config_mode();
 

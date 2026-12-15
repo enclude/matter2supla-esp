@@ -43,5 +43,7 @@ void backup_apply_pending();
 int backup_restored();
 // true: przy tym starcie wykonano czyszczenie do stanu początkowego (a nie odtworzenie kopii).
 bool backup_was_reset();
+// true: odtwarzanie przy tym starcie nie powiodło się, ale konto SUPLA (GUID, AuthKey, e-mail, serwer) zostało zachowane.
+bool backup_identity_kept();
 
 }  // namespace m2s

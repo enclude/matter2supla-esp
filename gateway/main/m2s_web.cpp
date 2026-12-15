@@ -259,6 +259,11 @@ static void send_page_start(httpd_req_t* req, const char* title, const char* cur
     send(req, "</a>");
   }
   send(req, "</nav>");
+  if (supla_identity_missing()) {
+    send(req, "<div class=box><p class=err><b>Brak GUID albo AuthKey bramki w konfiguracji SUPLA.</b> Bramka ma zapisane konto SUPLA, więc "
+              "nie tworzy nowej tożsamości (w SUPLA Cloud byłaby nowym urządzeniem, bez reakcji, powiadomień i scen) i nie łączy się "
+              "z serwerem. Odtwórz kopię zapasową na stronie <a href=\"/kopia\">Kopia</a>.</p></div>");
+  }
 }
 
 // Formularze POST na stronach własnych muszą zawierać token CSRF serwera supla-device (pole "csrf").
@@ -1932,11 +1937,16 @@ static esp_err_t backup_get(httpd_req_t* req, void*) {
               "Możesz teraz odtworzyć kopię zapasową.</p></div>");
   } else if (backup_restored() != 0) {
     char msg[120];
-    if (backup_restored() > 0)
+    if (backup_restored() > 0) {
       snprintf(msg, sizeof(msg), "<div class=box><p class=ok>Przy tym starcie odtworzono kopię zapasową (%d wpisów).</p></div>", backup_restored());
-    else
-      snprintf(msg, sizeof(msg), "<div class=box><p class=err>Odtworzenie kopii zapasowej przy tym starcie nie powiodło się.</p></div>");
-    send(req, msg);
+      send(req, msg);
+    } else {
+      send(req, "<div class=box><p class=err>Odtworzenie kopii zapasowej przy tym starcie nie powiodło się, konfiguracja została wyczyszczona.");
+      if (backup_identity_kept())
+        send(req, " Konto SUPLA (GUID, AuthKey, e-mail, serwer) zostało zachowane: po ustawieniu Wi-Fi bramka połączy się z SUPLA Cloud "
+                  "jako to samo urządzenie.");
+      send(req, "</p></div>");
+    }
   }
   send(req, "<div class=box><h2>Pobierz kopię</h2><p>Plik zawiera całą konfigurację bramki: sparowane urządzenia Matter, sieć Thread, "
             "ustawienia SUPLA i Wi-Fi, kanały, grupy, piloty, reguły i hasło panelu. Pobieraj ją po każdym parowaniu: urządzeń "
@@ -3692,6 +3702,7 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
     send(req, "\n");
   }
   sendf(req, "SUPLA: status %d, kanałów %d\n", supla_status_code(), registry_count());
+  if (supla_identity_missing()) send(req, "UWAGA: brak GUID albo AuthKey bramki z kontem SUPLA; nowa tożsamość zablokowana, odtwórz kopię zapasową\n");
   {
     // Licznik bramek: sam stan, bez identyfikatora.
     StatsStatus st;

@@ -32,6 +32,7 @@ struct Marker {
 
 static int g_restored = 0;
 static bool g_was_reset = false;
+static bool g_identity_kept = false;
 // Bajt nagłówka z rodzajem pliku: 0 = kopia z panelu, 1 = plik czyszczenia (tylko wpisy zachowywane przy czyszczeniu).
 constexpr size_t kKindOffset = kHeader - 1;
 constexpr uint8_t kKindReset = 1;
@@ -307,6 +308,76 @@ static bool restore_entry(void* ctx, const char* ns, const char* key, uint8_t ty
   return err == ESP_OK;
 }
 
+// ---- konto SUPLA przy nieudanym odtwarzaniu ---------------------------------------------------------------------------------
+// GUID i AuthKey to tożsamość bramki w SUPLA Cloud; e-mail i serwer wskazują konto. Gdy odtwarzanie kopii się nie uda, NVS jest
+// czyszczone, ale te cztery wpisy wracają: bramka po ustawieniu Wi-Fi łączy się jako to samo urządzenie (z reakcjami,
+// powiadomieniami i scenami w Cloud), a nie jako nowe.
+
+namespace {
+constexpr size_t kIdentityCount = 4, kIdentityMax = 256;
+const char* const kIdentityKey[kIdentityCount] = {"guid", "authkey", "email", "suplaserver"};
+constexpr bool kIdentityBlob[kIdentityCount] = {true, true, false, false};
+struct Identity {
+  bool has[kIdentityCount];
+  size_t len[kIdentityCount];                  // napis: bez końcowego zera
+  char value[kIdentityCount][kIdentityMax + 1];  // napis: z końcowym zerem
+  bool complete() const { return has[0] && has[1]; }
+};
+}  // namespace
+
+static int identity_slot(const char* ns, const char* key) {
+  if (strcmp(ns, "supla") != 0) return -1;
+  for (size_t i = 0; i < kIdentityCount; i++)
+    if (strcmp(key, kIdentityKey[i]) == 0) return static_cast<int>(i);
+  return -1;
+}
+
+// Wpisy konta z pliku kopii (walk() z tą funkcją niczego nie zapisuje).
+static bool identity_collect(void* ctx, const char* ns, const char* key, uint8_t type, const uint8_t* data, size_t len) {
+  Identity& id = *static_cast<Identity*>(ctx);
+  const int i = identity_slot(ns, key);
+  if (i < 0 || len > kIdentityMax || type != (kIdentityBlob[i] ? NVS_TYPE_BLOB : NVS_TYPE_STR)) return true;
+  memcpy(id.value[i], data, len);
+  id.value[i][len] = 0;
+  id.len[i] = len;
+  id.has[i] = true;
+  return true;
+}
+
+// Wpisy konta z bieżącego NVS (przed skasowaniem).
+static void identity_read(Identity* id) {
+  nvs_handle_t h;
+  if (nvs_open("supla", NVS_READONLY, &h) != ESP_OK) return;
+  for (size_t i = 0; i < kIdentityCount; i++) {
+    size_t len = kIdentityMax + 1;
+    const esp_err_t err = kIdentityBlob[i] ? nvs_get_blob(h, kIdentityKey[i], id->value[i], &len)
+                                           : nvs_get_str(h, kIdentityKey[i], id->value[i], &len);
+    if (err != ESP_OK || len > kIdentityMax + (kIdentityBlob[i] ? 0 : 1)) continue;
+    if (!kIdentityBlob[i] && len > 0) len--;
+    id->value[i][len] = 0;
+    id->len[i] = len;
+    id->has[i] = true;
+  }
+  nvs_close(h);
+}
+
+static bool identity_write(const Identity& id) {
+  nvs_handle_t h;
+  if (nvs_open("supla", NVS_READWRITE, &h) != ESP_OK) return false;
+  bool ok = true;
+  for (size_t i = 0; i < kIdentityCount; i++) {
+    if (!id.has[i]) continue;
+    const esp_err_t err = kIdentityBlob[i] ? nvs_set_blob(h, kIdentityKey[i], id.value[i], id.len[i]) : nvs_set_str(h, kIdentityKey[i], id.value[i]);
+    if (err != ESP_OK) {
+      ESP_LOGE(TAG, "zapis supla/%s: %s", kIdentityKey[i], esp_err_to_name(err));
+      ok = false;
+    }
+  }
+  ok = nvs_commit(h) == ESP_OK && ok;
+  nvs_close(h);
+  return ok;
+}
+
 // ---- poczekalnia -------------------------------------------------------------------------------------------------------------
 
 static const esp_partition_t* stage_partition() { return esp_ota_get_next_update_partition(nullptr); }
@@ -399,6 +470,7 @@ const char* backup_stage_reset() {
 
 int backup_restored() { return g_restored; }
 bool backup_was_reset() { return g_was_reset; }
+bool backup_identity_kept() { return g_identity_kept; }
 
 void backup_apply_pending() {
   const esp_partition_t* part = stage_partition();
@@ -418,6 +490,12 @@ void backup_apply_pending() {
     g_restored = -1;
     return;
   }
+  // Konto SUPLA na wypadek nieudanego odtwarzania: z pliku, a gdy go tam nie ma, bieżące (tylko przy kopii z panelu; czyszczenie do
+  // stanu początkowego celowo usuwa konto).
+  Identity* from_file = static_cast<Identity*>(heap_caps_calloc(1, sizeof(Identity), MALLOC_CAP_SPIRAM));
+  Identity* current = static_cast<Identity*>(heap_caps_calloc(1, sizeof(Identity), MALLOC_CAP_SPIRAM));
+  if (from_file) walk(f, m.size, identity_collect, from_file);
+  if (current && !reset) identity_read(current);
   // Od tego miejsca przerwa w zasilaniu nie szkodzi: znacznik zostaje do końca, więc odtwarzanie powtórzy się przy następnym starcie.
   nvs_flash_deinit();
   Restore r = {};
@@ -431,15 +509,25 @@ void backup_apply_pending() {
   free(r.str);
   free(f);
   if (!ok) {
-    // Np. brak miejsca w NVS: lepsza czysta bramka niż konfiguracja odtworzona w połowie.
+    // Np. brak miejsca w NVS: lepsza czysta bramka niż konfiguracja odtworzona w połowie. Zostaje tylko konto SUPLA (GUID, AuthKey,
+    // e-mail, serwer), żeby bramka nie wróciła do SUPLA Cloud jako nowe urządzenie.
     ESP_LOGE(TAG, "odtwarzanie kopii nieudane: konfiguracja wyczyszczona");
     nvs_flash_deinit();
     nvs_flash_erase();
     nvs_flash_init();
+    const Identity* keep = from_file && from_file->complete() ? from_file : (current && current->complete() ? current : nullptr);
+    if (keep && identity_write(*keep)) {
+      g_identity_kept = true;
+      ESP_LOGW(TAG, "zachowano konto SUPLA (GUID i AuthKey %s)", keep == from_file ? "z kopii" : "sprzed odtwarzania");
+    } else if (keep) {
+      ESP_LOGE(TAG, "nie udało się zapisać konta SUPLA");
+    }
   } else {
     if (reset) ESP_LOGW(TAG, "bramka przywrócona do stanu początkowego (zachowane wpisy: %d)", count);
     else ESP_LOGW(TAG, "odtworzono kopię zapasową: %d wpisów", count);
   }
+  free(from_file);
+  free(current);
   esp_partition_erase_range(part, 0, 4096);
   g_restored = ok ? count : -1;
   g_was_reset = ok && reset;
