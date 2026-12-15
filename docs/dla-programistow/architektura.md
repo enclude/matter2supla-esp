@@ -66,4 +66,4 @@ Kontroler Matter, TLS do SUPLA i panel konkurują o pamięć wewnętrzną; duże
 
 ## Łatki na zależnościach
 
-Budowa nakłada łatki na ESP-Matter (BLE, timer godzin pracy) i `supla-device` (serwer WWW, polskie teksty): [Łatki ESP-Matter](latki-ble.md).
+Budowa nakłada łatki na ESP-Matter (BLE, timer godzin pracy), OpenThread (prefiksy z ogłoszeń RA) i `supla-device` (serwer WWW, polskie teksty): [Łatki ESP-Matter](latki-ble.md).

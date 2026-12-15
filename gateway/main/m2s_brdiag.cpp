@@ -16,12 +16,21 @@
 #include <openthread/dnssd_server.h>
 #include <openthread/ip6.h>
 #include <openthread/netdata.h>
+#include <openthread/platform/alarm-milli.h>
 #include <openthread/srp_server.h>
 #include <openthread/thread.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "m2s_ota.h"
+
+// Prefiksy PIO z ogłoszeń RA pominięte przez router graniczny (spoza ULA i adresów globalnych, np. 0:0:0:0::/64). Zmienne dodaje do
+// OpenThread łatka patches/ot-ra-reserved-prefix.py; zapisuje je zadanie OpenThread, czytać tylko pod blokadą esp_openthread_lock.
+extern "C" {
+extern uint32_t m2s_ot_bad_pio_count;
+extern otIp6Prefix m2s_ot_bad_pio_prefix;
+extern uint32_t m2s_ot_bad_pio_time;
+}
 
 namespace m2s {
 
@@ -77,6 +86,13 @@ constexpr const char* kBadOnlinkHint =
     "operatora). Router graniczny bramki przyjmuje go jako prefiks sieci Wi-Fi i nie ogłasza własnego, więc moduł aktualizacji nie ma "
     "adresu osiągalnego z sieci Thread. Napraw IPv6 w routerze albo wyłącz w nim ogłoszenia IPv6 (RA, SLAAC), potem uruchom ponownie "
     "bramkę i moduł";
+
+// Ten sam błąd routera, ale prefiks pominięty przez router graniczny bramki (łatka OpenThread): sieć Thread działa, router warto naprawić.
+constexpr const char* kBadPioIgnoredHint =
+    "router sieci Wi-Fi ogłasza nieprawidłowy prefiks IPv6 (zwykle 0:0:0:0::/64: IPv6 włączone w sieci domowej bez prefiksu od "
+    "operatora). Router graniczny bramki go pomija i ogłasza w sieci Wi-Fi własny prefiks ULA, więc moduł aktualizacji ma adres "
+    "osiągalny z sieci Thread. Zalecane jest i tak naprawienie IPv6 w routerze albo wyłączenie w nim ogłoszeń IPv6 (RA, SLAAC): inne "
+    "urządzenia w sieci domowej też budują z tego prefiksu adresy, które nigdzie nie prowadzą";
 
 const char* prefix_kind(const otIp6Prefix& p) {
   if (p.mLength == 0) return "trasa domyślna ::/0";
@@ -201,6 +217,12 @@ void brdiag_write(Out out, void* ctx) {
     outf(out, ctx, "prefiks on-link używany w Wi-Fi: %s (%s)\n", prefix_str(fav, a, sizeof(a)), prefix_kind(fav));
     onlink_bad = bad_onlink(fav);
     if (onlink_bad) outf(out, ctx, "UWAGA: %s\n", kBadOnlinkHint);
+  }
+  if (m2s_ot_bad_pio_count > 0) {
+    outf(out, ctx, "pominięte prefiksy on-link z ogłoszeń RA (spoza ULA i adresów globalnych): %lu, ostatni %s (%s), %lu s temu\n",
+         (unsigned long)m2s_ot_bad_pio_count, prefix_str(m2s_ot_bad_pio_prefix, a, sizeof(a)), prefix_kind(m2s_ot_bad_pio_prefix),
+         (unsigned long)((otPlatAlarmMilliGetNow() - m2s_ot_bad_pio_time) / 1000));
+    outf(out, ctx, "UWAGA: %s\n", kBadPioIgnoredHint);
   }
 
   out(ctx, "routery w sieci Wi-Fi (z ogłoszeń RA):\n");

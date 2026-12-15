@@ -46,13 +46,15 @@ docker run --rm -v "$CACHE_MOUNT:/cache" -e IDF_CCACHE_ENABLE=1 -e CCACHE_DIR=/c
   python3 /patches/ble-mtu-already-exchanged.py /opt/espressif/esp-matter/connectedhomeip/connectedhomeip/src/platform/ESP32/nimble/BLEManagerImpl.cpp
   python3 /patches/chip-no-operational-hours-timer.py /opt/espressif/esp-matter/connectedhomeip/connectedhomeip/src/platform/ESP32/ConfigurationManagerImpl.cpp
   python3 /patches/chip-udp-drop-on-full-queue.py /opt/espressif/esp-matter/connectedhomeip/connectedhomeip/src/inet/UDPEndPointImplLwIP.cpp
-  # Łatki CHIP ustawiają stały czas modyfikacji pliku (żeby kolejne uruchomienia kontenera nie przebudowywały biblioteki CHIP), więc przy
-  # zmianie łatek trzeba jednorazowo skasować skompilowane obiekty, inaczej zmiana nie trafi do firmware.
-  BLE_HASH=$(cat /patches/ble-*.py /patches/chip-*.py | md5sum | cut -d" " -f1)
+  python3 /patches/ot-ra-reserved-prefix.py $IDF_PATH/components/openthread/openthread/src/core/border_router/rx_ra_tracker.cpp
+  # Łatki CHIP i OpenThread ustawiają stały czas modyfikacji pliku (żeby kolejne uruchomienia kontenera nie przebudowywały bibliotek),
+  # więc przy zmianie łatek trzeba jednorazowo skasować skompilowane obiekty, inaczej zmiana nie trafi do firmware.
+  BLE_HASH=$(cat /patches/ble-*.py /patches/chip-*.py /patches/ot-*.py | md5sum | cut -d" " -f1)
   if [ "$(cat /cache/gw/.ble-patch-hash 2>/dev/null)" != "$BLE_HASH" ]; then
     rm -f /cache/gw/build/esp-idf/chip/obj/third_party/connectedhomeip/src/platform/ESP32/nimble/ESP32.BLEManagerImpl.cpp.o
     rm -f /cache/gw/build/esp-idf/chip/obj/third_party/connectedhomeip/src/platform/ESP32/ESP32.ConfigurationManagerImpl.cpp.o
     find /cache/gw/build/esp-idf/chip/obj -name "*UDPEndPointImplLwIP.cpp.o" -delete 2>/dev/null || true
+    rm -f /cache/gw/build/esp-idf/openthread/CMakeFiles/__idf_openthread.dir/openthread/src/core/border_router/rx_ra_tracker.cpp.obj
     mkdir -p /cache/gw && echo "$BLE_HASH" > /cache/gw/.ble-patch-hash
   fi
   HASH="$(cat sdkconfig.defaults* | md5sum | cut -c1-12)"
