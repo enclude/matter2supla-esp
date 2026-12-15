@@ -418,7 +418,7 @@ static const char kMatterCss[] =
     ".ctls{display:flex;flex-wrap:wrap;align-items:center;gap:2px 20px}.ctls form.sl{flex:1 1 240px;max-width:380px}"
     "form.sl label{display:flex;align-items:center;gap:8px;font-size:13px;color:#444}form.sl span{flex:none;min-width:58px}"
     "form.sl output{width:52px;text-align:right;flex:none;font-variant-numeric:tabular-nums}"
-    "input[type=range]{flex:1;min-width:0;padding:0;border:0;margin:0;height:28px;accent-color:#0a7a2f}input.wt{accent-color:#b36b00}"
+    "input[type=range]{flex:1;min-width:0;padding:0;border:0;margin:0;height:28px;accent-color:#0a7a2f}input.wt{accent-color:#b36b00}input.dm{accent-color:#a8a8a8}"
     ".cv{display:flex;gap:6px}.cv button{width:auto;padding:5px 10px}"
     "table.chl details summary{font-size:13px;padding:2px 0}ul.mb{list-style:none;padding:0;margin:2px 0 4px}"
     "ul.mb li{display:flex;gap:10px;align-items:center;font-size:13px;padding:3px 0;border-top:1px solid #f0f0f0}ul.mb li .mn{width:36%;flex:none}"
@@ -454,7 +454,9 @@ static const char kMatterScript[] =
     "var b=f.querySelector('button');b.disabled=true;b.textContent='...';mb++;"
     "send(f).then(function(r){b.textContent=r.status==204?'Miga (10 s)':'Bez odpowiedzi';})"
     ".catch(function(){b.textContent='Błąd połączenia';}).then(function(){setTimeout(function(){b.disabled=false;b.textContent='Lokalizuj';b.blur();mb--;},10000);});});"
-    "function ctl(f){var b=f.querySelector('button.tgl');if(b){b.setAttribute('aria-checked',b.getAttribute('aria-checked')=='true'?'false':'true');b.removeAttribute('data-u');}"
+    "function ctl(f){var b=f.querySelector('button.tgl'),c=f.closest('.cd'),l=f.querySelector('input.lv'),d=-1;"
+    "if(b){d=b.getAttribute('aria-checked')=='true';b.setAttribute('aria-checked',d?'false':'true');b.removeAttribute('data-u');}else if(l)d=0;"
+    "if(c&&d!==-1)c.querySelectorAll('input.lv').forEach(function(i){i.classList.toggle('dm',!!d)});"
     "mb++;send(f).then(function(r){if(r.status!=204)throw 0;note('');}).catch(function(){note('Polecenie nie zostało przyjęte (kanał offline albo brak połączenia z bramką).');})"
     ".then(function(){mb--;var a=document.activeElement;if(a&&f.contains(a))a.blur();clearTimeout(tm);tm=setTimeout(rf,1500);});}"
     "function out(i){var o=i.parentNode.querySelector('output');if(o)o.textContent=i.classList.contains('wt')?Math.round(1e6/(454-Math.floor(i.value*301/100)))+' K':i.value+'%';}"
@@ -672,8 +674,9 @@ static void send_ctl_form(httpd_req_t* req, int ch, int cmd, const char* cls) {
   send(req, b);
 }
 
-// Suwak (jasność albo biel); value < 0: brak danych (suwak w połowie, bez liczby).
-static void send_slider(httpd_req_t* req, int ch, int cmd, const char* label, int value, bool enabled) {
+// Suwak (jasność albo biel); value < 0: brak danych (suwak w połowie, bez liczby). Suwak jasności ma klasę lv, a przy zgaszonym kanale
+// (off) także dm: jest wyszarzony, ale działa (ustawienie jasności zapala kanał).
+static void send_slider(httpd_req_t* req, int ch, int cmd, const char* label, int value, bool enabled, bool off = false) {
   static char b[300];
   const bool white = cmd == kPanelWhite;
   const int v = value < 0 ? 50 : value;
@@ -682,9 +685,10 @@ static void send_slider(httpd_req_t* req, int ch, int cmd, const char* label, in
     if (white) snprintf(shown, sizeof(shown), "%d K", 1000000 / (454 - v * 301 / 100));
     else snprintf(shown, sizeof(shown), "%d%%", v);
   }
+  const char* cls = white ? " class=wt" : (cmd == kPanelLevel ? (off ? " class=\"lv dm\"" : " class=lv") : "");
   send_ctl_form(req, ch, cmd, "sl");
   snprintf(b, sizeof(b), "<label><span>%s</span><input type=range name=v min=%d max=100 value=%d%s%s aria-label=\"%s, kanał %d\"><output>%s</output></label></form>",
-           label, white ? 0 : 1, v, white ? " class=wt" : "", enabled ? "" : " disabled", label, ch, shown);
+           label, white ? 0 : 1, v, cls, enabled ? "" : " disabled", label, ch, shown);
   send(req, b);
 }
 
@@ -702,7 +706,7 @@ static void send_controls(httpd_req_t* req, int ch, bool head, bool online) {
     send(req, b);
     return;
   }
-  if (cls == kCtlDimmer || cls == kCtlLight) send_slider(req, ch, kPanelLevel, "Jasność", st.level, online);
+  if (cls == kCtlDimmer || cls == kCtlLight) send_slider(req, ch, kPanelLevel, "Jasność", st.level, online, st.on == 0);
   if (cls == kCtlLight && (st.white >= 0 || st.level < 0)) send_slider(req, ch, kPanelWhite, "Biel", st.white, online);
   if (cls == kCtlCover) {
     static const struct { int cmd; const char* label; } kCover[] = {{kPanelOpen, "&#9650; Otwórz"}, {kPanelStop, "&#9632; Stop"}, {kPanelClose, "&#9660; Zamknij"}};
@@ -3328,12 +3332,13 @@ static esp_err_t notify_get(httpd_req_t* req, void*) {
            "<input name=bp inputmode=numeric value=%u style=\"width:70px;display:inline-block\"> %% w dół</p>"
            "<p><label class=cb><input type=checkbox name=e4%s>restart bramki po awarii</label></p>"
            "<p><label class=cb><input type=checkbox name=e8%s>dostępna nowa wersja firmware bramki, wynik aktualizacji urządzenia</label></p>"
-           "<button>Zapisz ustawienia</button></form>"
-           "<p class=muted>Urządzenie niedostępne: liczy się brak połączenia z bramką przez podany czas (1-240 min); przez pierwsze 5 minut po starcie "
-           "bramki nic nie jest zgłaszane. Limit: najwyżej 240 powiadomień na godzinę.</p></div>",
+           "<button>Zapisz ustawienia</button></form>",
            cfg.enabled ? " checked" : "", (cfg.events & kNotifyEvOffline) ? " checked" : "", cfg.offline_min, (cfg.events & kNotifyEvBattery) ? " checked" : "",
            cfg.battery_pct, (cfg.events & kNotifyEvCrash) ? " checked" : "", (cfg.events & kNotifyEvUpdate) ? " checked" : "");
   send(req, b);
+  send(req, "<p class=muted>Urządzenie niedostępne: liczy się brak połączenia z bramką przez podany czas (1-240 min); przez pierwsze 5 minut po starcie "
+            "bramki nic nie jest zgłaszane. Nowa wersja firmware bramki jest zgłaszana tylko od 9:00 do 21:00 (wykryta w nocy czeka do rana). "
+            "Limit: najwyżej 240 powiadomień na godzinę.</p></div>");
   send_notify_rules(req, x);
   heap_caps_free(x);
   send(req, "</main></body></html>");

@@ -41,7 +41,7 @@ Włącza się je polami wyboru, bez reguł.
 - Przez pierwsze 5 minut po starcie bramki „niedostępne” nie jest zgłaszane: urządzenia dopiero się łączą.
 - Gdy kilka urządzeń przestaje odpowiadać w tym samym czasie, przychodzi jedna wiadomość z listą.
 - Słaba bateria jest zgłaszana raz. Kolejne zgłoszenie tego samego urządzenia przyjdzie dopiero wtedy, gdy bateria wzrośnie o 10 punktów ponad próg (wymiana) i znów spadnie, albo po restarcie bramki.
-- Nowa wersja jest zgłaszana raz na wersję, także po restarcie. Wynik aktualizacji urządzenia jest zgłaszany raz, po jej zakończeniu.
+- Nowa wersja jest zgłaszana raz na wersję, także po restarcie, i tylko od 9:00 do 21:00 czasu polskiego. Wydanie wykryte w nocy jest zgłaszane rano, po 9:00. Tych godzin nie da się zmienić. Wynik aktualizacji urządzenia jest zgłaszany raz, po jej zakończeniu.
 - Zwykły restart (aktualizacja, zmiana ustawień, odłączenie zasilania) nie wysyła niczego.
 
 ## Reguły
@@ -110,4 +110,5 @@ Stan na 12.12.2026, wersja testowa 0.1.27-dev3, bramka na XIAO ESP32-S3.
 | progi mocy, napięcia i natężenia gniazdka z licznikiem oraz czas trwania „przez ile minut” (dodane później; sprawdzono tylko, że firmware się buduje) | **niesprawdzone na sprzęcie**, także formularz na stronie |
 | zdarzenia bramki (urządzenie niedostępne i powrót, słaba bateria, restart po awarii, nowa wersja) | **niesprawdzone na sprzęcie** |
 | limit 240 na godzinę, ponowienia bez internetu, wstrzymanie na czas aktualizacji | **niesprawdzone na sprzęcie** |
+| zgłaszanie nowej wersji tylko od 9:00 do 21:00 (dodane 16.12.2026; sprawdzono tylko, że firmware się buduje) | **niesprawdzone na sprzęcie** |
 | polecenia konsoli `m2s push` | **niesprawdzone na sprzęcie** |

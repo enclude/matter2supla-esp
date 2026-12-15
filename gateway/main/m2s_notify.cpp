@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "m2s_boot.h"
+#include "m2s_clock.h"
 #include "m2s_matter.h"
 #include "m2s_remote.h"
 #include "m2s_rules.h"
@@ -44,6 +45,10 @@ constexpr int kHourLimit = 240;                     // najwyżej tyle wiadomośc
 constexpr uint32_t kHourMs = 60 * 60 * 1000;
 constexpr uint32_t kTickMs = 5000;
 constexpr uint32_t kQuietAfterBootMs = 5 * 60 * 1000;  // po starcie urządzenia dopiero się łączą: bez zgłoszeń „niedostępne”
+// Wiadomość o nowej wersji firmware bramki idzie tylko w tych godzinach czasu lokalnego (od 9:00 do 21:00, stałe, bez ustawienia
+// w panelu): wydanie wykryte w nocy czeka do rana. Bez ustawionego zegara też czeka.
+constexpr int kUpdateFromHour = 9;
+constexpr int kUpdateToHour = 21;
 constexpr int kBatteryRearm = 10;                   // ponowne zgłoszenie baterii dopiero po wzroście o tyle punktów ponad próg
 constexpr uint32_t kWaitIpMs = 120 * 1000;
 constexpr size_t kBodySize = 1400;
@@ -611,13 +616,19 @@ void notify_tick(uint32_t now) {
     }
   }
   char version[24] = "";
+  struct tm lt = {};
+  const bool day = clock_local(&lt) && lt.tm_hour >= kUpdateFromHour && lt.tm_hour < kUpdateToHour;
   {
     Lock lock;
     if (g_update_pending[0] && strcmp(g_update_pending, g_update_reported) != 0) {
-      snprintf(version, sizeof(version), "%s", g_update_pending);
-      snprintf(g_update_reported, sizeof(g_update_reported), "%s", g_update_pending);
+      if (day) {  // poza oknem godzinowym wersja zostaje w g_update_pending do 9:00
+        snprintf(version, sizeof(version), "%s", g_update_pending);
+        snprintf(g_update_reported, sizeof(g_update_reported), "%s", g_update_pending);
+        g_update_pending[0] = 0;
+      }
+    } else {
+      g_update_pending[0] = 0;
     }
-    g_update_pending[0] = 0;
   }
   char device[kDeviceUpdateLen] = "";
   {
