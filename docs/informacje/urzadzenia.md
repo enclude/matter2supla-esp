@@ -20,6 +20,24 @@ Typ urządzenia bramka rozpoznaje sama po parowaniu: czyta listę klastrów każ
 | WindowCovering (0x0102) | roleta („sterowanie roletą”) | pozycję prowadzi urządzenie, patrz [Rolety](#rolety); sprawdzone na Sonoff MINI-RBS (Wi-Fi) |
 | dwa endpointy OnOff, wybór „Roleta na dwóch przekaźnikach” | roleta, pozycja liczona z czasu przejazdu | patrz [Rolety](#rolety); **niesprawdzone na sprzęcie** |
 
+## Sprawdzone urządzenia
+
+Stan na 16.12.2026: urządzenia sparowane z bramką testową (XIAO ESP32-S3 z radiem XIAO ESP32-C6, firmware 0.1.36). Nazwa, VID/PID i wersja firmware pochodzą z danych diagnostycznych bramki (sekcja „Urządzenia”, odczyt z klastra BasicInformation). Wszystkie poniższe były tego dnia online i pokazywały w panelu bieżący stan (piloty: połączone, z bateriami).
+
+| Urządzenie (nazwa w Matter) | VID / PID | Firmware | Kanał SUPLA | Na bramce testowej |
+| --- | --- | --- | --- | --- |
+| IKEA of Sweden GRILLPLATS Plug | 0x117C / 0x1000 | 1.4.6, 1.4.12 | przekaźnik + licznik energii | 3 gniazdka; [wykresy mocy i energii](../instrukcja/panel.md#zrzuty-ekranu) |
+| IKEA of Sweden KAJPLATS E27 WS G60 clear 470lm | 0x117C / 0x900A | 1.1.0 | ściemniacz z regulacją bieli | 2 żarówki, zaktualizowane z 1.0.28 do 1.1.0 przez [moduł aktualizacji](../instrukcja/aktualizacje-urzadzen.md) |
+| IKEA of Sweden KAJPLATS GU10 WS 575lm | 0x117C / 0x9002 | 1.1.0, 1.2.0 | ściemniacz z regulacją bieli | 4 żarówki w jednej [grupie świateł](../instrukcja/kanaly.md) |
+| IKEA of Sweden KAJPLATS E27 WS globe 1521lm | 0x117C / 0x9003 | 1.2.0 | ściemniacz z regulacją bieli | 2 żarówki w jednej grupie świateł |
+| IKEA of Sweden TIMMERFLOTTE temp/hmd sensor | 0x117C / 0x8005 | 1.0.21 | temperatura i wilgotność, bateria | |
+| IKEA of Sweden KLIPPBOK water leak sensor | 0x117C / 0x8006 | 1.0.11 | czujnik zalania, bateria | z regułą akcji lokalnej |
+| IKEA of Sweden BILRESA dual button | 0x117C / 0x8001 | 1.8.5 | bez kanału: [pilot](../instrukcja/akcje-lokalne.md#piloty-i-akcje-lokalne) | 1 pilot (jasność i biel grupy) |
+| IKEA of Sweden BILRESA scroll wheel | 0x117C / 0x8000 | 1.8.7 | bez kanału: pilot | 3 piloty |
+| SONOFF WiFi Smart Switch (MINI-RBS, Matter przez Wi-Fi) | 0x1321 / 0x00CE | v1.0 | roleta | [Rolety](#rolety) |
+
+Sprawdzone wcześniej, bez zapisanych VID/PID i wersji firmware: IKEA ALPSTUGA (CO2, PM2.5, temperatura i wilgotność), IKEA MYGGBETT (czujnik otwarcia), IKEA MYGGSPRAY (czujnik ruchu), Sonoff MINI-R4M (przekaźnik, Matter przez Wi-Fi) i żarówka kolorowa RGB (HS). Czujnik otwarcia, czujnik ruchu i przekaźnik są na bramce testowej, ale 16.12.2026 były offline (bramka nie odczytała ich modelu).
+
 ## Urządzenia Matter na Wi-Fi
 
 Bramka paruje także urządzenia Matter łączące się przez Wi-Fi (np. Sonoff MINI-R4M, MINI-RBS). Przy parowaniu przekazuje urządzeniu nazwę i hasło sieci Wi-Fi, z którą sama jest połączona; urządzenie Thread dostaje jak dotąd dataset sieci Thread. Kanały są dobierane tak samo jak dla urządzeń Thread (np. MINI-R4M: przekaźnik).

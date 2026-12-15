@@ -8,7 +8,7 @@ Panel, strona **Kopia zapasowa** (`/kopia`: „Kopia” w nawigacji panelu albo 
 
 ![Panel: kopia zapasowa](../img/panel-kopia.png)
 
-Na zrzucie bramka z utworzoną siecią Thread: odtworzenie jest wtedy niedostępne, a strona to wyjaśnia. Na świeżej bramce w tym miejscu jest wybór pliku i przycisk „Wyślij plik i odtwórz”. Od wersji 0.1.33 pod spodem jest jeszcze sekcja „Stan początkowy” (opis niżej).
+Na zrzucie bramka z utworzoną siecią Thread: odtworzenie jest wtedy niedostępne, a strona to wyjaśnia. Na świeżej bramce w tym miejscu jest wybór pliku i przycisk „Wyślij plik i odtwórz”. Pod spodem jest sekcja „Stan początkowy” (od wersji 0.1.33, opis niżej) z polem na słowo potwierdzenia RESET.
 
 - **Pobieraj kopię po każdym parowaniu i większej zmianie.** Urządzeń sparowanych później w starszej kopii nie ma i po odtworzeniu trzeba je dodać ponownie.
 - **Plik nie jest zaszyfrowany.** Zawiera hasło Wi-Fi, klucze sieci Thread, Matter i SUPLA oraz klucze Pushover, jeśli używasz [powiadomień](powiadomienia.md). Przechowuj go jak hasło.

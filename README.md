@@ -55,12 +55,12 @@ Poza kanałami SUPLA bramka ma panel WWW (kanały ze sterowaniem z przeglądarki
 
 ## Co działa
 
-Sprawdzone na sprzęcie:
+Sprawdzone na sprzęcie (modele z VID/PID i wersjami firmware: [Sprawdzone urządzenia](docs/informacje/urzadzenia.md#sprawdzone-urządzenia)):
 
 | Urządzenie | Kanały SUPLA |
 | --- | --- |
-| IKEA GRILLPLATS (gniazdko z pomiarem energii) | przekaźnik + licznik energii (V, A, W, kWh) |
-| IKEA KAJPLATS WS (biel regulowana) | ściemniacz z regulacją bieli (DIMMER_CCT) |
+| IKEA GRILLPLATS (gniazdko z pomiarem energii) | przekaźnik + licznik energii (V, A, W, kWh), wykresy mocy i energii w panelu |
+| IKEA KAJPLATS WS (biel regulowana): E27 G60 clear 470lm, GU10 575lm, E27 globe 1521lm | ściemniacz z regulacją bieli (DIMMER_CCT), także w grupach świateł |
 | Żarówka kolorowa RGB (HS) | ściemniacz z bielą i kolorem (DIMMER_CCT_AND_RGB) |
 | IKEA TIMMERFLOTTE | temperatura i wilgotność, bateria |
 | IKEA ALPSTUGA | CO2 (ppm), PM2.5 (µg/m³), temperatura i wilgotność |
@@ -77,7 +77,10 @@ Częściowo sprawdzone albo niesprawdzone na sprzęcie:
 
 Nowe, sprawdzone tylko częściowo:
 - [aktualizacje firmware urządzeń Matter](docs/instrukcja/aktualizacje-urzadzen.md) przez osobny moduł ESP32-C5 albo ESP32-C6 (od wersji 0.1.29): dwie żarówki IKEA KAJPLATS E27 zaktualizowane z modułem na ESP32-C5; program modułu na ESP32-C6, urządzenia na baterii (piloty BILRESA) i wgrywanie modułu ze strony wgrywania niesprawdzone,
-- [edytor pliku kopii zapasowej](docs/instrukcja/kopia-zapasowa.md#podgląd-i-zmiana-pliku-w-przeglądarce) w przeglądarce: odczyt i zapis pliku sprawdzone, odtworzenie zmienionego pliku na bramce niesprawdzone.
+- [edytor pliku kopii zapasowej](docs/instrukcja/kopia-zapasowa.md#podgląd-i-zmiana-pliku-w-przeglądarce) w przeglądarce: odczyt, zapis i odtworzenie zmienionego pliku na bramce sprawdzone (13.12.2026),
+- [przywrócenie bramki do stanu początkowego](docs/instrukcja/kopia-zapasowa.md) z panelu (bez wymazywania flash, zostają Wi-Fi i hasło panelu): sprawdzone 14.12.2026,
+- [ponowne sparowanie tego samego urządzenia](docs/instrukcja/kanaly.md#zamiana-i-odłączanie-urządzeń) (rozpoznanie po certyfikacie urządzenia, przejęcie dawnych kanałów, nazw i miejsc w grupach): **niesprawdzone na sprzęcie**,
+- [ochrona tożsamości SUPLA](docs/instrukcja/kopia-zapasowa.md#jak-to-działa) (bramka z kontem SUPLA bez GUID nie tworzy nowego urządzenia w Cloud, nieudane odtworzenie kopii zachowuje GUID i AuthKey): w kodzie po 0.1.37, **niesprawdzone na sprzęcie**.
 
 Nie ma jeszcze: podpisu obrazów OTA. Szczegóły, zasady i ograniczenia: [Obsługiwane urządzenia](docs/informacje/urzadzenia.md).  
 [(spis treści)](#spis-treści)

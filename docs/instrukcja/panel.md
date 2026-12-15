@@ -37,6 +37,18 @@ Ta sama strona na telefonie (Pixel 9a, ekran 412 px CSS). Na ekranach węższych
 
 ![Panel: urządzenia Matter na telefonie](../img/panel-matter-telefon.png)
 
+Sekcja „Zużycie energii” pod listą kanałów: wykres dla każdego licznika energii (przycisk „Wykres” przy liczniku przewija do niego). Nad wykresami są trzy rodzaje: **Moc (24 h)** to średnia moc co 5 minut, **Energia na godzinę (24 h)** to słupki z energią z kolejnych godzin, **Energia na dzień (7 dni)** to słupki z kolejnych dni. Nad każdym wykresem: moc teraz, energia od północy i stan licznika urządzenia. Historię bramka liczy od swojego ostatniego startu (w pamięci RAM, znika po restarcie); pełną historię zapisuje SUPLA Cloud. Zrzuty z bramki testowej po ok. 9 godzinach pracy (trzy gniazdka IKEA GRILLPLATS: lampa wyłączona po kilkunastu minutach, choinka ok. 8 W, drukarka 3D w trakcie i po wydruku):
+
+![Panel: wykres mocy z 24 h](../img/panel-energia-moc.png)
+
+![Panel: energia na godzinę](../img/panel-energia-godziny.png)
+
+![Panel: energia na dzień](../img/panel-energia-dni.png)
+
+Wykres mocy na telefonie:
+
+![Panel: wykres mocy na telefonie](../img/panel-energia-telefon.png)
+
 W stanie kanału kolor pomarańczowy oznacza grupę, w której część żarówek nie odpowiada, a czerwony kanał offline. Dopisek przy węźle „adres zapamiętany (brak rejestracji SRP)” oznacza urządzenie osiągane z zapisanego adresu ([Obsługiwane urządzenia](../informacje/urzadzenia.md)).
 
 Powiadomienia (`/powiadomienia`), tu bez ustawionych kluczy konta Pushover:

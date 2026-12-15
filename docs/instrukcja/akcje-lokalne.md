@@ -61,6 +61,10 @@ Każda reguła czujnika i każda [reguła progowa](#akcje-z-progów-pomiarów) m
 2. W polach „w godzinach od” i „do” wpisz 22:00 i 6:00. Dni zostaw wszystkie zaznaczone (codziennie) albo odznacz te, w które reguła ma nie działać.
 3. „Dodaj regułę”. Lista reguł pokazuje przy niej „tylko w godzinach 22:00-6:00, codziennie” i czy teraz trwa okno.
 
+Na zrzucie pod istniejącą regułą rozwinięte jest „dodaj okno godzinowe” z godzinami 22:00-6:00 (przed „Zapisz godziny”), a niżej formularz nowej reguły z pustym oknem:
+
+![Panel: okno godzinowe reguły czujnika](../img/panel-akcje-okno.png)
+
 !!! warning "Stan sprawdzenia"
     Sprawdzone na bramce (13.12.2026, czas zimowy): zegar z NTP w czasie polskim, dodanie reguły z oknem, zmiana godzin i dni, „Bez okna”, reguła z przełącznika wirtualnego pominięta poza oknem i wykonana w oknie (także w oknie przez północ). **Niesprawdzone na sprzęcie:** okna reguł progowych, reguły z fizycznego czujnika ruchu, czas letni i noc zmiany czasu, zegar z serwera SUPLA bez NTP, zachowanie przy nieustawionym zegarze, odtworzenie kopii zapasowej z oknami, polecenia konsoli. Logika „czy chwila mieści się w oknie” (okno przez północ, dni tygodnia, granice) jest sprawdzona testem na komputerze.
 
@@ -99,7 +103,9 @@ Gdy godziny mają się zmieniać według wschodu i zachodu słońca (tego bramka
 
 Na stronie `/akcje`, w sekcji „Progi pomiarów”, pomiarowi kanału można przypisać próg, kanał docelowy i akcję: gdy wartość przejdzie powyżej albo poniżej progu, bramka wykonuje akcję. Przykłady: „moc powyżej 2000 W -> wyłącz gniazdko”, „moc poniżej 5 W przez 3 min -> włącz przełącznik wirtualny »pranie skończone«”, „wilgotność powyżej 70 % -> włącz wentylator”.
 
-![Panel: progi pomiarów z przykładową regułą](../img/panel-akcje-progi.png)
+![Panel: progi pomiarów, formularz nowej reguły z oknem godzinowym](../img/panel-akcje-progi.png)
+
+Na zrzucie wypełniony, jeszcze niedodany przykład: gdy licznik choinki pokaże moc powyżej 5 W w godzinach 23:00-6:00, bramka wyłączy jej gniazdko.
 
 !!! warning "Stan sprawdzenia"
     Sprawdzone na bramce (2026-12-13): formularz i lista na stronie `/akcje`, odrzucanie błędnych danych (próg spoza zakresu, tekst zamiast liczby, czas ponad 240 min, akcja niepasująca do kanału, duplikat), przycisk „Wykonaj”, zachowanie reguł po wgraniu nowej wersji, usuwanie. **Niesprawdzone na sprzęcie:** samoczynne zadziałanie przy przejściu przez próg, czas trwania, histereza, warunek, ponawianie, polecenia konsoli.
