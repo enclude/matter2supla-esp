@@ -418,7 +418,7 @@ static const char kMatterCss[] =
     ".ctls{display:flex;flex-wrap:wrap;align-items:center;gap:2px 20px}.ctls form.sl{flex:1 1 240px;max-width:380px}"
     "form.sl label{display:flex;align-items:center;gap:8px;font-size:13px;color:#444}form.sl span{flex:none;min-width:58px}"
     "form.sl output{width:52px;text-align:right;flex:none;font-variant-numeric:tabular-nums}"
-    "input[type=range]{flex:1;min-width:0;padding:0;border:0;margin:0;height:28px;accent-color:#0a7a2f}input.wt{accent-color:#b36b00}input.dm{accent-color:#a8a8a8}"
+    "input[type=range]{flex:1;min-width:0;padding:0;border:0;margin:0;height:28px;accent-color:#0a7a2f}input.wt{accent-color:#b36b00}input.dm{accent-color:#888}"
     ".cv{display:flex;gap:6px}.cv button{width:auto;padding:5px 10px}"
     "table.chl details summary{font-size:13px;padding:2px 0}ul.mb{list-style:none;padding:0;margin:2px 0 4px}"
     "ul.mb li{display:flex;gap:10px;align-items:center;font-size:13px;padding:3px 0;border-top:1px solid #f0f0f0}ul.mb li .mn{width:36%;flex:none}"
@@ -675,7 +675,8 @@ static void send_ctl_form(httpd_req_t* req, int ch, int cmd, const char* cls) {
 }
 
 // Suwak (jasność albo biel); value < 0: brak danych (suwak w połowie, bez liczby). Suwak jasności ma klasę lv, a przy zgaszonym kanale
-// (off) także dm: jest wyszarzony, ale działa (ustawienie jasności zapala kanał).
+// (off) także dm: jest wyszarzony, ale działa (ustawienie jasności zapala kanał). Szarość nie jaśniejsza niż #888: przy jaśniejszym
+// kolorze akcentu Chrome rysuje niezapełnioną część toru na czarno.
 static void send_slider(httpd_req_t* req, int ch, int cmd, const char* label, int value, bool enabled, bool off = false) {
   static char b[300];
   const bool white = cmd == kPanelWhite;
