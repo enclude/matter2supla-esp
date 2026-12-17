@@ -56,7 +56,7 @@ Co jeszcze pokazuje sekcja:
 
 Bramka wycofuje kanał automatycznie tylko wtedy, gdy wie, że serwer go wcześniej przyjął: zapisuje to po każdej udanej rejestracji, dla danego serwera i GUID. Do pierwszej udanej rejestracji po aktualizacji (i po zmianie serwera, e-maila albo GUID) nic nie dzieje się automatycznie. Po raporcie bramka restartuje się najwyżej dwa razy z rzędu bez udanej rejestracji; nie restartuje się w pierwszych 90 s po aktualizacji firmware (zatwierdzanie nowej wersji). Konsola: `m2s chdel status`.
 
-**Niesprawdzone na serwerze SUPLA w bramce ESP** (17.12.2026): usunięcie kanału w Cloud i wycofanie, flagi, wstrzymanie nowych kanałów, usunięcie w panelu, usunięcie ostatniego kanału. Mechanizm jest taki sam jak w wersji Linux, gdzie był sprawdzony na serwerze. Na bramce testowej sprawdzono, że po aktualizacji wszystkie kanały mają te same numery i typy, a bramka rejestruje się jak wcześniej.
+**Sprawdzone na serwerze SUPLA** (17.12.2026, bramka testowa): flagi, przycisk „Usuń” w SUPLA Cloud, usunięcie kanału w Cloud i automatyczne wycofanie (restart i rejestracja bez niego, pozostałe kanały z tymi samymi numerami). Po aktualizacji do 0.1.39 wszystkie kanały mają te same numery i typy. **Niesprawdzone:** usunięcie w panelu, kilka usunięć po kolei, nowy kanał zaraz po usunięciu (wstrzymanie), grupa, roleta na dwóch przekaźnikach, gniazdko z licznikiem, usunięcie ostatniego kanału.
 
 ## Nazwy kanałów
 
