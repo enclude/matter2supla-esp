@@ -503,7 +503,8 @@ static bool model_caption(uint64_t node, uint8_t kind, char* out, size_t size) {
 const char* channel_initial_caption(int index) { return (g_captions && index >= 0 && index < g_count) ? g_captions[index] : ""; }
 
 // ---- odłączanie i zamiana urządzeń ------------------------------------------------------------------------------------
-// Kanałów SUPLA nie wolno usuwać ani zmieniać ich typu (konflikt kanałów), ale urządzenie za kanałem można zmienić: wpis rejestru
+// Typu kanału SUPLA pod istniejącym numerem nie wolno zmieniać (konflikt kanałów; usuwanie kanałów: channel_retire), ale urządzenie
+// za kanałem można zmienić: wpis rejestru
 // jest przepisywany w miejscu, a numer kanału, nazwa i historia w SUPLA zostają. Zmiany działają po restarcie bramki.
 
 static bool is_group_kind(uint8_t kind) { return kind == kKindLightGroup || kind == kKindRgbLightGroup; }

@@ -35,6 +35,7 @@
 #include "m2s_backup.h"
 #include "m2s_board.h"
 #include "m2s_boot.h"
+#include "m2s_chdel.h"
 #include "m2s_clock.h"
 #include "m2s_devinfo.h"
 #include "m2s_mem.h"
@@ -231,6 +232,7 @@ static void send(httpd_req_t* req, const char* s) {
 }
 
 static bool actions_visible();
+static void send_chdel_banner(httpd_req_t* req);
 
 // Początek strony: nagłówek z tytułem karty, opcjonalne dodatki do <head>, nagłówek h1 i wspólna nawigacja z wyróżnioną bieżącą
 // stroną (cur = adres strony albo nullptr; nav = false dla strony bez nawigacji, np. ustawiania pierwszego hasła).
@@ -264,6 +266,7 @@ static void send_page_start(httpd_req_t* req, const char* title, const char* cur
               "nie tworzy nowej tożsamości (w SUPLA Cloud byłaby nowym urządzeniem, bez reakcji, powiadomień i scen) i nie łączy się "
               "z serwerem. Odtwórz kopię zapasową na stronie <a href=\"/kopia\">Kopia</a>.</p></div>");
   }
+  send_chdel_banner(req);
 }
 
 // Formularze POST na stronach własnych muszą zawierać token CSRF serwera supla-device (pole "csrf").
@@ -722,13 +725,34 @@ static void send_controls(httpd_req_t* req, int ch, bool head, bool online) {
   }
 }
 
+// Zwinięta lista kanałów usuniętych z SUPLA (numery, które nie wrócą) pod listą kanałów.
+static void send_retired_list(httpd_req_t* req, int count) {
+  if (count == 0) return;
+  static char b[300], esc[150];
+  snprintf(b, sizeof(b), "<details class=muted><summary>Usunięte z SUPLA (%d)</summary><ul>", count);
+  send(req, b);
+  for (int i = 0; i < registry_count(); i++) {
+    const Entry* e = registry_get(i);
+    if (!entry_retired(e)) continue;
+    escape_to(esc, sizeof(esc), channel_name(i));
+    snprintf(b, sizeof(b), "<li>kanał %d: %s%s%s</li>", i, esc, esc[0] ? " - " : "", kind_name(e->kind));
+    send(req, b);
+  }
+  send(req, "</ul><a href=\"/zaawansowane#usuwanie\">Usuwanie kanałów SUPLA</a></details>");
+}
+
 // Lista kanałów (filtry + tabela) w elemencie #chs. Skrypt strony pobiera ją co 10 s osobno (/matter?t=1) i podmienia w miejscu, bez
 // przeładowania strony. Licznik energii gniazdka jest wciętym wierszem pod jego przekaźnikiem (ze swoim numerem kanału SUPLA).
 static void send_channel_list(httpd_req_t* req) {
   static char desc[128], b[400], title[48], details[160];  // statyczne: mały stos serwera WWW
   int offline = 0, count[5] = {};
   static const char kKinds[] = "lsczv";
+  int retired = 0;
   for (int i = 0; i < registry_count(); i++) {
+    if (entry_retired(registry_get(i))) {  // kanał usunięty z SUPLA: tylko zwinięta lista pod tabelą
+      retired++;
+      continue;
+    }
     entry_describe(i, desc, sizeof(desc));
     if (folded_meter(i)) continue;
     if (state_level(desc) == 2) offline++;
@@ -736,7 +760,7 @@ static void send_channel_list(httpd_req_t* req) {
     if (k) count[k - kKinds]++;
   }
   send(req, "<div id=chs>");
-  if (registry_count() == 0) {
+  if (active_count() == 0) {
     send(req, "<p>Brak kanałów. Sparuj pierwsze urządzenie poniżej.</p></div>");
     return;
   }
@@ -757,7 +781,7 @@ static void send_channel_list(httpd_req_t* req) {
   }
   send(req, "</div><table class=chl><thead><tr><th>Nr</th><th>Kanał</th><th>Stan</th><th></th><th></th></tr></thead>");
   for (int i = 0; i < registry_count(); i++) {
-    if (folded_meter(i)) continue;
+    if (folded_meter(i) || entry_retired(registry_get(i))) continue;
     const Entry* e = registry_get(i);
     entry_describe(i, desc, sizeof(desc));
     const int level = state_level(desc);
@@ -846,7 +870,9 @@ static void send_channel_list(httpd_req_t* req) {
     }
     send(req, "</tbody>");
   }
-  send(req, "</table><p class=\"muted none\" id=fe hidden>Żaden kanał nie pasuje do filtra.</p></div>");
+  send(req, "</table><p class=\"muted none\" id=fe hidden>Żaden kanał nie pasuje do filtra.</p>");
+  send_retired_list(req, retired);
+  send(req, "</div>");
 }
 
 static void send_matter_foot(httpd_req_t* req, bool thread) {
@@ -918,7 +944,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
   }
 
   // Parowanie zwinięte, gdy są już kanały i nic się nie dzieje; rozwinięte przy pierwszym urządzeniu, w trakcie, po błędzie i przy zamianie.
-  const bool pair_open = registry_count() == 0 || st.state == PairState::Running || st.state == PairState::Failed || query_node(req, "replace") != 0;
+  const bool pair_open = active_count() == 0 || st.state == PairState::Running || st.state == PairState::Failed || query_node(req, "replace") != 0;
   send(req, pair_open ? "<details class=box id=pair open>" : "<details class=box id=pair>");
   send(req, "<summary><h3>Sparuj nowe urządzenie Matter</h3></summary>");
   if (st.state == PairState::Running) {
@@ -964,6 +990,7 @@ static esp_err_t matter_get(httpd_req_t* req, void*) {
       send(req, "<p id=gp>Kanał SUPLA dla żarówki<select name=group id=grp><option value=-1>osobny kanał</option>");
       for (int g = 0; g < group_count(); g++) {
         const Group* grp = group_get(g);
+        if (group_retired(g)) continue;
         const int gc = group_channel(g);
         char opt[160];
         snprintf(opt, sizeof(opt), "<option value=%d data-k=%c>dołącz do grupy %d", g, grp->kind == kKindRgbLight ? 'c' : 'w', g + 1);
@@ -1085,7 +1112,7 @@ static esp_err_t matter_post(httpd_req_t* req, const Supla::EspIdfWebServer::Cus
 }
 
 // ------------------------------------------------------------------------------------------------------------ /zaawansowane
-// Zamiana i odłączanie urządzeń. Kanałów SUPLA nie wolno usuwać, więc zmienia się tylko urządzenie za kanałem.
+// Zamiana i odłączanie urządzeń: zmienia się tylko urządzenie za kanałem (usuwanie kanałów: sekcja „Usuwanie kanałów SUPLA”).
 
 // Węzły z rejestru (także odłączone) i z grup, bez powtórzeń.
 static int collect_nodes(uint64_t* out, int max) {
@@ -1236,7 +1263,7 @@ static void send_groups_section(httpd_req_t* req) {
     int shown = 0;
     for (int g = 0; g < group_count(); g++) {
       const Group* grp = group_get(g);
-      if (!grp || grp->kind != b.kind) continue;
+      if (!grp || grp->kind != b.kind || group_retired(g)) continue;
       snprintf(buf, sizeof(buf), "<label class=cb><input type=checkbox name=c%d_%d value=1%s>", i, g, bulb_in_group(grp, b.node, b.endpoint) ? " checked" : "");
       send(req, buf);
       send_group_label(req, g);
@@ -1257,9 +1284,9 @@ static void send_virtual_section(httpd_req_t* req) {
             "fizycznie nie przełącza. Przełącznik służy jako tryb albo flaga (np. „tryb nocny”, „urlop”), światło wirtualne także jako "
             "zapamiętana jasność, biel i kolor. Stan ustawia aplikacja, harmonogram albo scena SUPLA, pilot albo reguła, a w zakładce "
             "<a href=\"/akcje#cz\">Akcje</a> włączenie i wyłączenie kanału może uruchamiać akcje i być warunkiem reguł. Stan przetrwa restart "
-            "bramki. Nowy kanał wirtualny trafia na koniec listy i bramka się restartuje; kanału SUPLA nie da się usunąć, więc usunięty "
-            "kanał wirtualny zostawia wolny kanał (offline), który przejmie następny dodany kanał tego samego rodzaju (bez restartu). "
-            "Usunięcie kasuje też akcje pilotów, reguły i powiadomienia, które go używały.</p>");
+            "bramki. Nowy kanał wirtualny trafia na koniec listy i bramka się restartuje. Usunięty tutaj kanał wirtualny zostaje w SUPLA jako "
+            "wolny kanał (offline), który przejmie następny dodany kanał tego samego rodzaju (bez restartu); żeby zniknął z SUPLA, usuń go "
+            "w SUPLA Cloud albo niżej w „Usuwanie kanałów SUPLA”. Usunięcie kasuje też akcje pilotów, reguły i powiadomienia, które go używały.</p>");
   static char b[700];
   bool any = false;
   for (int i = 0; i < registry_count(); i++) {
@@ -1296,13 +1323,14 @@ static void send_virtual_section(httpd_req_t* req) {
 }
 
 static void send_names_section(httpd_req_t* req) {
-  if (registry_count() == 0) return;
+  if (active_count() == 0) return;
   send(req, "<div class=box id=nazwy><h3>Nazwy kanałów</h3><p class=muted>Nazwa jest widoczna w panelu bramki (lista kanałów, Zaawansowane) i jest "
             "nazwą początkową kanału w SUPLA, którą serwer przyjmuje tylko dla kanału bez nazwy (przy pierwszej rejestracji): zmiana tutaj nie zmienia "
             "nazwy kanału, który już jest w SUPLA. Nazwy z aplikacji SUPLA nie wracają tutaj. Pusta nazwa usuwa nazwę. Bez restartu.</p>"
             "<table class=ch><tr class=h><th>Nr</th><th>Kanał</th><th>Nazwa</th></tr>");
   for (int i = 0; i < registry_count(); i++) {
     const Entry* e = registry_get(i);
+    if (entry_retired(e)) continue;
     char b[200];
     if (e->kind == kKindLightGroup || e->kind == kKindRgbLightGroup)
       snprintf(b, sizeof(b), "<tr><td>%d</td><td>grupa świateł %u<br><small>%s</small></td>", i, (unsigned)e->endpoint + 1, e->kind == kKindRgbLightGroup ? "RGB" : "biel");
@@ -1386,6 +1414,179 @@ static void send_antenna_section(httpd_req_t* req) {
   send(req, "</p></div>");
 }
 
+// ---- usuwanie kanałów SUPLA (Zaawansowane, #usuwanie) ----------------------------------------------------------------------------
+// Najpierw SUPLA Cloud: tam usunięty kanał bramka wycofuje sama z raportu konfliktu (m2s_chdel.cpp). Usunięcie w panelu bramki zostawia
+// kanał w Cloud, więc serwer odrzuca rejestrację („brak na urządzeniu”), dopóki użytkownik nie usunie go także tam.
+
+// Numery z maski jako tekst "3, 5, 12" (słowa po 64 bity).
+static void numbers_text(char* out, size_t size, const uint64_t* words, int count) {
+  size_t n = 0;
+  out[0] = 0;
+  for (int i = 0; i < count * 64 && n + 6 < size; i++)
+    if ((words[i / 64] >> (i % 64)) & 1) n += snprintf(out + n, size - n, "%s%d", n ? ", " : "", i);
+}
+
+static bool retired_in_panel(int number) {
+  static ChdelRetired list[kMaxEntries];
+  const int n = chdel_retired_list(list, kMaxEntries);
+  for (int i = 0; i < n; i++)
+    if (list[i].number == number) return list[i].reason == kRetirePanel;
+  return false;
+}
+
+// Baner na każdej stronie: serwer odrzuca rejestrację (konflikt kanałów) albo kanały usunięte w panelu czekają na usunięcie w Cloud.
+static void send_chdel_banner(httpd_req_t* req) {
+  ChdelStatus st;
+  chdel_status(&st);
+  const bool conflict = supla_status_code() == 27;  // STATUS_CHANNEL_CONFLICT
+  if (!conflict && st.awaiting_cloud == 0) return;
+  static char nums[200], b[600];
+  numbers_text(nums, sizeof(nums), &st.awaiting_cloud, 1);
+  if (conflict)
+    snprintf(b, sizeof(b), "<div class=box><p class=err><b>Serwer SUPLA odrzuca rejestrację bramki (konflikt kanałów)</b>: w SUPLA jest ona offline. "
+             "%s%s%sCo zrobić: <a href=\"/zaawansowane#usuwanie\">Zaawansowane, Usuwanie kanałów SUPLA</a>.</p></div>",
+             nums[0] ? "Kanały usunięte w panelu bramki, które trzeba usunąć także w SUPLA Cloud: " : "", nums, nums[0] ? ". " : "");
+  else
+    snprintf(b, sizeof(b), "<div class=box><p class=warn>Kanały usunięte w panelu bramki czekają na usunięcie w SUPLA Cloud: %s. Do tego czasu "
+             "serwer SUPLA odrzuci rejestrację bramki. <a href=\"/zaawansowane#usuwanie\">Szczegóły</a>.</p></div>", nums);
+  send(req, b);
+}
+
+static void send_chdel_section(httpd_req_t* req) {
+  static char b[900], nums[200], desc[96], esc[150];
+  ChdelStatus st;
+  chdel_status(&st);
+  send(req, "<div class=box id=usuwanie><h3>Usuwanie kanałów SUPLA</h3><p class=muted>Kanał najlepiej usunąć w <b>SUPLA Cloud</b> (urządzenie, kanał, "
+            "„Usuń”): bramka dostanie od serwera raport, wycofa ten numer i zarejestruje się bez niego, a pozostałe kanały zostaną bez zmian. "
+            "Przycisk „Usuń” jest w Cloud przy każdym kanale, gdy bramka wysyła flagi usuwania kanałów (niżej), a przy kanale w konflikcie zawsze. "
+            "<b>Usunięcie kasuje w SUPLA historię kanału, jego ustawienia, sceny i harmonogramy.</b> Jeśli kanał ma tylko zniknąć z aplikacji, "
+            "ukryj go w SUPLA Cloud; jeśli urządzenie się zepsuło, użyj „Odłącz” albo „Zamień” wyżej. Urządzenie Matter zostaje sparowane: bez "
+            "kanału trafia do urządzeń bez kanału („Przypisz”), a żarówki grupy do żarówek bez grupy. Numer usuniętego kanału nie wraca, nowe "
+            "kanały dostają kolejne numery.</p>");
+  // Stan rejestracji i flag.
+  const int used = registry_count(), retired = registry_count() - active_count();
+  snprintf(b, sizeof(b), "<p>Numery kanałów: użyte %d z %d (w tym usunięte z SUPLA: %d), zostało %d.<br>Kanały przyjęte przez serwer: %s.</p>", used,
+           kMaxEntries, retired, kMaxEntries - used,
+           st.known ? "znane (zapisane przy ostatniej udanej rejestracji)" : "jeszcze nieznane (do pierwszej udanej rejestracji w tej wersji firmware nic nie dzieje się automatycznie)");
+  send(req, b);
+  if (!channel_numbering_ok())
+    send(req, "<p class=err>Numery kanałów supla-device nie zgadzają się z rejestrem bramki (szczegóły w Logach). Bramka nie wycofuje kanałów "
+              "automatycznie i nie wysyła flag usuwania kanałów.</p>");
+  // Bieżący konflikt.
+  ChdelReport r;
+  const bool conflict = supla_status_code() == 27;
+  if (chdel_report(&r) || conflict) {
+    send(req, "<h4>Konflikt kanałów</h4>");
+    if (!r.active) {
+      send(req, "<p class=err>Serwer SUPLA odrzuca rejestrację (konflikt kanałów), ale bramka nie dostała jeszcze raportu kanałów. Sprawdź w SUPLA "
+                "Cloud kanały oznaczone jako „Konflikt”.</p>");
+    } else {
+      send(req, "<ul>");
+      if (r.retired) {
+        numbers_text(nums, sizeof(nums), &r.retired, 1);
+        snprintf(b, sizeof(b), "<li>Usunięte w SUPLA Cloud: %s. Bramka wycofała te numery (urządzenia zostają sparowane bez kanału) i restartuje się.</li>", nums);
+        send(req, b);
+      }
+      if (r.retire_all) {
+        numbers_text(nums, sizeof(nums), &r.retire_all, 1);
+        snprintf(b, sizeof(b), "<li class=err>Serwer SUPLA nie ma żadnego z dotychczasowych kanałów bramki (%s). Jeśli usunięto je wszystkie w SUPLA Cloud, "
+                 "potwierdź wycofanie. Jeśli nie (np. bramka łączy się z innym serwerem albo kontem), nie potwierdzaj.", nums);
+        send(req, b);
+        send(req, "<form method=post onsubmit=\"return confirm('Wycofać WSZYSTKIE kanały, których brakuje na serwerze SUPLA? Ich numery nie wrócą. Bramka się zrestartuje.')\">");
+        send_csrf(req);
+        send(req, "<input type=hidden name=action value=chall><button class=s2>Wycofaj wszystkie</button></form></li>");
+      }
+      if (r.held) send(req, "<li>Serwer SUPLA wstrzymał dopisywanie kanałów po usunięciu kanału: nowe kanały czekają na pierwszą udaną rejestrację.</li>");
+      if (r.unknown) {
+        numbers_text(nums, sizeof(nums), &r.unknown, 1);
+        snprintf(b, sizeof(b), "<li>Na serwerze SUPLA brakuje kanałów %s, ale bramka nie wie, czy serwer przyjął je kiedykolwiek: nic nie zmieniono "
+                 "automatycznie. Jeżeli usunięto je w SUPLA Cloud, usuń je też niżej („Usuń kanał z SUPLA”).</li>", nums);
+        send(req, b);
+      }
+      if (r.other_identity)
+        send(req, "<li>Raport przyszedł od innego serwera SUPLA albo dla innego GUID bramki niż ten, dla którego bramka zna przyjęte kanały: nic nie "
+                  "wycofano automatycznie.</li>");
+      for (int i = 0; i < 128; i++) {
+        if (!((r.missing_on_device[i / 64] >> (i % 64)) & 1)) continue;
+        if (retired_in_panel(i))
+          snprintf(b, sizeof(b), "<li>Kanał %d usunięto w panelu bramki, a w SUPLA Cloud nadal istnieje. Bramka jest w SUPLA offline, dopóki go tam nie "
+                   "usuniesz: SUPLA Cloud, urządzenie, kanał %d (oznaczony jako „Konflikt”), „Usuń”.</li>", i, i);
+        else
+          snprintf(b, sizeof(b), "<li>Serwer SUPLA ma kanał %d, którego bramka nie ma (np. po odtworzeniu starszej kopii zapasowej). Usuń go w SUPLA "
+                   "Cloud (kanał %d, „Konflikt”, „Usuń”) albo odtwórz kopię z tym kanałem.</li>", i, i);
+        send(req, b);
+      }
+      for (int i = 0; i < 128; i++) {
+        if (!((r.invalid_type[i / 64] >> (i % 64)) & 1)) continue;
+        snprintf(b, sizeof(b), "<li>Kanał %d ma w SUPLA Cloud inny typ niż w bramce. Usuń go w SUPLA Cloud (kanał %d, „Konflikt”, „Usuń”); jeśli bramka "
+                 "nie wycofa go sama, usuń go też niżej. Urządzenie dodasz potem ponownie, pod nowym numerem.</li>", i, i);
+        send(req, b);
+      }
+      send(req, "</ul>");
+    }
+  }
+  if (st.restarts_blocked)
+    send(req, "<p class=err>Bramka zrestartowała się dwa razy z rzędu po raporcie konfliktu bez udanej rejestracji i przestała restartować się "
+              "sama. Sprawdź kanały w SUPLA Cloud i uruchom bramkę ponownie.</p>");
+  // Wstrzymane nowe kanały.
+  uint64_t held = 0;
+  for (int i = 0; i < registry_count() && i < 64; i++)
+    if (chdel_entry_held(i)) held |= 1ULL << i;
+  if (held) {
+    numbers_text(nums, sizeof(nums), &held, 1);
+    snprintf(b, sizeof(b), "<p>Nowe kanały czekają na rejestrację w SUPLA: %s (serwer blokuje dopisywanie kanałów do pierwszej udanej rejestracji "
+             "po usunięciu kanału; bramka doda je sama).</p>", nums);
+    send(req, b);
+  }
+  // Lista usuniętych.
+  static ChdelRetired list[kMaxEntries];
+  const int nr = chdel_retired_list(list, kMaxEntries);
+  bool any = false;
+  for (int k = 0; k < nr; k++) {
+    const ChdelRetired& x = list[k];
+    if (!entry_retired(registry_get(x.number))) continue;  // np. lista z kopii zapasowej bez nagrobka
+    if (!any) send(req, "<h4>Usunięte z SUPLA</h4><table class=ch><tr class=h><th>Nr</th><th>Kanał</th><th>Usunięty</th><th>Stan</th></tr>");
+    any = true;
+    escape_to(esc, sizeof(esc), channel_name(x.number));
+    char when[24] = "";
+    if (x.time) {
+      const time_t t = x.time;
+      struct tm tm;
+      localtime_r(&t, &tm);
+      strftime(when, sizeof(when), ", %Y-%m-%d %H:%M", &tm);
+    }
+    char dev[48] = "bez urządzenia";
+    if (x.node) snprintf(dev, sizeof(dev), "węzeł %llu, ep %u", (unsigned long long)x.node, (unsigned)x.endpoint);
+    snprintf(b, sizeof(b), "<tr><td>%u</td><td>%s<br><small>%s%s%s</small></td><td>%s%s</td><td>%s</td></tr>", (unsigned)x.number,
+             esc[0] ? esc : kind_name(x.kind), esc[0] ? kind_name(x.kind) : "", esc[0] ? ", " : "", dev, x.reason == kRetirePanel ? "w panelu bramki" : "w SUPLA Cloud", when,
+             ((st.awaiting_cloud >> x.number) & 1) ? "<span class=warn>czeka na usunięcie w SUPLA Cloud</span>" : "usunięty");
+    send(req, b);
+  }
+  if (any) send(req, "</table>");
+  // Formularz usuwania w panelu.
+  if (active_count() > 0) {
+    send(req, "<h4>Usuń kanał z SUPLA w panelu bramki</h4><p class=muted>Tylko gdy nie da się usunąć kanału w SUPLA Cloud. Kanał zniknie z bramki od "
+              "razu (restart), ale w SUPLA Cloud zostanie: serwer będzie odrzucał rejestrację, czyli <b>cała bramka będzie w SUPLA offline</b>, "
+              "dopóki nie usuniesz tego kanału także w Cloud (kanał oznaczony jako „Konflikt”, „Usuń”). Akcje pilotów, reguły i powiadomienia "
+              "z tym kanałem zostaną usunięte.</p><form method=post onsubmit=\"return confirm('Usunąć wybrany kanał z SUPLA? Numer nie wróci, "
+              "bramka będzie w SUPLA offline do usunięcia kanału w SUPLA Cloud. Bramka się zrestartuje.')\">");
+    send_csrf(req);
+    send(req, "<input type=hidden name=action value=chret><p><select name=ch>");
+    for (int i = 0; i < registry_count(); i++) {
+      const Entry* e = registry_get(i);
+      if (!e || entry_retired(e)) continue;
+      escape_to(esc, sizeof(esc), channel_name(i));
+      entry_describe(i, desc, sizeof(desc));
+      snprintf(b, sizeof(b), "<option value=%d>%d: %s%s%s</option>", i, i, esc, esc[0] ? " - " : "", kind_name(e->kind));
+      send(req, b);
+    }
+    send(req, "</select></p><p><label class=cb><input type=checkbox name=ok value=1 required> Rozumiem: kanał zniknie z SUPLA razem z historią, "
+              "ustawieniami, scenami i harmonogramami, a do usunięcia go w SUPLA Cloud bramka będzie offline.</label></p>"
+              "<button class=s2>Usuń kanał z SUPLA</button></form>");
+  }
+  send(req, "</div>");
+}
+
 static esp_err_t advanced_get(httpd_req_t* req, void*) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
   send_page_start(req, "zaawansowane", "/zaawansowane", pair_status().state == PairState::Running ? "<meta http-equiv=refresh content=3>" : nullptr);
@@ -1397,7 +1598,7 @@ static esp_err_t advanced_get(httpd_req_t* req, void*) {
   }
   send_pair_banner(req);
 
-  send(req, "<div class=box><h3>Zamiana i odłączanie urządzeń</h3><p class=muted>Kanałów SUPLA nie da się usunąć (konflikt kanałów), ale można zmienić "
+  send(req, "<div class=box><h3>Zamiana i odłączanie urządzeń</h3><p class=muted>Można zmienić "
             "urządzenie za kanałem: numer kanału, nazwa i historia w SUPLA zostają. <b>Zamień</b>: sparuj nowe urządzenie tego samego rodzaju, które "
             "przejmie kanały i miejsca w grupach starego (np. gniazdko po awarii). <b>Odłącz</b>: kanały zostają w SUPLA jako wolne (offline), "
             "a żarówka znika z grupy; wolny kanał można potem przejąć przez Zamień. Urządzenia nie są rozparowywane: odłączone urządzenie, jeśli "
@@ -1477,6 +1678,7 @@ static esp_err_t advanced_get(httpd_req_t* req, void*) {
   send_groups_section(req);
   send_virtual_section(req);
   send_names_section(req);
+  send_chdel_section(req);
   send_antenna_section(req);
   send(req, kMatterScript);
   send(req, "</main></body></html>");
@@ -1553,6 +1755,30 @@ static esp_err_t advanced_post(httpd_req_t* req, const Supla::EspIdfWebServer::C
     }
     httpd_resp_set_status(req, "303 See Other");
     httpd_resp_set_hdr(req, "Location", "/zaawansowane#wirt");
+    return httpd_resp_send(req, nullptr, 0);
+  } else if (strcmp(action, "chret") == 0 || strcmp(action, "chall") == 0) {
+    char ch[8] = {}, ok[4] = {};
+    if (action[2] == 'a') {
+      const int n = chdel_retire_all_confirm();
+      snprintf(g_web_msg, sizeof(g_web_msg), n > 0 ? "Wycofano kanały usunięte w SUPLA Cloud (%d). Bramka restartuje się." : "Nie wycofano kanałów (brak raportu do potwierdzenia).", n);
+    } else {
+      post.getValue("ch", ch, sizeof(ch));
+      post.getValue("ok", ok, sizeof(ok));
+      const int index = ch[0] ? atoi(ch) : -1;
+      if (ok[0] != '1') {
+        snprintf(g_web_msg, sizeof(g_web_msg), "Nie usunięto kanału %d: zaznacz „Rozumiem”.", index);
+      } else if (!channel_retire(index, kRetirePanel)) {
+        snprintf(g_web_msg, sizeof(g_web_msg), "Nie usunięto kanału %d.", index);
+      } else {
+        ChdelStatus st;
+        chdel_status(&st);
+        snprintf(g_web_msg, sizeof(g_web_msg), ((st.awaiting_cloud >> index) & 1) ? "Kanał %d usunięty w bramce. Usuń go teraz w SUPLA Cloud. Bramka restartuje się."
+                                                                                     : "Kanał %d usunięty w bramce. Bramka restartuje się.", index);
+        chdel_restart_deferred(false);
+      }
+    }
+    httpd_resp_set_status(req, "303 See Other");
+    httpd_resp_set_hdr(req, "Location", "/zaawansowane#usuwanie");
     return httpd_resp_send(req, nullptr, 0);
   } else if (strcmp(action, "antenna") == 0) {
     post.getValue("a", a, sizeof(a));
@@ -3707,7 +3933,25 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
     send(req, radio[0] ? radio : "nie odpowiada");
     send(req, "\n");
   }
-  sendf(req, "SUPLA: status %d, kanałów %d\n", supla_status_code(), registry_count());
+  sendf(req, "SUPLA: status %d, kanałów %d (usuniętych z SUPLA %d)\n", supla_status_code(), active_count(), registry_count() - active_count());
+  {
+    ChdelStatus cs;
+    chdel_status(&cs);
+    sendf(req, "usuwanie kanałów: przyjęte %s 0x%llx, nowe 0x%llx, czekają na Cloud 0x%llx, wstrzymane nowe %s, numeracja %s, flagi wysłane kiedykolwiek %s, "
+          "w tym starcie %s, wyłącznik %u%s\n", cs.known ? "znane" : "nieznane", (unsigned long long)cs.registered, (unsigned long long)cs.fresh,
+          (unsigned long long)cs.awaiting_cloud, cs.hold_new ? "tak" : "nie", channel_numbering_ok() ? "zgodna" : "NIEZGODNA", cs.flags_sent ? "tak" : "nie",
+          cs.flags_now ? "tak" : "nie", (unsigned)cs.switch_value, cs.restarts_blocked ? ", automatyczne restarty wstrzymane" : "");
+    ChdelReport cr;
+    if (chdel_report(&cr)) {
+      sendf(req, "raport konfliktu (%u s po starcie): rozmiar %u, bajty:", (unsigned)cr.uptime_s, (unsigned)cr.size);
+      for (int i = 0; i < cr.size && i < 128; i++) sendf(req, " %u", (unsigned)cr.report[i]);
+      sendf(req, "\n  brak na serwerze 0x%llx%016llx, brak w bramce 0x%llx%016llx, inny typ 0x%llx%016llx, wycofane 0x%llx, nieznane 0x%llx, "
+            "do potwierdzenia 0x%llx%s%s\n", (unsigned long long)cr.missing_on_server[1], (unsigned long long)cr.missing_on_server[0],
+            (unsigned long long)cr.missing_on_device[1], (unsigned long long)cr.missing_on_device[0], (unsigned long long)cr.invalid_type[1],
+            (unsigned long long)cr.invalid_type[0], (unsigned long long)cr.retired, (unsigned long long)cr.unknown, (unsigned long long)cr.retire_all,
+            cr.held ? ", nowe wstrzymane" : "", cr.other_identity ? ", inna tożsamość" : "");
+    }
+  }
   if (supla_identity_missing()) send(req, "UWAGA: brak GUID albo AuthKey bramki z kontem SUPLA; nowa tożsamość zablokowana, odtwórz kopię zapasową\n");
   {
     // Licznik bramek: sam stan, bez identyfikatora.
@@ -3742,7 +3986,7 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
     char st[200];
     entry_describe(i, st, sizeof(st));
     sendf(req, "%d: %s, węzeł %llu, endpoint %u%s, nazwa \"%s\"", i, kind_name(e->kind), (unsigned long long)e->node, e->endpoint,
-          (e->flags & kEntryDetached) ? ", odłączony" : "", channel_name(i));
+          entry_retired(e) ? ", USUNIĘTY Z SUPLA" : ((e->flags & kEntryDetached) ? ", odłączony" : ""), channel_name(i));
     sendf(req, ", nazwa początkowa SUPLA \"%s\", stan: %s\n", channel_initial_caption(i), st);
   }
   send(req, "\n=== Urządzenia (marka i model) ===\n");
@@ -3766,7 +4010,7 @@ static esp_err_t dev_diag_get(httpd_req_t* req, void*) {
   for (int g = 0; g < group_count(); g++) {
     const Group* grp = group_get(g);
     if (!grp) continue;
-    sendf(req, "grupa %d: %s, żarówek %d:", g + 1, kind_name(grp->kind), grp->count);
+    sendf(req, "grupa %d: %s%s, żarówek %d:", g + 1, kind_name(grp->kind), group_retired(g) ? " (usunięta z SUPLA)" : "", grp->count);
     for (int k = 0; k < grp->count; k++) sendf(req, " %llu/%u", (unsigned long long)grp->m[k].node, grp->m[k].endpoint);
     send(req, "\n");
   }
