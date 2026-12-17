@@ -1,6 +1,6 @@
 # Usuwanie kanałów w SUPLA - jak to zaimplementować
 
-Opis mechanizmu, który pozwala usuwać pojedyncze kanały urządzenia w SUPLA Cloud bez kasowania całego urządzenia. Wdrożony w wersji Linux (`matter2supla-linux-device`) 2026-12-17 i sprawdzony tam na prawdziwym serwerze SUPLA. W bramce ESP wdrożony 2026-12-17 (firmware po 0.1.38); stan i różnice: [Bramka ESP](#bramka-esp-stan-wdrożenia). Instrukcja dla użytkownika: [Kanały, usuwanie kanałów SUPLA](../instrukcja/kanaly.md#usuwanie-kanałów-supla).
+Opis mechanizmu, który pozwala usuwać pojedyncze kanały urządzenia w SUPLA Cloud bez kasowania całego urządzenia. Wdrożony w wersji Linux (`matter2supla-linux-device`) 2026-12-17 i sprawdzony tam na prawdziwym serwerze SUPLA. W bramce ESP wdrożony 2026-12-17 (firmware od 0.1.39); stan i różnice: [Bramka ESP](#bramka-esp-stan-wdrożenia). Instrukcja dla użytkownika: [Kanały, usuwanie kanałów SUPLA](../instrukcja/kanaly.md#usuwanie-kanałów-supla).
 
 Źródło wiedzy: analiza kodu `SUPLA/supla-core`, `SUPLA/supla-cloud`, `SUPLA/supla-device` i `lsroka76/Z2S_Library` (Z2S robi dokładnie to samo). Przed użyciem sprawdź nazwy i sygnatury w tej wersji `supla-device`, z którą budujesz bramkę.
 
@@ -100,7 +100,7 @@ Tam logika jest podzielona między `supla-device` i łącznik, bo to dwa procesy
 
 ## Bramka ESP: stan wdrożenia
 
-Wdrożone 2026-12-17 (gałąź robocza od 9187fa9, firmware 0.1.38 + zmiany). Kod: `gateway/main/m2s_chdel.cpp` (stan, resolver, flagi, restart), `m2s_supla.cpp` (nagrobki, jawna numeracja, `channel_retire`), `m2s_web.cpp` (panel), `m2s_console.cpp` (`m2s chdel`), `webflasher/site/file.js` (edytor kopii).
+Wdrożone 2026-12-17 w firmware 0.1.39. Kod: `gateway/main/m2s_chdel.cpp` (stan, resolver, flagi, restart), `m2s_supla.cpp` (nagrobki, jawna numeracja, `channel_retire`), `m2s_web.cpp` (panel), `m2s_console.cpp` (`m2s chdel`), `webflasher/site/file.js` (edytor kopii).
 
 ### Numeracja i nagrobki
 
@@ -132,7 +132,7 @@ Migracja: nic nie jest przepisywane. Brak `chst` = stan nieznany (do pierwszej u
 - **Restart** (`chdel_restart_deferred`): nie przed zatwierdzeniem nowego firmware (`ESP_OTA_IMG_PENDING_VERIFY`, 90 s; wcześniejszy restart oznaczałby powrót do starszej wersji), potem po 1,5 s. Restart z raportu jest liczony: po 2 z rzędu bez udanej rejestracji bramka przestaje restartować się sama (komunikat w panelu). Po zleceniu restartu kolejne raporty w tym starcie są pomijane.
 - **`channel_retire`** (Cloud i panel): nagrobek; grupa zostaje pusta i oznaczona `Group::reserved[0]` bit 0 (numer grupy nie wraca), jej żarówki trafiają do żarówek bez grupy; węzeł, który stracił ostatni kanał, trafia do urządzeń bez kanału (`spare`); usuwane są reguły czujników i progowe, akcje pilotów, reguły powiadomień o kanale, klucze `vl<nr>`, `rc<nr>`, bit w `vstate` i ustawienia kanału w `supla-device` (`<nr>_*`, `corr_<nr>_*`); nazwa `cn<nr>` zostaje do listy usuniętych. Usunięcie w panelu kanału, który serwer przyjął, dopisuje go do `awaiting_cloud`.
 - **Flagi** `0x1000 | 0x2000` (`onInit`, przed `SuplaDevice.begin()`): tylko przy `chdel = 1`, na zatwierdzonym firmware, przy zgodnej numeracji i z tożsamością SUPLA. Resolver i usuwanie w panelu działają zawsze, także bez flag (kanał w konflikcie serwer i tak pozwala usunąć w Cloud).
-- **Panel**: Zaawansowane, „Usuwanie kanałów SUPLA” (`#usuwanie`): wyłącznik flag, bieżący konflikt, wstrzymane kanały, lista usuniętych, usuwanie w panelu (z „Rozumiem” i potwierdzeniem); baner na każdej stronie przy stanie 27 albo niepustym `awaiting_cloud`; `/matter` bez nagrobków (zwinięta lista „Usunięte z SUPLA”); dane diagnostyczne: wiersz „usuwanie kanałów” i surowy raport. Strona Aktualizacja ostrzega przed firmware starszym niż 0.1.39, jeśli flagi zostały kiedyś wysłane (numer wersji do sprawdzenia przy wydaniu).
+- **Panel**: Zaawansowane, „Usuwanie kanałów SUPLA” (`#usuwanie`): wyłącznik flag, bieżący konflikt, wstrzymane kanały, lista usuniętych, usuwanie w panelu (z „Rozumiem” i potwierdzeniem); baner na każdej stronie przy stanie 27 albo niepustym `awaiting_cloud`; `/matter` bez nagrobków (zwinięta lista „Usunięte z SUPLA”); dane diagnostyczne: wiersz „usuwanie kanałów” i surowy raport. Strona Aktualizacja ostrzega przed firmware starszym niż 0.1.39, jeśli flagi zostały kiedyś wysłane.
 - **Konsola**: `m2s chdel status|on|off|retire <kanał> tak`.
 
 ### Przypadki szczególne

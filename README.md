@@ -80,7 +80,8 @@ Nowe, sprawdzone tylko częściowo:
 - [edytor pliku kopii zapasowej](docs/instrukcja/kopia-zapasowa.md#podgląd-i-zmiana-pliku-w-przeglądarce) w przeglądarce: odczyt, zapis i odtworzenie zmienionego pliku na bramce sprawdzone (13.12.2026),
 - [przywrócenie bramki do stanu początkowego](docs/instrukcja/kopia-zapasowa.md) z panelu (bez wymazywania flash, zostają Wi-Fi i hasło panelu): sprawdzone 14.12.2026,
 - [ponowne sparowanie tego samego urządzenia](docs/instrukcja/kanaly.md#zamiana-i-odłączanie-urządzeń) (rozpoznanie po certyfikacie urządzenia, przejęcie dawnych kanałów, nazw i miejsc w grupach): **niesprawdzone na sprzęcie**,
-- [ochrona tożsamości SUPLA](docs/instrukcja/kopia-zapasowa.md#jak-to-działa) (bramka z kontem SUPLA bez GUID nie tworzy nowego urządzenia w Cloud, nieudane odtworzenie kopii zachowuje GUID i AuthKey): w kodzie po 0.1.37, **niesprawdzone na sprzęcie**.
+- [ochrona tożsamości SUPLA](docs/instrukcja/kopia-zapasowa.md#jak-to-działa) (bramka z kontem SUPLA bez GUID nie tworzy nowego urządzenia w Cloud, nieudane odtworzenie kopii zachowuje GUID i AuthKey): w kodzie po 0.1.37, **niesprawdzone na sprzęcie**,
+- [usuwanie pojedynczych kanałów SUPLA](docs/instrukcja/kanaly.md#usuwanie-kanałów-supla) (od 0.1.39, domyślnie wyłączone, włączenie w Zaawansowanych): usunięcie kanału w SUPLA Cloud i automatyczne wycofanie go przez bramkę sprawdzone 17.12.2026; usunięcie w panelu bramki, kilka usunięć po kolei, nowy kanał zaraz po usunięciu, grupy, rolety na dwóch przekaźnikach i gniazdka z licznikiem **niesprawdzone na sprzęcie**. Od 0.1.39 bramka rejestruje się w SUPLA protokołem 28 (wcześniej 23).
 
 Nie ma jeszcze: podpisu obrazów OTA. Szczegóły, zasady i ograniczenia: [Obsługiwane urządzenia](docs/informacje/urzadzenia.md).  
 [(spis treści)](#spis-treści)
