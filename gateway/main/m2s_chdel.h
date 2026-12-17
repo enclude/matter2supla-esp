@@ -25,6 +25,9 @@ void chdel_forget_registration();
 // Zapis wycofania (channel_retire): lista usuniętych kanałów (m2s/chret), a dla usuniętego w panelu kanału przyjętego przez serwer
 // także „czeka na usunięcie w SUPLA Cloud”.
 void chdel_on_retired(int index, uint8_t reason, uint8_t kind, uint64_t node, uint16_t endpoint);
+// Nagrobki ponownie użyte przez firmware sprzed usuwania kanałów (supla_start, po chdel_load): numery znikają z listy usuniętych
+// kanałów i z „nowe” / „czeka na usunięcie w SUPLA Cloud”; czy serwer je ma, pokaże następna rejestracja.
+void chdel_on_revived(uint64_t mask);
 // Restart bramki po zmianie kanałów, ale nie przed zatwierdzeniem nowego firmware (restart w ciągu 90 s od aktualizacji wróciłby do
 // poprzedniej wersji). automatic: restart z raportu konfliktu, liczony; po 2 takich restartach z rzędu bez udanej rejestracji bramka
 // przestaje restartować się sama (komunikat w panelu).

@@ -185,6 +185,24 @@ void chdel_on_retired(int index, uint8_t reason, uint8_t kind, uint64_t node, ui
   state_save();
 }
 
+void chdel_on_revived(uint64_t mask) {
+  xSemaphoreTake(save_mutex(), portMAX_DELAY);
+  int n = 0;
+  for (int i = 0; i < g_retired_count; i++)
+    if (g_retired[i].number >= 64 || !((mask >> g_retired[i].number) & 1)) g_retired[n++] = g_retired[i];
+  const bool list_changed = n != g_retired_count;
+  g_retired_count = n;
+  if (list_changed) retired_save();
+  xSemaphoreGive(save_mutex());
+  portENTER_CRITICAL(&g_lock);
+  const bool changed = ((g_st.fresh | g_st.awaiting_cloud) & mask) != 0;
+  g_st.fresh &= ~mask;
+  g_st.awaiting_cloud &= ~mask;
+  portEXIT_CRITICAL(&g_lock);
+  if (changed && g_st_loaded) state_save();
+  ESP_LOGW(TAG, "kanały przywrócone po starszym firmware: 0x%llx", (unsigned long long)mask);
+}
+
 bool chdel_set_switch(uint8_t value) {
   if (value > 2) return false;
   nvs_handle_t h;

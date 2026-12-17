@@ -50,7 +50,9 @@ constexpr uint8_t kEntryDetached = 0x01;
 // Kanał usunięty z SUPLA (nagrobek): wpis zostaje w rejestrze, żeby numery dalszych kanałów się nie przesunęły, ale bramka nie tworzy
 // dla niego kanału i nie wysyła go do serwera. Zawsze razem z kEntryDetached, z węzłem 0 (rodzaj i endpoint bez zmian): firmware sprzed
 // usuwania kanałów widzi zwykły kanał odłączony (offline, ten sam typ pod tym samym numerem), a kod sprawdzający kEntryDetached sam
-// pomija nagrobki. Numer usuniętego kanału nie wraca: nowe kanały dopisują się na końcu rejestru.
+// pomija nagrobki. Numer usuniętego kanału nie wraca: nowe kanały dopisują się na końcu rejestru. Wyjątek: firmware <= 0.1.38 może
+// użyć nagrobka kanału wirtualnego jak zwykłego odłączonego wpisu (virtual_create zdejmuje tylko kEntryDetached); sam kEntryRetired
+// bez kEntryDetached znaczy więc kanał przywrócony przez starsze firmware i przy starcie wraca do zwykłych kanałów.
 constexpr uint8_t kEntryRetired = 0x02;
 inline bool entry_retired(const Entry* e) { return e != nullptr && (e->flags & kEntryRetired) != 0; }
 

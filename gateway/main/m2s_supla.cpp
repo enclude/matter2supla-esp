@@ -89,6 +89,22 @@ static bool registry_save() {
   return ok;
 }
 
+// Nagrobek (kEntryDetached | kEntryRetired) przejęty przez firmware sprzed usuwania kanałów (<= 0.1.38): jego virtual_create bierze
+// pierwszy odłączony wpis tego samego rodzaju i zdejmuje tylko kEntryDetached, więc zostaje sam kEntryRetired. Starsze firmware
+// utworzyło pod tym numerem zwykły kanał i zarejestrowało go w SUPLA: numer nie jest już usunięty (inaczej kanał by nie powstał,
+// a serwer zgłosiłby konflikt „brak w bramce”). Zwraca numery przywróconych kanałów.
+static uint64_t registry_revive_legacy() {
+  uint64_t revived = 0;
+  for (int i = 0; i < g_count && i < 64; i++) {
+    if ((g_entries[i].flags & (kEntryDetached | kEntryRetired)) != kEntryRetired) continue;
+    g_entries[i].flags &= static_cast<uint8_t>(~kEntryRetired);
+    revived |= 1ULL << i;
+    ESP_LOGW(TAG, "kanał %d (%s): usunięty z SUPLA, ale ponownie użyty przez starsze firmware - przywrócony", i, kind_name(g_entries[i].kind));
+  }
+  if (revived != 0 && !registry_save()) ESP_LOGE(TAG, "nie zapisano rejestru po przywróceniu kanałów");
+  return revived;
+}
+
 int registry_count() { return g_count; }
 const Entry* registry_get(int index) { return (index >= 0 && index < g_count) ? &g_entries[index] : nullptr; }
 
@@ -2684,7 +2700,9 @@ static void supla_task(void*) {
 
 void supla_start() {
   registry_load();
+  const uint64_t revived = registry_revive_legacy();
   chdel_load();
+  if (revived != 0) chdel_on_revived(revived);
   groups_load();
   names_load();
   virtual_state_load();
