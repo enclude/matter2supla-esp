@@ -1469,6 +1469,21 @@ static void send_chdel_section(httpd_req_t* req) {
            kMaxEntries, retired, kMaxEntries - used,
            st.known ? "znane (zapisane przy ostatniej udanej rejestracji)" : "jeszcze nieznane (do pierwszej udanej rejestracji w tej wersji firmware nic nie dzieje się automatycznie)");
   send(req, b);
+  // Flagi urządzenia i wyłącznik.
+  const char* flags = st.flags_now ? "wysyłane w tym starcie"
+                      : st.switch_value == 1 ? "włączone, wysyłane po następnym starcie (albo czekają na zatwierdzenie nowego firmware)"
+                                             : "wyłączone";
+  snprintf(b, sizeof(b), "<h4>Flagi usuwania kanałów</h4><p>Stan: <b>%s</b>%s.</p><p class=muted>Z flagami każdy kanał bramki ma w SUPLA Cloud przycisk "
+           "„Usuń”, a usunięty kanał nie wraca przy następnej rejestracji jako nowy (bez historii). <b>Serwer SUPLA nigdy nie zdejmuje tych flag</b>: "
+           "po ich wysłaniu wyłączenie tutaj ich nie cofnie, a starsze firmware bramki (bez obsługi raportu kanałów) po usunięciu kanału w Cloud "
+           "zostanie w SUPLA offline. Zmiana działa po restarcie bramki.</p>",
+           flags, st.flags_sent ? "; serwer dostał je już wcześniej (nieodwracalne)" : "");
+  send(req, b);
+  send(req, st.switch_value == 1 ? "<form method=post>" : "<form method=post onsubmit=\"return confirm('Włączyć flagi usuwania kanałów? Serwer SUPLA "
+                                                          "nigdy ich nie zdejmie. Bramka się zrestartuje.')\">");
+  send_csrf(req);
+  send(req, st.switch_value == 1 ? "<input type=hidden name=action value=chsw><input type=hidden name=v value=2><button class=s2>Wyłącz flagi i zrestartuj</button></form>"
+                                 : "<input type=hidden name=action value=chsw><input type=hidden name=v value=1><button>Włącz flagi i zrestartuj</button></form>");
   if (!channel_numbering_ok())
     send(req, "<p class=err>Numery kanałów supla-device nie zgadzają się z rejestrem bramki (szczegóły w Logach). Bramka nie wycofuje kanałów "
               "automatycznie i nie wysyła flag usuwania kanałów.</p>");
@@ -1756,6 +1771,19 @@ static esp_err_t advanced_post(httpd_req_t* req, const Supla::EspIdfWebServer::C
     httpd_resp_set_status(req, "303 See Other");
     httpd_resp_set_hdr(req, "Location", "/zaawansowane#wirt");
     return httpd_resp_send(req, nullptr, 0);
+  } else if (strcmp(action, "chsw") == 0) {
+    char v[4] = {};
+    post.getValue("v", v, sizeof(v));
+    const uint8_t value = v[0] == '1' ? 1 : 2;
+    if (chdel_set_switch(value)) {
+      snprintf(g_web_msg, sizeof(g_web_msg), value == 1 ? "Flagi usuwania kanałów włączone. Bramka restartuje się." : "Flagi usuwania kanałów wyłączone. Bramka restartuje się.");
+      chdel_restart_deferred(false);
+    } else {
+      snprintf(g_web_msg, sizeof(g_web_msg), "Nie zapisano wyłącznika flag usuwania kanałów.");
+    }
+    httpd_resp_set_status(req, "303 See Other");
+    httpd_resp_set_hdr(req, "Location", "/zaawansowane#usuwanie");
+    return httpd_resp_send(req, nullptr, 0);
   } else if (strcmp(action, "chret") == 0 || strcmp(action, "chall") == 0) {
     char ch[8] = {}, ok[4] = {};
     if (action[2] == 'a') {
@@ -1923,6 +1951,16 @@ static esp_err_t ota_get(httpd_req_t* req, void*) {
   snprintf(info, sizeof(info), "<p>Projekt: %s<br>Zbudowano: %s %s<br>Działa z partycji: %s, następna: %s</p>", app->project_name,
            app->date, app->time, running ? running->label : "?", next ? next->label : "?");
   send(req, info);
+  {
+    // Po wysłaniu flag usuwania kanałów powrót do firmware bez obsługi raportu kanałów (przed 0.1.39) jest ryzykowny: po usunięciu
+    // kanału w SUPLA Cloud bramka zostałaby w SUPLA offline. Tylko ostrzeżenie, bez blokady.
+    ChdelStatus cs;
+    chdel_status(&cs);
+    if (cs.flags_sent)
+      send(req, "<p class=warn>Bramka wysłała do SUPLA flagi usuwania kanałów (serwer ich nie zdejmuje). Nie wgrywaj firmware starszego niż "
+                "0.1.39: nie obsługuje ono raportu kanałów, więc po usunięciu kanału w SUPLA Cloud bramka zostałaby w SUPLA offline, dopóki nie "
+                "wrócisz do nowszej wersji.</p>");
+  }
   if (g_ota_state != 0) {
     send(req, g_ota_state == 2 ? "<p class=ok>" : (g_ota_state == 3 ? "<p class=err>" : "<p>"));
     send_escaped(req, g_ota_message);

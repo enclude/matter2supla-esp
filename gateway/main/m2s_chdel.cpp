@@ -41,6 +41,7 @@ static const char* TAG = "m2s_chdel";
 static const char kNs[] = "m2s";
 static const char kStateKey[] = "chst";
 static const char kRetiredKey[] = "chret";
+static const char kSwitchKey[] = "chdel";  // wyłącznik flag: 0 domyślnie (w tej wersji wyłączone), 1 włączone, 2 wyłączone
 constexpr int kMaxRetired = 64;
 constexpr uint8_t kMaxAutoRestarts = 2;
 
@@ -71,6 +72,8 @@ static ChdelRetired g_retired[kMaxRetired];
 static int g_retired_count = 0;
 static ChdelReport g_report = {};
 static bool g_restarts_blocked = false;
+static uint8_t g_switch = 0;
+static bool g_flags_now = false;
 static std::atomic<bool> g_restart_pending{false};
 
 static bool state_save() {
@@ -99,7 +102,14 @@ void chdel_load() {
   }
   size_t rlen = sizeof(g_retired);
   if (nvs_get_blob(h, kRetiredKey, g_retired, &rlen) == ESP_OK) g_retired_count = static_cast<int>(rlen / sizeof(ChdelRetired));
+  const bool has_switch = nvs_get_u8(h, kSwitchKey, &g_switch) == ESP_OK;
   nvs_close(h);
+  if (!has_switch) {
+    // Pierwszy start tej wersji: bramka z kanałami (z terenu) dostaje wyłącznik „wyłączone”, żeby przyszła wersja z flagami domyślnie
+    // włączonymi nie włączyła ich jej bez decyzji właściciela.
+    g_switch = registry_count() > 0 ? 2 : 0;
+    if (g_switch != 0) chdel_set_switch(g_switch);
+  }
   ESP_LOGI(TAG, "stan kanałów: %s, przyjęte 0x%llx, nowe 0x%llx, czekają na Cloud 0x%llx%s%s", g_st_loaded ? "zapisany" : "nieznany",
            (unsigned long long)g_st.registered, (unsigned long long)g_st.fresh, (unsigned long long)g_st.awaiting_cloud,
            (g_st.flags & kHoldNew) ? ", nowe kanały wstrzymane" : "", (g_st.flags & kFlagsSent) ? ", flagi wysłane" : "");
@@ -157,6 +167,17 @@ void chdel_on_retired(int index, uint8_t reason, uint8_t kind, uint64_t node, ui
   state_save();
 }
 
+bool chdel_set_switch(uint8_t value) {
+  if (value > 2) return false;
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return false;
+  const bool ok = nvs_set_u8(h, kSwitchKey, value) == ESP_OK && nvs_commit(h) == ESP_OK;
+  nvs_close(h);
+  if (ok) g_switch = value;
+  ESP_LOGI(TAG, "wyłącznik flag usuwania kanałów: %u%s", (unsigned)value, ok ? " (działa po restarcie)" : " - błąd zapisu");
+  return ok;
+}
+
 int chdel_retired_list(ChdelRetired* out, int max) {
   int n = 0;
   for (int i = 0; i < g_retired_count && n < max; i++) out[n++] = g_retired[i];
@@ -172,9 +193,9 @@ void chdel_status(ChdelStatus* out) {
   out->fresh = g_st.fresh;
   out->awaiting_cloud = g_st.awaiting_cloud;
   portEXIT_CRITICAL(&g_lock);
-  out->flags_now = false;
+  out->flags_now = g_flags_now;
   out->restarts_blocked = g_restarts_blocked;
-  out->switch_value = 0;
+  out->switch_value = g_switch;
 }
 
 bool chdel_report(ChdelReport* out) {
@@ -283,8 +304,24 @@ static void log_numbers(const char* what, const uint64_t* words, int count) {
 class ChannelGuard : public Supla::Element, public Supla::Device::ChannelConflictResolver {
  public:
   void onInit() override {
-    // addChannelConflictResolver, nie setChannelConflictResolver (ten czyści listę resolverów).
+    // addChannelConflictResolver, nie setChannelConflictResolver (ten czyści listę resolverów). Resolver działa zawsze, także bez flag.
     SuplaDevice.addChannelConflictResolver(this);
+    // Flagi urządzenia (jak multi_ds_handler_base.cpp): każdy kanał usuwalny w Cloud, a po usunięciu serwer nie dopisze go z powrotem
+    // jako nowego. Serwer łączy flagi z zapisanymi i nigdy ich nie zdejmuje, więc tylko gdy: właściciel je włączył, firmware jest
+    // zatwierdzone (po nieudanej aktualizacji wróciłoby starsze, bez resolvera), numeracja się zgadza i bramka ma tożsamość SUPLA.
+    esp_ota_img_states_t state = ESP_OTA_IMG_VALID;
+    const bool pending = esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY;
+    const char* why = g_switch != 1 ? "wyłączone (Zaawansowane, Usuwanie kanałów SUPLA)"
+                      : pending ? "nowe firmware jeszcze niezatwierdzone (flagi po następnym starcie)"
+                      : !channel_numbering_ok() ? "numeracja kanałów niezgodna z rejestrem"
+                      : supla_identity_missing() ? "brak tożsamości SUPLA" : nullptr;
+    if (why) {
+      ESP_LOGI(TAG, "flagi usuwania kanałów nie są wysyłane: %s", why);
+      return;
+    }
+    SuplaDevice.addFlags(kDeletionFlags);
+    g_flags_now = true;
+    ESP_LOGW(TAG, "flagi usuwania kanałów 0x%x wysyłane do SUPLA (serwer ich nie zdejmie)", (unsigned)kDeletionFlags);
   }
 
   // Raport przychodzi z odpowiedzią na rejestrację (protokół >= 25): bajt na numer kanału, do najwyższego numeru znanego serwerowi.

@@ -6,6 +6,7 @@
 #include "m2s_devinfo.h"
 #include "m2s_mem.h"
 #include "m2s_auth.h"
+#include "m2s_chdel.h"
 #include "m2s_console.h"
 
 #include <esp_heap_caps.h>
@@ -369,6 +370,50 @@ static esp_err_t cmd_ota(int argc, char** argv) {
   return ESP_ERR_INVALID_ARG;
 }
 
+// m2s chdel status|on|off|retire <kanal> tak: usuwanie kanałów SUPLA (panel: Zaawansowane, Usuwanie kanałów SUPLA).
+static esp_err_t cmd_chdel(int argc, char** argv) {
+  const char* sub = argc >= 2 ? argv[1] : "status";
+  if (strcmp(sub, "on") == 0 || strcmp(sub, "off") == 0) {
+    const bool ok = m2s::chdel_set_switch(sub[1] == 'n' ? 1 : 2);
+    printf(ok ? "m2s: zapisano; flagi usuwania kanalow %s po restarcie (m2s supla restart). Serwer SUPLA nigdy ich nie zdejmuje\n" : "m2s: blad zapisu\n",
+           sub[1] == 'n' ? "wlaczone" : "wylaczone");
+    return ok ? ESP_OK : ESP_FAIL;
+  }
+  if (strcmp(sub, "retire") == 0) {
+    if (argc < 4 || strcmp(argv[3], "tak") != 0) {
+      printf("m2s chdel retire <kanal> tak: usuwa kanal z SUPLA po stronie bramki (numer nie wroci); bramka bedzie w SUPLA offline, dopoki "
+             "nie usuniesz tego kanalu w SUPLA Cloud. Kasuje historie kanalu w SUPLA\n");
+      return ESP_FAIL;
+    }
+    const int index = atoi(argv[2]);
+    if (!m2s::channel_retire(index, m2s::kRetirePanel)) {
+      printf("m2s: nie usunieto kanalu %d\n", index);
+      return ESP_FAIL;
+    }
+    printf("m2s: kanal %d usuniety w bramce; restart. Usun go teraz w SUPLA Cloud\n", index);
+    m2s::chdel_restart_deferred(false);
+    return ESP_OK;
+  }
+  m2s::ChdelStatus st;
+  m2s::chdel_status(&st);
+  printf("wylacznik %u, flagi w tym starcie %s, wyslane kiedykolwiek %s, numeracja %s\n", (unsigned)st.switch_value, st.flags_now ? "tak" : "nie",
+         st.flags_sent ? "tak" : "nie", m2s::channel_numbering_ok() ? "zgodna" : "NIEZGODNA");
+  printf("przyjete przez serwer %s 0x%llx, nowe 0x%llx, wstrzymane nowe %s, czekaja na usuniecie w Cloud 0x%llx%s\n", st.known ? "(znane)" : "(nieznane)",
+         (unsigned long long)st.registered, (unsigned long long)st.fresh, st.hold_new ? "tak" : "nie", (unsigned long long)st.awaiting_cloud,
+         st.restarts_blocked ? ", automatyczne restarty wstrzymane" : "");
+  static m2s::ChdelRetired list[m2s::kMaxEntries];
+  const int n = m2s::chdel_retired_list(list, m2s::kMaxEntries);
+  for (int i = 0; i < n; i++)
+    printf("usuniety kanal %u: %s, wezel %llu/%u, %s, czas %u\n", (unsigned)list[i].number, m2s::kind_name(list[i].kind), (unsigned long long)list[i].node,
+           (unsigned)list[i].endpoint, list[i].reason == m2s::kRetirePanel ? "w panelu" : "w SUPLA Cloud", (unsigned)list[i].time);
+  m2s::ChdelReport r;
+  if (m2s::chdel_report(&r))
+    printf("raport konfliktu: brak na serwerze 0x%llx, brak w bramce 0x%llx, inny typ 0x%llx, wycofane 0x%llx, nieznane 0x%llx, do potwierdzenia 0x%llx\n",
+           (unsigned long long)r.missing_on_server[0], (unsigned long long)r.missing_on_device[0], (unsigned long long)r.invalid_type[0],
+           (unsigned long long)r.retired, (unsigned long long)r.unknown, (unsigned long long)r.retire_all);
+  return ESP_OK;
+}
+
 static esp_err_t cmd_m2s(int argc, char** argv) {
   if (argc >= 1 && strcmp(argv[0], "ota") == 0) return cmd_ota(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "remote") == 0) return cmd_remote(argc, argv);
@@ -376,6 +421,7 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
   if (argc >= 1 && strcmp(argv[0], "pair") == 0) return cmd_pair(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "add") == 0) return cmd_add(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "list") == 0) return cmd_list(argc, argv);
+  if (argc >= 1 && strcmp(argv[0], "chdel") == 0) return cmd_chdel(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "supla") == 0) return cmd_supla(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "detect") == 0) return cmd_detect(argc, argv);
   if (argc >= 1 && strcmp(argv[0], "group") == 0) return cmd_group(argc, argv);
@@ -466,7 +512,7 @@ static esp_err_t cmd_m2s(int argc, char** argv) {
     m2s::supla_request_config_mode();
     return ESP_OK;
   }
-  printf("m2s pair <MT:kod> [auto|cover2|grillplats|relay|light|rgb|none|otaprovider] [group <n>] [replace <wezel>] [name <nazwa...>] | ota list|check|start <wezel>|status|stop|forget | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover|<ep gora> cover2 <ep dol> | detect <wezel> [dry] [cover2] | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | info | mem | push [test|on|off] | stats [on|off] | passwd | list | supla server|email|status|restart\n");
+  printf("m2s pair <MT:kod> [auto|cover2|grillplats|relay|light|rgb|none|otaprovider] [group <n>] [replace <wezel>] [name <nazwa...>] | ota list|check|start <wezel>|status|stop|forget | add <node-id> grillplats|<endpoint> relay|meter|light|rgb|climate|temp|co2|pm25|leak|motion|contact|cover|<ep gora> cover2 <ep dol> | detect <wezel> [dry] [cover2] | group new|add|convert|list | identify <kanal> [zarowka] | detach <wezel> | name <kanal> [nazwa] | remote [bind|name|remove] | replace <stary> <nowy> | addr | info | mem | push [test|on|off] | stats [on|off] | passwd | list | chdel status|on|off|retire <kanal> tak | supla server|email|status|restart\n");
   return ESP_OK;
 }
 

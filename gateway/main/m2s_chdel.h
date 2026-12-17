@@ -42,6 +42,8 @@ struct ChdelRetired {
   uint8_t reserved2[6];
 };
 int chdel_retired_list(ChdelRetired* out, int max);
+// Wyłącznik flag usuwania kanałów (m2s/chdel): 1 włączone, 2 wyłączone, 0 domyślnie (w tej wersji wyłączone). Działa po restarcie.
+bool chdel_set_switch(uint8_t value);
 
 // Stan do panelu i danych diagnostycznych.
 struct ChdelStatus {
