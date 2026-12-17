@@ -16,7 +16,7 @@ Grupa to **jeden kanał SUPLA** sterujący kilkoma żarówkami (do 8 w grupie, d
 
 ## Zamiana i odłączanie urządzeń
 
-Kanałów SUPLA nie wolno usuwać ani zmieniać ich typu (patrz [Zasady](../informacje/urzadzenia.md#zasady)), ale **urządzenie za kanałem można zmienić**: wpis rejestru jest przepisywany w miejscu, a numer kanału, nazwa i historia w SUPLA zostają. Wszystko jest w zakładce **Zaawansowane** (`/zaawansowane`); każda zmiana kończy się restartem bramki.
+Typu kanału SUPLA nie da się zmienić, a numery kanałów są trwałe (patrz [Zasady](../informacje/urzadzenia.md#zasady)); niepotrzebny kanał można [usunąć](#usuwanie-kanałów-supla). **Urządzenie za kanałem można zmienić**: wpis rejestru jest przepisywany w miejscu, a numer kanału, nazwa i historia w SUPLA zostają. Wszystko jest w zakładce **Zaawansowane** (`/zaawansowane`); każda zmiana kończy się restartem bramki.
 
 - **Zamień** (np. gniazdko po awarii): przycisk przy węźle otwiera formularz parowania w trybie zamiany. Nowe urządzenie jest parowane, bramka rozpoznaje jego typ i podpina je pod wszystkie kanały i miejsca w grupach starego węzła (gniazdko: przekaźnik i licznik). Rodzaje muszą się zgadzać (przekaźnik za przekaźnik, światło z bielą za takie samo, RGB za RGB, czujnik za taki sam czujnik, roleta za roletę; roleta na dwóch przekaźnikach wymaga urządzenia z dwoma przekaźnikami), inaczej nic się nie zmienia, a nowe urządzenie zostaje sparowane bez kanału. Dodatkowe funkcje nowego urządzenia są pomijane. Konsola: `m2s pair <kod> auto replace <stary węzeł>`.
 - **To samo urządzenie sparowane ponownie** (np. gniazdko zresetowane i sparowane zwykłym „Sparuj”): bramka rozpoznaje je po certyfikacie urządzenia (DAC, każdy egzemplarz ma własny i reset go nie zmienia) i sama robi to, co „Zamień”. Nowy numer węzła przejmuje kanały, nazwy, historię w SUPLA i miejsca w grupach starego węzła, nowe kanały nie powstają, a bramka się restartuje. Komunikat: „To urządzenie było już sparowane jako węzeł N: przejęło swoje dotychczasowe kanały…”. Pilot przejmuje swoje akcje i nazwę bez restartu. Wybrany przy parowaniu typ, grupa i nazwa są wtedy pomijane. Jeśli przejęcie się nie uda (np. nie odczytano typu), urządzenie zostaje sparowane bez kanału, a komunikat mówi, który węzeł przypisać w Zaawansowanych. Certyfikat bramka odczytuje przy parowaniu i raz po każdym połączeniu z urządzeniem, któremu go jeszcze nie odczytała, więc rozpoznaje także urządzenia sparowane przed tą funkcją, jeśli od aktualizacji bramki choć raz były online. **Niesprawdzone na sprzęcie:** odczyt certyfikatu z urządzeń IKEA i Sonoff i samo przejęcie po ponownym parowaniu (zbudowane 14.12.2026).
@@ -28,6 +28,35 @@ Kanałów SUPLA nie wolno usuwać ani zmieniać ich typu (patrz [Zasady](../info
 - **Marka i model:** po połączeniu z urządzeniem (raz na start bramki) bramka odczytuje z klastra BasicInformation (endpoint 0) nazwę producenta, nazwę produktu, VID/PID i wersję firmware i zapamiętuje je w pamięci trwałej. W Zaawansowanych są pod numerem węzła (np. „IKEA of Sweden KAJPLATS GU10 WS 575lm, fw 1.1.0”), także gdy urządzenie jest offline. Pierwszy odczyt następuje ok. 45 s po starcie bramki; urządzenie na baterii może podać dane dopiero po wybudzeniu. Nazwę produktu podaje samo urządzenie, np. Sonoff MINI-RBS przedstawia się jako „SONOFF WiFi Smart Switch”. Urządzenie sparowane bez kanału (na zapas) nie ma subskrypcji, więc nie ma też tych danych. Konsola: `m2s info`.
 - Numery węzłów nie są używane ponownie: bramka zapisuje ostatni nadany numer, więc urządzenie sparowane bez kanału nie zderzy się z kolejnym.
 - **Sprawdzone na bramce (2026-11-30):** odłączenie światła (kanał wolny, offline), odrzucenie zamiany światła na czujnik (niezgodny rodzaj, bez zmian), ponowne podłączenie (kanał wraca online), usunięcie żarówki z grupy i dodanie jej z powrotem. **Niesprawdzone:** zamiana na fizycznie nowe urządzenie (parowanie w trybie zamiany).
+
+## Usuwanie kanałów SUPLA
+
+Od firmware 0.1.39 pojedynczy kanał można usunąć z SUPLA bez kasowania całej bramki w SUPLA Cloud. Numery pozostałych kanałów, ich nazwy, historia, sceny i harmonogramy zostają. Wszystko jest w Zaawansowanych, sekcja **„Usuwanie kanałów SUPLA”** (`/zaawansowane#usuwanie`).
+
+**Usunięcie kanału kasuje w SUPLA jego historię, ustawienia, sceny i harmonogramy.** Jeśli kanał ma tylko zniknąć z aplikacji, ukryj go w SUPLA Cloud. Jeśli urządzenie się zepsuło, użyj „Odłącz” albo „Zamień” ([wyżej](#zamiana-i-odłączanie-urządzeń)).
+
+**Zalecany sposób: usuń kanał w SUPLA Cloud** (urządzenie, kanał, „Usuń”). Bramka dostaje od serwera raport kanałów, wycofuje ten numer, restartuje się i rejestruje bez niego. Urządzenie Matter zostaje sparowane: jeśli straciło ostatni kanał, trafia do urządzeń bez kanału („Przypisz”, „Dodaj kanały sparowanemu urządzeniu”); żarówki usuniętej grupy trafiają do żarówek bez grupy. Reguły, akcje pilotów i reguły powiadomień z tym kanałem są usuwane. Numer usuniętego kanału nie wraca: nowe kanały dostają kolejne numery (razem z usuniętymi najwyżej 64).
+
+Przycisk „Usuń” jest w SUPLA Cloud przy każdym kanale tylko wtedy, gdy bramka wysyła **flagi usuwania kanałów**. Domyślnie są wyłączone; włącza je przycisk „Włącz flagi i zrestartuj” w tej sekcji (konsola: `m2s chdel on`, potem restart). **Serwer SUPLA nigdy nie zdejmuje tych flag.** Po ich wysłaniu:
+
+- usunięty kanał nie wraca przy następnej rejestracji jako nowy kanał bez historii,
+- po usunięciu kanału serwer nie przyjmuje nowych kanałów, dopóki bramka nie zarejestruje się bez usuniętego; bramka sama wstrzymuje wtedy nowe kanały i dopisuje je po udanej rejestracji (jeden restart więcej),
+- **nie wracaj do firmware starszego niż 0.1.39**: starsza bramka po usunięciu kanału w Cloud zostanie w SUPLA offline.
+
+Bez flag przycisk „Usuń” jest tylko przy kanale oznaczonym w Cloud jako „Konflikt”.
+
+**Usunięcie w panelu bramki** („Usuń kanał z SUPLA w panelu bramki”) jest tylko na wypadek, gdy kanału nie da się usunąć w Cloud. Kanał znika z bramki od razu (restart), ale w SUPLA Cloud zostaje, więc serwer odrzuca rejestrację: **cała bramka jest w SUPLA offline, dopóki nie usuniesz tego kanału także w Cloud** (kanał oznaczony jako „Konflikt”, „Usuń”). Każda strona panelu pokazuje wtedy baner. Konsola: `m2s chdel retire <kanał> tak`.
+
+Co jeszcze pokazuje sekcja:
+
+- bieżący konflikt kanałów z raportu serwera i co zrobić z każdym numerem (kanał usunięty w Cloud, kanał, którego brakuje w bramce, kanał o innym typie),
+- **„Wycofaj wszystkie”**: gdy serwer nie ma żadnego z dotychczasowych kanałów bramki, bramka nic nie wycofuje sama, bo przyczyną może być inny serwer albo konto; potwierdź tylko, jeśli naprawdę usunięto wszystkie kanały,
+- nowe kanały czekające na rejestrację,
+- listę usuniętych kanałów (numer, nazwa, urządzenie, kiedy i gdzie usunięty).
+
+Bramka wycofuje kanał automatycznie tylko wtedy, gdy wie, że serwer go wcześniej przyjął: zapisuje to po każdej udanej rejestracji, dla danego serwera i GUID. Do pierwszej udanej rejestracji po aktualizacji (i po zmianie serwera, e-maila albo GUID) nic nie dzieje się automatycznie. Po raporcie bramka restartuje się najwyżej dwa razy z rzędu bez udanej rejestracji; nie restartuje się w pierwszych 90 s po aktualizacji firmware (zatwierdzanie nowej wersji). Konsola: `m2s chdel status`.
+
+**Niesprawdzone na serwerze SUPLA w bramce ESP** (17.12.2026): usunięcie kanału w Cloud i wycofanie, flagi, wstrzymanie nowych kanałów, usunięcie w panelu, usunięcie ostatniego kanału. Mechanizm jest taki sam jak w wersji Linux, gdzie był sprawdzony na serwerze. Na bramce testowej sprawdzono, że po aktualizacji wszystkie kanały mają te same numery i typy, a bramka rejestruje się jak wcześniej.
 
 ## Nazwy kanałów
 

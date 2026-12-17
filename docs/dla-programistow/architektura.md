@@ -34,6 +34,7 @@ Urządzenia Matter na Wi-Fi bramka znajduje przez mDNS w sieci lokalnej; urządz
 | `m2s_energy` | historia zużycia energii liczników do wykresów panelu: średnia moc co 5 min (24 h) i energia co godzinę (7 dni), w PSRAM, od startu bramki |
 | `m2s_auth` | hasło panelu (HTTP Basic) |
 | `m2s_network` | Wi-Fi dla `supla-device` na sterowniku uruchomionym przez ESP-Matter, punkt dostępowy konfiguracji |
+| `m2s_chdel` | usuwanie kanałów SUPLA: stan rejestracji kanałów (`chst`), raport konfliktu kanałów od serwera, flagi usuwania kanałów, odroczony restart ([Usuwanie kanałów SUPLA](usuwanie-kanalow-supla.md)) |
 | `m2s_config` | konfiguracja `supla-device` w NVS |
 | `m2s_board` | wariant płytki bramki (DevKitC albo XIAO) i piny do radia; model płytki radia |
 | `m2s_rescue` | tryb ratunkowy, gdy radio nie odpowiada przy starcie (strona pod `192.168.4.1` z tą samą ikoną `/favicon.ico` co panel) |
@@ -57,6 +58,8 @@ Urządzenia Matter na Wi-Fi bramka znajduje przez mDNS w sieci lokalnej; urządz
 Wszystko jest w NVS: parowania Matter (fabric, sesje), dataset Thread, konfiguracja i rejestr kanałów SUPLA, piloty i reguły, hasło panelu, historia startów, ostatnie wartości czujników.
 
 **Okna godzinowe reguł** (przestrzeń `m2s`): bloby `rwin` (reguły czujników, do 32 rekordów) i `lwin` (reguły progowe, do 16) z rekordami `RuleWindow` po 8 B: minuta początku (u16, 0-1439, czas lokalny), minuta końca (u16; koniec mniejszy niż początek = okno przez północ, równy = cała doba), maska dni (u8; bit 0 = poniedziałek ... bit 6 = niedziela; dzień, w którym okno się zaczyna), 3 B zapasu (0). Reguła wskazuje swój rekord w dawnym bajcie zapasowym: `SensorRule::window` (bajt 7 rekordu `rules`) i `LevelRule::window` (bajt 13 rekordu `lrules`), jako numer rekordu + 1; 0 = bez okna, więc reguły zapisane przez starsze wersje (zapas = 0) działają jak dotąd. Numer przechodzi razem z regułą przy jej usuwaniu i przestawianiu (także w edytorze kopii), więc okien nie trzeba przenumerowywać. Rekord, którego nie wskazuje żadna reguła, jest wolny: zapis reguł zeruje wolne rekordy i obcina blob za ostatnim używanym (pusty blob jest kasowany). Reguły i ich okna są zapisywane jednym `nvs_commit`. Numer bez rekordu albo zły rekord (np. maska dni 0) = okno uszkodzone: reguła nie działa, panel prosi o ponowne ustawienie godzin. Kolejność kanałów SUPLA jest trwała (zasady w [Obsługiwane urządzenia](../informacje/urzadzenia.md#zasady)).
+
+**Rejestr kanałów i usuwanie kanałów** (przestrzeń `m2s`): `devs` (rekordy `Entry` po 16 B, indeks = numer kanału SUPLA; `flags` bit 0 odłączony, bit 1 usunięty z SUPLA, czyli nagrobek), `chst` (40 B: kanały przyjęte przez serwer przy ostatniej udanej rejestracji, nowe kanały, kanały czekające na usunięcie w Cloud, skrót tożsamości serwer + GUID), `chret` (usunięte kanały, rekordy po 24 B), `chdel` (u8, wyłącznik flag usuwania kanałów). Moduł `m2s_chdel`; szczegóły: [Usuwanie kanałów SUPLA](usuwanie-kanalow-supla.md).
 
 Flash ma dwa sloty aplikacji (OTA) z automatycznym powrotem do poprzedniej wersji, gdy nowa nie przepracuje stabilnie 90 s: [Aktualizacje](../instrukcja/aktualizacje.md#rollback).
 

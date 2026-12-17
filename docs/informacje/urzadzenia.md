@@ -99,7 +99,7 @@ Urządzenie z dwoma endpointami OnOff domyślnie dostaje **dwa osobne kanały** 
 
 ## Zasady
 
-- **Kolejność kanałów SUPLA jest trwała.** Kanał można tylko dopisać na końcu; usunięcie lub zmiana typu powoduje konflikt i wymaga usunięcia urządzenia w SUPLA Cloud razem z historią.
+- **Kolejność kanałów SUPLA jest trwała.** Nowy kanał dopisuje się na końcu, a numer i typ kanału się nie zmieniają. Pojedynczy kanał można usunąć w SUPLA Cloud (od firmware 0.1.39, [Usuwanie kanałów SUPLA](../instrukcja/kanaly.md#usuwanie-kanałów-supla)): bramka wycofuje wtedy jego numer, a pozostałe kanały zachowują swoje numery. Zmiana typu kanału nadal powoduje konflikt kanałów.
 - **Dostępność:** kanał jest offline, dopóki węzeł nie odpowiada albo nie przyszedł pierwszy pomiar. Czujniki zgłaszają tylko zmiany, więc wiek danych nie oznacza utraty łączności.
 - **Jedna subskrypcja na węzeł z czujnikami.** Urządzenia dopuszczają niewiele subskrypcji na fabric (specyfikacja gwarantuje 3), więc czujniki (pomiary, bateria, OnOff) korzystają z jednej subskrypcji całego węzła. Światła subskrybują cały endpoint.
 - **Jedna subskrypcja na gniazdko z licznikiem** (od 0.1.20). Przekaźnik i pomiary (moc, energia) GRILLPLATS idą jedną subskrypcją z trzema ścieżkami. Osobne subskrypcje przekaźnika, mocy i energii zrywały się albo nie dochodziły, a licznik pokazywał same zera. Dopóki urządzenie nie przyśle żadnego pomiaru, panel pokazuje „brak pomiarów”; kanał w SUPLA jest online dopiero po otrzymaniu napięcia, prądu, mocy i energii. Sprawdzone 2026-12-10 na GRILLPLATS (radio na ESP32-C6): po poprawce przychodzą wszystkie cztery wartości (odczyt pod obciążeniem: 229.0 V, 0.384 A, 38.1 W, 0.124 kWh).

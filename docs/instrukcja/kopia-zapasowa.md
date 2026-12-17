@@ -82,7 +82,9 @@ Przed zmianą okno pokazuje, co dokładnie zniknie.
 
 Urządzenie, które traci wszystkie kanały, zostaje sparowane i trafia na listę „sparowane bez kanału” w Zaawansowanych (`spare`), skąd można mu później dodać kanały albo użyć go do zamiany.
 
-**Usunięcie kanałów zawsze nadaje bramce nową tożsamość SUPLA** (nowy losowy GUID i AuthKey z `crypto.getRandomValues`). Serwer SUPLA nie przyjmuje urządzenia o tym samym GUID z innym zestawem kanałów (sprawdzone niżej, „Konflikt kanałów”). Dlatego:
+Pojedynczy kanał bez zmiany tożsamości i bez przenumerowania usuwa się w SUPLA Cloud albo w panelu bramki od firmware 0.1.39 ([Usuwanie kanałów SUPLA](kanaly.md#usuwanie-kanałów-supla)). Edytor tego nie robi: jego usuwanie przenumerowuje kanały, więc wymaga nowego urządzenia w SUPLA.
+
+**Usunięcie kanałów w edytorze zawsze nadaje bramce nową tożsamość SUPLA** (nowy losowy GUID i AuthKey z `crypto.getRandomValues`). Serwer SUPLA nie przyjmuje urządzenia o tym samym GUID z innym zestawem kanałów (sprawdzone niżej, „Konflikt kanałów”). Dlatego:
 
 - w SUPLA Cloud powstaje **nowe urządzenie**; na koncie musi być włączona rejestracja nowych urządzeń,
 - stare urządzenie zostaje na koncie jako niepołączone: **usuń je ręcznie** w SUPLA Cloud,
@@ -93,7 +95,11 @@ Przycisk „Usuń kanały i utwórz nowe urządzenie w SUPLA” działa dopiero 
 
 Plik z nową tożsamością odtwarza się jak każdą kopię, na wymazanej bramce. Oryginalnego pliku nie odtwarzaj potem na innej bramce działającej równocześnie: dwie bramki z tymi samymi urządzeniami Matter przeszkadzałyby sobie.
 
-Usuwania kanałów z końca listy bez nowej tożsamości edytor nie oferuje: serwer SUPLA odrzucił taką bramkę (niżej, próba B).
+Usuwania kanałów z końca listy bez nowej tożsamości edytor nie oferuje: serwer SUPLA odrzucił taką bramkę (niżej, próba B; bramka bez flag usuwania kanałów).
+
+Kanały usunięte z SUPLA w bramce (firmware od 0.1.39) są w tabeli w stanie „usunięty z SUPLA (numer nie wraca)”. Usunięcie kanałów w edytorze usuwa je razem z wybranymi (nowe urządzenie w SUPLA nie potrzebuje ich numerów) i kasuje zapisany stan rejestracji kanałów i listę usuniętych kanałów (klucze `chst` i `chret`); to samo robi „Nadaj nowy GUID i AuthKey”. Bramka zaczyna wtedy od stanu nieznanego i zapisuje go po pierwszej udanej rejestracji.
+
+**Kopia a usunięte kanały.** Kopia zawiera stan kanałów z chwili jej zrobienia. Jeśli po zrobieniu kopii usunięto kanał w SUPLA Cloud, odtworzona kopia ma ten kanał z powrotem: serwer zgłosi konflikt kanałów, a bramka wycofa go jeszcze raz sama (jeśli kopia zawiera zapis, że serwer go przyjął). Jeśli kanał usunięto w panelu bramki, a w Cloud nie, odtworzenie kopii sprzed usunięcia przywraca bramkę w SUPLA.
 
 #### Stan sprawdzenia usuwania kanałów
 

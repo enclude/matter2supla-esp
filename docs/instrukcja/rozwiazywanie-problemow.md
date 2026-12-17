@@ -57,6 +57,15 @@ Fabryczny program Seeed usypia układ. Przytrzymaj BOOT przy podłączaniu kabla
 
 Nie, jeśli masz plik kopii zapasowej pobrany z panelu (strona „Kopia zapasowa”). Na nowy S3 wgrywasz firmware z opcją „Erase device”, ustawiasz hasło panelu i na stronie `/kopia` odtwarzasz konfigurację z pliku: [Kopia zapasowa](kopia-zapasowa.md). Bez kopii urządzenia trzeba zresetować i sparować ponownie. Wymiana samego radia (C5 albo C6) kopii nie wymaga, bo radio nie przechowuje ustawień. Żeby odtworzyć kopię na bramce, która już ma sieć Thread albo urządzenia, nie trzeba wymazywać flash: wystarczy przycisk „Przywróć bramkę do stanu początkowego” na stronie `/kopia` ([Kopia zapasowa](kopia-zapasowa.md#na-działającej-bramce-stan-początkowy)).
 
+## Bramka jest w SUPLA offline, a panel pokazuje „Konflikt kanałów”
+
+Serwer SUPLA odrzuca rejestrację, bo lista kanałów bramki nie zgadza się z kanałami w SUPLA Cloud. Baner na górze panelu prowadzi do Zaawansowanych, sekcja „Usuwanie kanałów SUPLA”, gdzie przy każdym numerze jest opis, co zrobić ([Usuwanie kanałów SUPLA](kanaly.md#usuwanie-kanałów-supla)). Najczęściej:
+
+- **kanał usunięto w panelu bramki, a w Cloud nie**: usuń go w SUPLA Cloud (kanał oznaczony jako „Konflikt”, „Usuń”),
+- **kanał usunięto w Cloud**: bramka wycofuje go sama i restartuje się; jeśli nie wie, czy serwer przyjął ten kanał (np. pierwsza rejestracja po aktualizacji), usuń go też w panelu,
+- **serwer nie ma żadnego kanału bramki**: sprawdź serwer i e-mail SUPLA w panelu; „Wycofaj wszystkie” tylko, jeśli naprawdę usunięto wszystkie kanały,
+- **po odtworzeniu starszej kopii** serwer może mieć kanał, którego bramka nie ma: usuń go w Cloud albo odtwórz kopię z tym kanałem.
+
 ## Reguła z oknem godzinowym nie działa (albo działa o złej porze)
 
 Okno godzinowe liczy się według zegara bramki ([Zegar bramki](akcje-lokalne.md#zegar-bramki)). Sprawdź na stronie `/akcje`, nad listą reguł:

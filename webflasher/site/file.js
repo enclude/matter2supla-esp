@@ -16,7 +16,9 @@
 
 (function () {
   // ---- zgodność z firmware ---------------------------------------------------------------------------------------------------
-  // Najnowsza wersja firmware, której układy rekordów zna ten edytor (v0.1.38, v0.1.37, v0.1.36 i v0.1.35: bez zmian w NVS; sprawdzone na kodzie wydania v0.1.34: odciski certyfikatów
+  // Najnowsza wersja firmware, której układy rekordów zna ten edytor (v0.1.39: usuwanie kanałów SUPLA, bit 0x02 w Entry.flags = kanał
+  // usunięty z SUPLA (nagrobek, zawsze z 0x01, węzeł 0), klucze chst (stan rejestracji kanałów, 40 B), chret (usunięte kanały, rekordy
+  // po 24 B) i chdel (wyłącznik flag usuwania kanałów, u8); v0.1.38, v0.1.37, v0.1.36 i v0.1.35: bez zmian w NVS; sprawdzone na kodzie wydania v0.1.34: odciski certyfikatów
   // urządzeń, klucz devdac bez numerów kanałów; wcześniej v0.1.32: okna godzinowe reguł, klucze rwin i lwin, bajt okna w SensorRule
   // i LevelRule). Plik z nowszej wersji
   // (X.Y.Z z nagłówka większe) jest pokazywany tylko w widoku surowym, bez rozpoznanych sekcji i bez edycji.
@@ -26,7 +28,7 @@
   //  - nowe klucze przestrzeni m2s w KEYS i ich sekcje, numery rodzajów kanałów (KINDS), akcji (ACTIONS), pomiarów (MEASURES),
   //  - zakresy z firmware: level_valid (m2s_level.cpp), długości nazw (clean_name, maxlength w m2s_web.cpp), limity supla-device,
   //  - potem podnieś KNOWN_FIRMWARE do wersji wydania, z którą sprawdzono układ.
-  const KNOWN_FIRMWARE = '0.1.38';
+  const KNOWN_FIRMWARE = '0.1.39';
 
   const T = { U8: 0x01, I8: 0x11, U16: 0x02, I16: 0x12, U32: 0x04, I32: 0x14, U64: 0x08, I64: 0x18, STR: 0x21, BLOB: 0x42 };
   const TYPE_NAMES = { 0x01: 'u8', 0x11: 'i8', 0x02: 'u16', 0x12: 'i16', 0x04: 'u32', 0x14: 'i32', 0x08: 'u64', 0x18: 'i64', 0x21: 'napis', 0x42: 'blob' };
@@ -42,6 +44,7 @@
     lrules: { size: 16, max: 16, what: 'reguły progowe (LevelRule)' },
     rwin: { size: 8, max: 32, what: 'okna godzinowe reguł czujników (RuleWindow)' },
     lwin: { size: 8, max: 16, what: 'okna godzinowe reguł progowych (RuleWindow)' },
+    chret: { size: 24, max: 64, what: 'kanały usunięte z SUPLA (ChdelRetired)' },
     pushr: { size: 88, max: 24, what: 'reguły powiadomień (NotifyRule)' },
     push: { size: 104, max: 1, exact: true, what: 'ustawienia powiadomień (NotifyConfig)' },
     devinfo: { size: 96, max: 64, what: 'opisy urządzeń (DevInfo)' },
@@ -314,7 +317,7 @@
     const r = records(m, 'devs');
     const list = r.recs.map((b, i) => ({
       index: i, node: u64(b, 0), endpoint: u16(b, 8), kind: b[10], flags: b[11], extra: u32(b, 12),
-      detached: (b[11] & 1) !== 0, name: str(m, 'm2s', 'cn' + i) || '',
+      detached: (b[11] & 1) !== 0, retired: (b[11] & 2) !== 0, name: str(m, 'm2s', 'cn' + i) || '',
     }));
     return { state: r.state, msg: r.msg, list };
   }
@@ -709,7 +712,7 @@
 
   // Stan rejestru do operacji na kanałach: rekordy jako kopie bajtów i pola odczytane z nich.
   function chanWork(m) {
-    const devs = recCopies(m, 'devs').map((b) => ({ b, node: u64(b, 0), endpoint: u16(b, 8), kind: b[10], detached: (b[11] & 1) !== 0 }));
+    const devs = recCopies(m, 'devs').map((b) => ({ b, node: u64(b, 0), endpoint: u16(b, 8), kind: b[10], detached: (b[11] & 1) !== 0, retired: (b[11] & 2) !== 0 }));
     const groups = recCopies(m, 'groups');
     const remotes = recCopies(m, 'remotes');
     return { devs, groups, remotes, remoteNodes: remotes.map((b) => u64(b, 0)) };
@@ -876,6 +879,7 @@
     setValue(m, 'supla', 'guid', T.BLOB, randomBytes(16));
     setValue(m, 'supla', 'authkey', T.BLOB, randomBytes(16));
     for (const x of suplaChannelKeys(m)) removeKey(m, 'supla', x.e.key);
+    forgetRegistration(m);
     return null;
   }
 
@@ -893,6 +897,8 @@
     const del = new Set(indices.map(Number));
     if (!del.size) return { error: 'Nie wybrano kanałów do usunięcia.' };
     for (const i of del) if (!Number.isInteger(i) || i < 0 || i >= n) return { error: 'Nie ma takiego kanału.' };
+    // Nowa tożsamość = nowe urządzenie w SUPLA: kanały usunięte z SUPLA (nagrobki, bit 0x02) nie muszą już trzymać swoich numerów.
+    if (opts.newGuid) w.devs.forEach((x, i) => { if (x.retired) del.add(i); });
     const trailing = [...del].every((i) => i >= n - del.size);
     if (!opts.newGuid && !trailing) return { error: 'Bez nowej tożsamości SUPLA można usunąć tylko ostatnie kanały (numery kanałów pozostałych nie mogą się zmienić).' };
     if (opts.newGuid) {
@@ -1054,8 +1060,18 @@
     if (opts.newGuid) {
       setValue(m, 'supla', 'guid', T.BLOB, randomBytes(16));
       setValue(m, 'supla', 'authkey', T.BLOB, randomBytes(16));
+      forgetRegistration(m);
+    } else if (find(m, 'm2s', 'chret')) {
+      // Usunięte końcowe kanały z listy usuniętych kanałów (numery już nie istnieją).
+      const recs = recCopies(m, 'chret').filter((b) => b[0] < after.devs.length);
+      writeRecs(m, 'chret', recs, true);
     }
     return plan;
+  }
+  // Stan rejestracji kanałów (chst: kanały przyjęte przez serwer, tożsamość) i lista usuniętych kanałów (chret) dotyczą starej tożsamości
+  // SUPLA: przy nowej są nieaktualne (firmware zacznie od stanu nieznanego).
+  function forgetRegistration(m) {
+    for (const key of ['chst', 'chret']) if (find(m, 'm2s', key)) removeKey(m, 'm2s', key);
   }
 
   // ---- opisy kluczy (widok surowy) -------------------------------------------------------------------------------------------
@@ -1079,6 +1095,9 @@
       otaprov: 'dostawca aktualizacji urządzeń: numer węzła Matter modułu ESP32-C6',
       devota: 'wersje firmware urządzeń i obsługa aktualizacji (rekordy po 16 B)',
       devdac: 'odciski certyfikatów urządzeń: rozpoznanie urządzenia sparowanego ponownie (rekordy po 16 B)',
+      chst: 'usuwanie kanałów SUPLA: kanały przyjęte przez serwer, nowe kanały, kanały czekające na usunięcie w SUPLA Cloud',
+      chret: 'kanały usunięte z SUPLA (numer, przyczyna, rodzaj, czas, urządzenie; rekordy po 24 B)',
+      chdel: 'flagi usuwania kanałów SUPLA (0 = domyślnie, 1 = włączone, 2 = wyłączone)',
     },
     supla: {
       wifissid: 'nazwa sieci Wi-Fi', wifipasswd: 'hasło Wi-Fi', suplaserver: 'serwer SUPLA', email: 'e-mail konta SUPLA', guid: 'GUID urządzenia SUPLA',
@@ -1284,14 +1303,14 @@
       const lock = lockedMsg('devs'), e = errBox();
       const chLock = M.editable(model, 'devs') || chanLockMsg();
       for (const i of [...delSel]) if (i >= ch.list.length) delSel.delete(i);
-      const rows = ch.list.map((c) => el('tr', { class: c.detached ? 'dim' : null },
+      const rows = ch.list.map((c) => el('tr', { class: c.detached || c.retired ? 'dim' : null },
         el('td', { text: String(c.index) }),
         el('td', {}, textField(`cn-${c.index}`, c.name, M.LIMITS.channelName.chars, (t) => apply(() => M.setChannelName(model, c.index, t), e),
           { placeholder: 'bez nazwy', disabled: !!lock, label: `Nazwa kanału ${c.index}` })),
         el('td', { text: M.kindName(c.kind) }),
         el('td', { text: c.kind === K.GROUP || c.kind === K.RGB_GROUP ? `grupa ${c.endpoint + 1}` : M.isVirtual(c.kind) ? 'wirtualny' : devLabel(inf, c.node) }),
         el('td', { text: c.node ? String(c.endpoint) + (c.kind === K.COVER_RELAYS ? ` / ${c.extra}` : '') : '-' }),
-        el('td', { text: c.detached ? (M.isVirtual(c.kind) ? 'usunięty, kanał wolny' : 'odłączony') : '' }),
+        el('td', { text: c.retired ? 'usunięty z SUPLA (numer nie wraca)' : c.detached ? (M.isVirtual(c.kind) ? 'usunięty, kanał wolny' : 'odłączony') : '' }),
         el('td', { class: 'acts' },
           el('label', { class: 'check' }, el('input', { type: 'checkbox', id: `del-${c.index}`, checked: delSel.has(c.index), disabled: !!chLock, 'aria-label': `Usuń kanał ${c.index}`,
             onchange: (ev) => { if (ev.target.checked) delSel.add(c.index); else delSel.delete(c.index); setTimeout(render, 0); } }), 'usuń'),
@@ -1333,14 +1352,14 @@
       const box = el('div', { class: 'delbox', id: 'usuwanie' }, el('h4', { text: 'Usuwanie kanałów' }));
       if (chLock) return box.append(muted(chLock)), box;
       if (!delSel.size) {
-        box.append(muted('Zaznacz „usuń” przy kanałach, które mają zniknąć z SUPLA. Pozostałe kanały dostaną kolejne numery, a reguły, akcje pilotów, powiadomienia i nazwy zostaną przenumerowane. Bramka dostanie nową tożsamość SUPLA, czyli zarejestruje się jako nowe urządzenie: kanałów nie da się usunąć przy tej samej tożsamości (serwer SUPLA zgłasza konflikt kanałów).'));
+        box.append(muted('Zaznacz „usuń” przy kanałach, które mają zniknąć z SUPLA. Pozostałe kanały dostaną kolejne numery, a reguły, akcje pilotów, powiadomienia i nazwy zostaną przenumerowane. Bramka dostanie nową tożsamość SUPLA, czyli zarejestruje się jako nowe urządzenie. Kanały oznaczone „usunięty z SUPLA” są usuwane razem z wybranymi. Pojedynczy kanał bez zmiany tożsamości usuniesz w SUPLA Cloud albo w panelu bramki od firmware 0.1.39 (Zaawansowane, „Usuwanie kanałów SUPLA”); tam numery pozostałych kanałów się nie zmieniają.'));
         return box;
       }
       const sel = [...delSel].sort((a, b) => a - b), e = errBox();
       const p = M.deletePlan(model, sel, { newGuid: true });
       if (p.error) return box.append(note(p.error, true)), box;
       const li = (items) => el('ul', { class: 'chg' }, items.map((t) => el('li', { text: t })));
-      box.append(el('p', { text: `Do usunięcia (${sel.length}): ` }), li(sel.map((i) => `${i}: ${M.chanLabel(inf.channels, i)}`)));
+      box.append(el('p', { text: `Do usunięcia (${p.deleted.length}): ` }), li(p.deleted.map((i) => `${i}: ${M.chanLabel(inf.channels, i)}`)));
       box.append(el('p', { text: p.renamed.length ? `Nowe numery kanałów: ${p.renamed.map((x) => `${x.from} → ${x.to}`).join(', ')}.` : 'Numery pozostałych kanałów się nie zmienią.' }));
       if (p.rules.length) box.append(el('p', { text: 'Reguły do usunięcia (wskazują usuwany kanał):' }), li(p.rules.map((x) => x.text)));
       if (p.remoteActions.length) box.append(el('p', { text: 'Akcje pilotów zmienione na „brak”:' }), li(p.remoteActions.map((x) => x.text)));
