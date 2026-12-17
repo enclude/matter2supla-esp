@@ -177,9 +177,12 @@ void chdel_on_retired(int index, uint8_t reason, uint8_t kind, uint64_t node, ui
   xSemaphoreGive(save_mutex());
   const uint64_t bit = 1ULL << index;
   portENTER_CRITICAL(&g_lock);
+  // Usunięty w panelu, a serwer go przyjął: bramka czeka na usunięcie w Cloud (do tego czasu konflikt „brak na urządzeniu”). Stan
+  // nieznany (przed pierwszą udaną rejestracją w tej wersji): zachowawczo jak przyjęty, chyba że to nowy kanał, którego serwer jeszcze
+  // nie przyjął. Jeśli serwer go jednak nie miał, pierwsza udana rejestracja zdejmie „czeka na Cloud”.
+  const bool accepted = (g_st.registered & bit) || (!(g_st.flags & kIdentitySet) && !(g_st.fresh & bit));
+  if (reason == kRetirePanel && accepted) g_st.awaiting_cloud |= bit;
   g_st.fresh &= ~bit;
-  // Usunięty w panelu, a serwer go przyjął: bramka czeka na usunięcie w Cloud (do tego czasu konflikt „brak na urządzeniu”).
-  if (reason == kRetirePanel && (g_st.registered & bit)) g_st.awaiting_cloud |= bit;
   if (reason == kRetireCloud) g_st.registered &= ~bit;
   portEXIT_CRITICAL(&g_lock);
   state_save();
