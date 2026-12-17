@@ -331,6 +331,12 @@ class ChannelGuard : public Supla::Element, public Supla::Device::ChannelConflic
       ESP_LOGI(TAG, "raport kanałów przy rejestracji bez konfliktu (rozmiar %u): pominięty", (unsigned)size);
       return false;
     }
+    if (g_restart_pending.load()) {
+      // Wycofanie już zapisane, bramka czeka na restart (np. na zatwierdzenie nowego firmware): kolejne próby rejestracji w tym starcie
+      // wysyłają jeszcze stare kanały, więc ich raporty niczego nowego nie mówią.
+      ESP_LOGI(TAG, "raport konfliktu kanałów pominięty: bramka czeka na restart");
+      return false;
+    }
     if (report == nullptr) size = 0;
     ChdelReport r = {};
     r.active = true;
