@@ -166,4 +166,6 @@ Pierwsza wersja wdrożenia wołała `SuplaDevice.begin()` bez argumentu (protok�
 
 ### Do sprawdzenia na prawdziwym serwerze (właściciel)
 
-Bramka testowa .190 nie ma włączonych flag, a usuwanie kanałów kasuje historię w SUPLA Cloud, więc testy z usuwaniem wymagają decyzji właściciela (lista kroków w raporcie wdrożenia i w [instrukcji](../instrukcja/kanaly.md#usuwanie-kanałów-supla)): rejestracja z flagami 0x3000, usunięcie kanału w Cloud i automatyczne wycofanie, usunięcie dwóch kanałów po kolei, licznik gniazdka, nowy kanał po usunięciu (blokada dopisywania), usunięcie w panelu i potem w Cloud, ostatni kanał (pusta lista), grupa świateł.
+Bramka testowa .190 ma włączone flagi od 2026-12-17 (serwer ich nie zdejmie). Potwierdzone (protokół 28): rejestracja z flagami 0x3000, przycisk „Usuń” w Cloud przy zwykłym kanale, usunięcie kanału w Cloud (kanał 15, wirtualna żarówka RGB) i automatyczne wycofanie z restartem, ponowna rejestracja z 19 kanałami bez zmiany pozostałych numerów.
+
+Nadal do sprawdzenia (lista kroków w [instrukcji](../instrukcja/kanaly.md#usuwanie-kanałów-supla)): funkcje istniejących kanałów-świateł w Cloud po przejściu z protokołu 23 na 28 (od 28 serwer czyta `FuncList` świateł jako `RGBW_FuncList`), usunięcie dwóch kanałów po kolei, licznik gniazdka, nowy kanał po usunięciu (blokada dopisywania), usunięcie w panelu i potem w Cloud, ostatni kanał (pusta lista), grupa świateł, roleta na dwóch przekaźnikach.
