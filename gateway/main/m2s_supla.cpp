@@ -64,6 +64,7 @@ Supla::Device::SwUpdate* Supla::Device::SwUpdate::Create(SuplaDeviceClass*, cons
 namespace m2s {
 
 static const char* TAG = "m2s_supla";
+constexpr unsigned char kSuplaProtoVersion = 28;  // SuplaDevice.begin(): co najmniej 25 (raport konfliktu kanałów)
 static const char kNs[] = "m2s";
 static const char kKey[] = "devs";
 
@@ -2629,7 +2630,12 @@ static void supla_task(void*) {
   clock_start();
   chdel_begin();  // strażnik kanałów (raport konfliktu, przyjęte kanały): przed begin(), żeby dostał onInit
 
-  SuplaDevice.begin();
+  // Wersja protokołu SUPLA jawnie: begin() bez argumentu to 23, a raport konfliktu kanałów (TSD_SuplaRegisterDeviceResult_B, w supla-device
+  // RegisterResultB -> resolver kanałów w m2s_chdel.cpp) serwer wysyła dopiero od 25. Na 23 serwer odpowiada na konflikt samym kodem
+  // błędu, bramka nie wie, który kanał usunięto w SUPLA Cloud, i zostaje offline. 28 jak w wersji Linux (sprawdzone na prawdziwym
+  // serwerze: flagi usuwania kanałów, raport konfliktu, wycofanie kanału); od 25 rejestracja idzie jako REGISTER_DEVICE_G (kanały
+  // TDS_SuplaDeviceChannel_E), a od 28 serwer czyta listę funkcji świateł jako RGBW_FuncList (bity SUPLA_RGBW_BIT_FUNC_*).
+  SuplaDevice.begin(kSuplaProtoVersion);
   // Panel WWW dostępny także w trybie normalnej pracy (nie tylko w trybie konfiguracji).
   SuplaDevice.handleAction(0, Supla::START_LOCAL_WEB_SERVER);
   ESP_LOGI(TAG, "supla-device wystartowało, kanałów: %d (rejestr: %d)", [] { int n = 0; for (int i = 0; i < g_count; i++) n += g_elements[i] != nullptr; return n; }(), g_count);

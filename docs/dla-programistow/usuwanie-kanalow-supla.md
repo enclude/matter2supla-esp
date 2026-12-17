@@ -36,6 +36,8 @@ Protokół nie ma polecenia „usuń kanał” w żadną stronę. Urządzenie do
 
 W `supla-device` wszystko już jest (flagi od protokołu 25, flaga kanału od 27). Wzorzec w samej bibliotece: `src/supla/sensor/multi_ds_handler_base.cpp`.
 
+**Wersja protokołu w `SuplaDevice.begin()` musi być co najmniej 25.** `begin()` bez argumentu to 23: urządzenie rejestruje się wtedy starym wywołaniem (`REGISTER_DEVICE_F`), serwer odpowiada na konflikt samym kodem błędu bez raportu, resolver nie jest wołany i urządzenie zostaje offline, nie wiedząc, który kanał usunięto. Wersja Linux i bramka ESP używają 28 (`wire_proto=28` w dzienniku supla-device). Skutki podniesienia z 23: od 25 rejestracja `REGISTER_DEVICE_G` z kanałami `TDS_SuplaDeviceChannel_E` (dochodzi `SubDeviceId`, u nas 0), od 28 serwer czyta listę funkcji kanałów świateł jako `RGBW_FuncList` (bity `SUPLA_RGBW_BIT_FUNC_*`, które `supla-device` i bramka i tak ustawiają).
+
 1. **Flagi urządzenia** przed pierwszą rejestracją:
 
     ```cpp
@@ -157,6 +159,10 @@ Nie wprowadzone (repozytorium `matter2supla-linux-device`); do uzgodnienia:
 - **`chret`**: lista wycofanych numerów z przyczyną, czasem i urządzeniem (do panelu „usunięte”).
 - **`chdel`**: 1 = właściciel włączył flagi (`m2s.channel_deletion: true`), 2 albo 0 = wyłączone. Bit 1 flag w `chst` (flagi wysłane) warto pokazać jako „serwer ma już flagi”.
 - **Grupy**: `Group.reserved[0]` bit 0 = grupa usunięta z SUPLA (pusta); jej numer jest zajęty, ale nie tworzy kanału.
+
+### Wersja protokołu (poprawka po pierwszym teście na .190)
+
+Pierwsza wersja wdrożenia wołała `SuplaDevice.begin()` bez argumentu (protokół 23). Na .190 z włączonymi flagami usunięcie kanału 15 w SUPLA Cloud dało tylko „Konflikt kanałów” (stan 27) przy każdej próbie rejestracji, bez raportu i bez wycofania kanału; bramka była w Cloud „Rozłączona”. Od poprawki `m2s_supla.cpp` woła `SuplaDevice.begin(kSuplaProtoVersion)` (28). Po wgraniu: raport „Channel[15] is present on device, but missing on server side”, wycofanie 15 (nagrobek `0x03`, `chret` z przyczyną cloud), restart po 1,5 s i udana rejestracja z 19 kanałami (`Flags=0x38C0`). Firmware ≤ 0.1.38 i każda bramka, która wysłała flagi na protokole 23, po usunięciu kanału w Cloud zostaje offline do aktualizacji.
 
 ### Do sprawdzenia na prawdziwym serwerze (właściciel)
 
