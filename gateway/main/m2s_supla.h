@@ -43,16 +43,29 @@ struct Entry {
   uint64_t node;
   uint16_t endpoint;
   uint8_t kind;  // 1 = przekaźnik OnOff, 2 = licznik energii (klastry 0x0090/0x0091), 3 = światło z regulacją bieli
-  uint8_t flags;  // kEntryDetached: urządzenie odłączone, kanał wolny (offline) do ponownego użycia
+  uint8_t flags;  // kEntryDetached: urządzenie odłączone, kanał wolny (offline) do ponownego użycia; kEntryRetired: kanał usunięty z SUPLA
   uint32_t reserved2;  // kKindCoverRelays: endpoint przekaźnika „dół”; pozostałe rodzaje: 0
 };
 constexpr uint8_t kEntryDetached = 0x01;
+// Kanał usunięty z SUPLA (nagrobek): wpis zostaje w rejestrze, żeby numery dalszych kanałów się nie przesunęły, ale bramka nie tworzy
+// dla niego kanału i nie wysyła go do serwera. Zawsze razem z kEntryDetached, z węzłem 0 (rodzaj i endpoint bez zmian): firmware sprzed
+// usuwania kanałów widzi zwykły kanał odłączony (offline, ten sam typ pod tym samym numerem), a kod sprawdzający kEntryDetached sam
+// pomija nagrobki. Numer usuniętego kanału nie wraca: nowe kanały dopisują się na końcu rejestru.
+constexpr uint8_t kEntryRetired = 0x02;
+inline bool entry_retired(const Entry* e) { return e != nullptr && (e->flags & kEntryRetired) != 0; }
 
-// Rejestr urządzeń (kolejność = numery kanałów SUPLA; wolno tylko dopisywać na końcu).
+// Rejestr urządzeń (indeks = numer kanału SUPLA; wolno tylko dopisywać na końcu, usunięty kanał zostaje jako nagrobek kEntryRetired).
+// registry_count() liczy też nagrobki (to granica numerów), active_count() tylko kanały nieusunięte.
 int registry_count();
+int active_count();
 const Entry* registry_get(int index);
 // extra trafia do Entry::reserved2 (dla kKindCoverRelays endpoint przekaźnika „dół”).
 bool registry_add(uint64_t node, uint16_t endpoint, uint8_t kind, uint32_t extra = 0);
+// Wpis ma w tym starcie bramki kanał supla-device (false: kanał usunięty, nowy kanał wstrzymany do udanej rejestracji albo zadanie
+// SUPLA jeszcze nie utworzyło kanałów).
+bool entry_has_channel(int index);
+// Numery kanałów supla-device zgadzają się z rejestrem (sprawdzane przy tworzeniu kanałów; false = błąd, bez flag usuwania kanałów).
+bool channel_numbering_ok();
 
 // Grupy świateł: jednorodne (same żarówki z bielą albo same RGB), jedna grupa = jeden kanał SUPLA. Członkowie zapisani w NVS; zmiana składu
 // działa po restarcie bramki. Numeracja grup od 0; kanał grupy powstaje przy jej utworzeniu (kanałów SUPLA nie wolno usuwać).

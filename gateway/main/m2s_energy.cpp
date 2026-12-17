@@ -226,7 +226,9 @@ void energy_json(void (*out)(void* ctx, const char* text), void* ctx) {
     first = false;
     // Licznik gniazdka bez własnej nazwy: nazwa przekaźnika tego samego urządzenia (kanał wyżej).
     const char* name = channel_name(i);
-    if (!name[0] && i > 0 && registry_get(i - 1)->node == registry_get(i)->node) name = channel_name(i - 1);
+    // Tylko kanał nieodłączony i nieusunięty (nagrobek ma węzeł 0, ale jego nazwa nie jest już nazwą przekaźnika).
+    const Entry* prev = i > 0 ? registry_get(i - 1) : nullptr;
+    if (!name[0] && prev && !(prev->flags & kEntryDetached) && prev->node == registry_get(i)->node) name = channel_name(i - 1);
     put_string(w, name);
     int32_t centi = 0;
     int64_t mWh = 0;

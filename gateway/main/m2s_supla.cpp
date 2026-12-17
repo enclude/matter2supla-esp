@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "m2s_auth.h"
+#include "m2s_chdel.h"
 #include "m2s_clock.h"
 #include "m2s_devinfo.h"
 #include "m2s_energy.h"
@@ -36,6 +37,7 @@
 #include <supla/device/sw_update.h>
 #include <supla/storage/storage.h>
 #include <supla/time.h>
+#include <supla/channels/channel.h>
 #include <esp_idf_web_server.h>
 #include <supla/actions.h>
 #include <supla/network/html/device_info.h>
@@ -89,8 +91,16 @@ static bool registry_save() {
 int registry_count() { return g_count; }
 const Entry* registry_get(int index) { return (index >= 0 && index < g_count) ? &g_entries[index] : nullptr; }
 
+int active_count() {
+  int n = 0;
+  for (int i = 0; i < g_count; i++) n += !(g_entries[i].flags & kEntryRetired);
+  return n;
+}
+
 bool registry_add(uint64_t node, uint16_t endpoint, uint8_t kind, uint32_t extra) {
+  // Nagrobek nie blokuje ponownego dodania: urządzenie wraca pod nowym numerem (usunięty numer nie wraca).
   for (int i = 0; i < g_count; i++) {
+    if (g_entries[i].flags & kEntryRetired) continue;
     if (g_entries[i].node == node && g_entries[i].endpoint == endpoint && g_entries[i].kind == kind) return false;
   }
   if (g_count >= kMaxEntries) return false;
@@ -297,7 +307,7 @@ int virtual_create(uint8_t kind, const char* name, bool* restart) {
   for (int i = 0; i < g_count; i++) {
     if (g_entries[i].kind != kind) continue;
     total++;
-    if (index < 0 && (g_entries[i].flags & kEntryDetached)) index = i;
+    if (index < 0 && (g_entries[i].flags & kEntryDetached) && !(g_entries[i].flags & kEntryRetired)) index = i;  // usunięty z SUPLA nie wraca
   }
   if (index >= 0) {
     g_entries[index].flags &= ~kEntryDetached;
@@ -2164,6 +2174,9 @@ class MatterBinary : public Supla::Sensor::BinaryBase, public SensorBase {
 };
 
 static SensorBase* g_sensors[kMaxEntries] = {};
+// Element supla-device każdego wpisu (nullptr: kanał usunięty, wstrzymany albo jeszcze nieutworzony) i wynik sprawdzenia numeracji.
+static Supla::Element* g_elements[kMaxEntries] = {};
+static bool g_numbering_ok = true;
 
 static MatterRelay* g_relays[kMaxEntries] = {};
 static VirtualChannel* g_virtuals[kMaxEntries] = {};  // przełączniki i światła wirtualne
@@ -2489,7 +2502,17 @@ static void supla_task(void*) {
   SuplaDevice.setSuplaCACert(reinterpret_cast<const char*>(suplaOrgCertPemStart));
 
   if (!g_captions) g_captions = static_cast<char (*)[kNameMax]>(heap_caps_calloc(kMaxEntries, kNameMax, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  // Numer kanału = indeks wpisu, ustawiany jawnie: supla-device daje nowemu kanałowi pierwszy wolny numer od „numeru startowego”, więc
+  // przed każdym kanałem numer startowy = indeks. Bez nagrobków wynik jest ten sam co dawniej (kanały po kolei od 0); kanał usunięty
+  // z SUPLA (nagrobek) i nowy kanał wstrzymany do udanej rejestracji nie powstają i zostawiają lukę w numeracji (serwer ją dopuszcza).
   for (int i = 0; i < g_count; i++) {
+    if (g_entries[i].flags & kEntryRetired) continue;
+    if (chdel_entry_held(i)) {
+      ESP_LOGW(TAG, "kanał %d: nowy kanał wstrzymany do udanej rejestracji w SUPLA", i);
+      continue;
+    }
+    Supla::Channel::setStartingChannelNumber(i);
+    Supla::Element* created = nullptr;
     // Kanał odłączony: element SUPLA powstaje jak zwykle (kanał musi zostać), ale z węzłem 0, więc bez subskrypcji i poleceń.
     Entry e = g_entries[i];
     if (e.flags & kEntryDetached) e.node = 0;
@@ -2507,6 +2530,7 @@ static void supla_task(void*) {
         snprintf(caption, sizeof(caption), rgb ? "Matter %llu światło RGB" : "Matter %llu światło", (unsigned long long)e.node);
       }
       g_lights[i] = light;
+      created = light;
       light->setInitialCaption(final_caption(i, e, caption));
     } else if (e.kind == kKindClimate || e.kind == kKindThermo || e.kind == kKindCo2 || e.kind == kKindPm25 || e.kind == kKindLeak || e.kind == kKindMotion || e.kind == kKindContact) {
       Supla::Element* el;
@@ -2518,28 +2542,33 @@ static void supla_task(void*) {
         c->setInitialCaption(final_caption(i, e, caption));
       }
       else { auto* c = new MatterGpm(e.node, e.endpoint, e.kind == kKindCo2); g_sensors[i] = c; el = c; snprintf(caption, sizeof(caption), e.kind == kKindCo2 ? "Matter %llu CO2" : "Matter %llu PM2.5", (unsigned long long)e.node); c->setInitialCaption(final_caption(i, e, caption)); }
-      (void)el;
+      created = el;
     } else if (e.kind == kKindMeter) {
       g_meters[i] = new MatterMeter(e.node, e.endpoint);
+      created = g_meters[i];
       snprintf(caption, sizeof(caption), "Matter %llu licznik", (unsigned long long)e.node);
       g_meters[i]->setInitialCaption(final_caption(i, e, caption));
     } else if (e.kind == kKindCover) {
       g_covers[i] = new MatterCover(e.node, e.endpoint);
+      created = g_covers[i];
       snprintf(caption, sizeof(caption), "Matter %llu roleta", (unsigned long long)e.node);
       g_covers[i]->setInitialCaption(final_caption(i, e, caption));
     } else if (e.kind == kKindCoverRelays) {
       g_relay_covers[i] = new MatterRelayCover(i, e.node, e.endpoint, static_cast<uint16_t>(e.reserved2));
       g_relay_covers[i]->restoreState();
+      created = g_relay_covers[i];
       snprintf(caption, sizeof(caption), "Matter %llu roleta", (unsigned long long)e.node);
       g_relay_covers[i]->setInitialCaption(final_caption(i, e, caption));
     } else if (e.kind == kKindVirtual) {
       auto* sw = new VirtualSwitch(i);
       g_virtuals[i] = sw;
+      created = sw;
       snprintf(caption, sizeof(caption), "Przełącznik wirtualny %u", (unsigned)e.endpoint + 1);
       sw->setInitialCaption(final_caption(i, e, caption));
     } else if (is_virtual_kind(e.kind)) {
       auto* light = new VirtualLight(i, e.kind);
       g_virtuals[i] = light;
+      created = light;
       snprintf(caption, sizeof(caption), e.kind == kKindVirtualDimmer ? "Ściemniacz wirtualny %u" : (e.kind == kKindVirtualRgb ? "Żarówka wirtualna RGB %u" : "Żarówka wirtualna %u"),
                     (unsigned)e.endpoint + 1);
       light->setInitialCaption(final_caption(i, e, caption));
@@ -2551,10 +2580,19 @@ static void supla_task(void*) {
         e.node = 0;
       }
       g_relays[i] = new MatterRelay(e.node, e.endpoint);
+      created = g_relays[i];
       snprintf(caption, sizeof(caption), "Matter %llu/%u", (unsigned long long)e.node, e.endpoint);
       g_relays[i]->setInitialCaption(final_caption(i, e, caption));
     }
+    g_elements[i] = created;
+    const Supla::Channel* ch = created ? created->getChannel() : nullptr;
+    if (!ch || ch->getChannelNumber() != i) {
+      // Nie powinno się zdarzyć (np. limit kanałów supla-device). Kanały idą do serwera z tym, co mają; bez flag usuwania kanałów.
+      ESP_LOGE(TAG, "kanał %d: supla-device nadało numer %d - numeracja niezgodna z rejestrem", i, ch ? ch->getChannelNumber() : -1);
+      g_numbering_ok = false;
+    }
   }
+  Supla::Channel::setStartingChannelNumber(0);
 
   sensors_restore();
   g_state_ready = true;
@@ -2566,7 +2604,7 @@ static void supla_task(void*) {
   SuplaDevice.begin();
   // Panel WWW dostępny także w trybie normalnej pracy (nie tylko w trybie konfiguracji).
   SuplaDevice.handleAction(0, Supla::START_LOCAL_WEB_SERVER);
-  ESP_LOGI(TAG, "supla-device wystartowało, kanałów: %d", g_count);
+  ESP_LOGI(TAG, "supla-device wystartowało, kanałów: %d (rejestr: %d)", [] { int n = 0; for (int i = 0; i < g_count; i++) n += g_elements[i] != nullptr; return n; }(), g_count);
 
   uint32_t last_subscribe_try = 0;
   bool cfg_requested = false;
@@ -2598,7 +2636,7 @@ static void supla_task(void*) {
             if (!g_lights[i]->memberOnline(k) && g_lights[i]->memberNode(k) != 0) matter_subscribe_light(g_lights[i]->memberNode(k), g_lights[i]->memberEndpoint(k), g_lights[i]->rgb());
           continue;
         }
-        if (g_subscribed[i].load() || (g_entries[i].flags & kEntryDetached)) continue;
+        if (!g_elements[i] || g_subscribed[i].load() || (g_entries[i].flags & kEntryDetached)) continue;
         bool node_has_sensor = false;
         for (int k = 0; k < g_count; k++) node_has_sensor |= g_sensors[k] && g_entries[k].node == g_entries[i].node;
         if (node_has_sensor) {
@@ -2654,6 +2692,14 @@ bool supla_set_email(const char* email) { return g_config && g_config->setEmail(
 void entry_describe(int index, char* buf, size_t size) {
   if (index < 0 || index >= g_count) {
     snprintf(buf, size, "-");
+    return;
+  }
+  if (g_entries[index].flags & kEntryRetired) {
+    snprintf(buf, size, "kanał usunięty z SUPLA");
+    return;
+  }
+  if (chdel_entry_held(index)) {
+    snprintf(buf, size, "nowy kanał czeka na rejestrację w SUPLA");
     return;
   }
   if (g_entries[index].flags & kEntryDetached) {
@@ -2908,6 +2954,9 @@ void supla_private_strings(char* ssid, size_t ssid_size, char* server, size_t se
 
 int supla_status_code() { return static_cast<int>(SuplaDevice.getCurrentStatus()); }
 bool supla_identity_missing() { return g_config && g_config->identityMissing(); }
+
+bool entry_has_channel(int index) { return index >= 0 && index < g_count && g_elements[index] != nullptr; }
+bool channel_numbering_ok() { return g_numbering_ok; }
 
 void supla_print_status() {
   char buf[128] = {};

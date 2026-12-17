@@ -112,7 +112,7 @@ static esp_err_t cmd_list(int, char**) {
     printf("kanal %d: wezel %llu endpoint %u rodzaj %u (%s)%s%s%s: %s\n", i, (unsigned long long)e->node, e->endpoint, e->kind, m2s::kind_name(e->kind),
            m2s::channel_name(i)[0] ? " \"" : "", m2s::channel_name(i), m2s::channel_name(i)[0] ? "\"" : "", desc);
   }
-  printf("razem: %d\n", m2s::registry_count());
+  printf("razem: %d (usunietych z SUPLA: %d)\n", m2s::registry_count(), m2s::registry_count() - m2s::active_count());
   return ESP_OK;
 }
 
