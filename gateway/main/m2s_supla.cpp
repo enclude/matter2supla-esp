@@ -106,7 +106,9 @@ bool registry_add(uint64_t node, uint16_t endpoint, uint8_t kind, uint32_t extra
   if (g_count >= kMaxEntries) return false;
   g_entries[g_count] = Entry{node, endpoint, kind, 0, extra};
   g_count++;
-  return registry_save();
+  if (!registry_save()) return false;
+  chdel_on_added(g_count - 1);  // serwer jeszcze go nie przyjął
+  return true;
 }
 
 // ---- grupy świateł -------------------------------------------------------------------------------------------------------
@@ -2600,6 +2602,7 @@ static void supla_task(void*) {
   // Zegar (NTP, zastępczo serwer SUPLA) ze strefą czasową: wiek zapisanego stanu czujników i okna godzinowe reguł. Przed begin():
   // zastępuje domyślny zegar supla-device.
   clock_start();
+  chdel_begin();  // strażnik kanałów (raport konfliktu, przyjęte kanały): przed begin(), żeby dostał onInit
 
   SuplaDevice.begin();
   // Panel WWW dostępny także w trybie normalnej pracy (nie tylko w trybie konfiguracji).
@@ -2672,6 +2675,7 @@ static void supla_task(void*) {
 
 void supla_start() {
   registry_load();
+  chdel_load();
   groups_load();
   names_load();
   virtual_state_load();
@@ -2686,8 +2690,22 @@ void supla_start() {
   xTaskCreate(supla_task, "supla", 10240, nullptr, 5, nullptr);
 }
 
-bool supla_set_server(const char* server) { return g_config && g_config->setSuplaServer(server); }
-bool supla_set_email(const char* email) { return g_config && g_config->setEmail(email); }
+bool supla_set_server(const char* server) {
+  char old[SUPLA_SERVER_NAME_MAXSIZE] = {};
+  if (!g_config) return false;
+  g_config->getSuplaServer(old);
+  if (!g_config->setSuplaServer(server)) return false;
+  if (strcmp(old, server) != 0) chdel_forget_registration();
+  return true;
+}
+bool supla_set_email(const char* email) {
+  char old[SUPLA_EMAIL_MAXSIZE] = {};
+  if (!g_config) return false;
+  g_config->getEmail(old);
+  if (!g_config->setEmail(email)) return false;
+  if (strcmp(old, email) != 0) chdel_forget_registration();
+  return true;
+}
 
 void entry_describe(int index, char* buf, size_t size) {
   if (index < 0 || index >= g_count) {
