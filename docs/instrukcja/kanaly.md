@@ -54,6 +54,10 @@ Co jeszcze pokazuje sekcja:
 - nowe kanały czekające na rejestrację,
 - listę usuniętych kanałów (numer, nazwa, urządzenie, kiedy i gdzie usunięty).
 
+Sekcja na bramce testowej (firmware 0.1.39, 17.12.2026) po usunięciu kanału 15 w SUPLA Cloud: numery kanałów (użyte, w tym usunięte, i wolne), stan flag, lista usuniętych kanałów i formularz usunięcia w panelu bramki. Zrzut jest zrobiony tuż po aktualizacji firmware, dlatego flagi mają stan „włączone, wysyłane po następnym starcie (albo czekają na zatwierdzenie nowego firmware)”; po kolejnym starcie jest „wysyłane w tym starcie”. Na liście kanałów (`/matter`) usunięty kanał jest pod zwiniętą pozycją „Usunięte z SUPLA (1)”.
+
+![Panel: sekcja „Usuwanie kanałów SUPLA” w Zaawansowanych z jednym kanałem usuniętym w SUPLA Cloud](../img/panel-zaawansowane-usuwanie.png)
+
 Bramka wycofuje kanał automatycznie tylko wtedy, gdy wie, że serwer go wcześniej przyjął: zapisuje to po każdej udanej rejestracji, dla danego serwera i GUID. Do pierwszej udanej rejestracji po aktualizacji (i po zmianie serwera, e-maila albo GUID) nic nie dzieje się automatycznie. Po raporcie bramka restartuje się najwyżej dwa razy z rzędu bez udanej rejestracji; nie restartuje się w pierwszych 90 s po aktualizacji firmware (zatwierdzanie nowej wersji). Konsola: `m2s chdel status`.
 
 **Sprawdzone na serwerze SUPLA** (17.12.2026, bramka testowa): flagi, przycisk „Usuń” w SUPLA Cloud, usunięcie kanału w Cloud i automatyczne wycofanie (restart i rejestracja bez niego, pozostałe kanały z tymi samymi numerami). Po aktualizacji do 0.1.39 wszystkie kanały mają te same numery i typy. **Niesprawdzone:** usunięcie w panelu, kilka usunięć po kolei, nowy kanał zaraz po usunięciu (wstrzymanie), grupa, roleta na dwóch przekaźnikach, gniazdko z licznikiem, usunięcie ostatniego kanału.

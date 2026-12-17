@@ -23,13 +23,13 @@ Tę samą sieć `Matter2Supla-XXXX` bramka wystawia też w trybie ratunkowym, gd
 
 ### Zrzuty ekranu
 
-Dane sieci i konta oraz adresy na zrzutach są przykładowe albo zamaskowane; nazwy kanałów pochodzą z bramki testowej.
+Dane sieci i konta oraz adresy na zrzutach są przykładowe albo zamaskowane; nazwy kanałów pochodzą z bramki testowej. Zrzuty są z firmware 0.1.39 (17.12.2026); wykresy zużycia energii, strona hasła i aktualizacje urządzeń pochodzą z wcześniejszych wersji.
 
 Strona główna (`/`): stan bramki, ustawienia Wi-Fi, SUPLA i MQTT oraz odnośniki do pozostałych stron:
 
 ![Panel: strona główna (SUPLA i Wi-Fi)](../img/panel-glowna.png)
 
-Kanały, wykres zużycia energii i parowanie (`/matter`) na komputerze. Każdy kanał to wiersz listy z przełącznikiem po prawej i suwakami pod spodem; „Zamień w grupę” ma obrys, bo zmiana jest nieodwracalna (przed wykonaniem panel pyta o potwierdzenie):
+Kanały, wykres zużycia energii i parowanie (`/matter`) na komputerze. Każdy kanał to wiersz listy z przełącznikiem po prawej i suwakami pod spodem; „Zamień w grupę” ma obrys, bo zmiana jest nieodwracalna (przed wykonaniem panel pyta o potwierdzenie). Pod listą jest zwinięta pozycja „Usunięte z SUPLA (1)”: kanał 15 bramki testowej usunięty w SUPLA Cloud, którego numer nie wraca ([Usuwanie kanałów SUPLA](kanaly.md#usuwanie-kanałów-supla)). Wykresy zużycia energii obejmują tu tylko ok. 20 minut od restartu bramki po aktualizacji:
 
 ![Panel: urządzenia Matter](../img/panel-matter.png)
 
@@ -55,13 +55,13 @@ Powiadomienia (`/powiadomienia`), tu bez ustawionych kluczy konta Pushover:
 
 ![Panel: powiadomienia](../img/panel-powiadomienia.png)
 
-Zaawansowane (`/zaawansowane`: zamiana i odłączanie urządzeń, przypisanie sparowanego urządzenia, grupy świateł, kanały wirtualne, nazwy kanałów, antena radia), na komputerze i na telefonie:
+Zaawansowane (`/zaawansowane`: zamiana i odłączanie urządzeń, przypisanie sparowanego urządzenia, grupy świateł, kanały wirtualne, nazwy kanałów, usuwanie kanałów SUPLA, antena radia), na komputerze i na telefonie:
 
 ![Panel: zaawansowane](../img/panel-zaawansowane.png)
 
 ![Panel: zaawansowane na telefonie](../img/panel-zaawansowane-telefon.png)
 
-Akcje lokalne (`/akcje`: gesty przycisku podwójnego i pokrętła BILRESA z przypisanymi kanałami i akcjami, reguły czujników i kanałów wirtualnych, progi pomiarów z przykładową regułą), na komputerze i na telefonie. Na zrzutach wszystkie sekcje są rozwinięte; domyślnie strona otwiera się ze zwiniętymi:
+Akcje lokalne (`/akcje`: gesty przycisku podwójnego i pokrętła BILRESA z przypisanymi kanałami i akcjami, reguły czujników i kanałów wirtualnych, progi pomiarów, tu bez reguł), na komputerze i na telefonie. Na zrzutach wszystkie sekcje są rozwinięte; domyślnie strona otwiera się ze zwiniętymi:
 
 ![Panel: akcje lokalne](../img/panel-akcje.png)
 
@@ -79,7 +79,7 @@ Dziennik (`/logi`), tu wstrzymany; na zrzucie adresy w dzienniku są zamaskowane
 
 ![Panel: dziennik](../img/panel-logi.png)
 
-Aktualizacja firmware (`/ota`) i hasło panelu (`/haslo`). Pod wersją panel podaje przyczynę ostatniego startu bramki (włączenie zasilania, restart programowy, błąd oprogramowania, watchdog) i czas pracy; na zrzucie rozwinięta sekcja „Aktualizacja z pliku”:
+Aktualizacja firmware (`/ota`) i hasło panelu (`/haslo`). Pod wersją panel podaje przyczynę ostatniego startu bramki (włączenie zasilania, restart programowy, błąd oprogramowania, watchdog) i czas pracy. Bramka, która wysłała do SUPLA flagi usuwania kanałów, pokazuje nad wersją ostrzeżenie, żeby nie wgrywać firmware starszego niż 0.1.39 ([Usuwanie kanałów SUPLA](kanaly.md#usuwanie-kanałów-supla)). Na zrzucie rozwinięta sekcja „Aktualizacja z pliku”:
 
 ![Panel: OTA](../img/panel-ota.png)
 
