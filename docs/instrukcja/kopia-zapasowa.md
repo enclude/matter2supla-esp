@@ -48,7 +48,9 @@ Zasady:
 
 Pod adresem <https://matter2supla-esp.zjawa.tech/file> (bez odnośnika na stronie wgrywania) jest przeglądarka i prosty edytor pliku `.m2s`. Wybierz plik albo przeciągnij go na stronę: pokaże wersję firmware z nagłówka, wynik sprawdzenia sumy SHA-256 i czytelne sekcje (Wi-Fi, konto SUPLA, kanały, grupy świateł, piloty i ich akcje, reguły czujników, reguły progowe, powiadomienia, licznik bramek), a pod nimi wszystkie wpisy pliku z typem, długością i wartością.
 
-![Edytor kopii zapasowej z przykładowym plikiem](../img/wgrywanie-edytor-kopii.png)
+Na zrzucie kopia bramki testowej z firmware 0.1.39 (17.12.2026; nazwa sieci, serwer i e-mail podmienione na przykładowe, sekrety zakryte jak domyślnie):
+
+![Edytor kopii zapasowej z kopią bramki testowej](../img/wgrywanie-edytor-kopii.png)
 
 - **Plik nie opuszcza przeglądarki.** Strona czyta, sprawdza i składa go lokalnie (JavaScript, suma z WebCrypto); niczego nie wysyła na serwer.
 - **Sekrety są zakryte** (hasło Wi-Fi, GUID i AuthKey SUPLA, klucze Pushover, dane Matter i Thread) i pokazują się dopiero po kliknięciu „pokaż”. Nie pokazuj ekranu z odkrytymi sekretami.
@@ -63,7 +65,9 @@ Kod: `webflasher/site/file.html` i `file.js` (stała `KNOWN_FIRMWARE` i opis, co
 
 ### Odłączanie i usuwanie kanałów
 
-![Edytor kopii: kanały z przyciskami „Odłącz” i podgląd usuwania (plik przykładowy)](../img/wgrywanie-edytor-kanaly.png)
+Na zrzucie (kopia bramki testowej) zaznaczone są „usuń” przy kanałach 5 i 13; kanał 15, usunięty wcześniej w SUPLA Cloud, ma stan „usunięty z SUPLA (numer nie wraca)” i trafia na listę do usunięcia razem z nimi (opis niżej):
+
+![Edytor kopii: kanały z przyciskami „Odłącz”, kanał usunięty z SUPLA i podgląd usuwania (kopia bramki testowej)](../img/wgrywanie-edytor-kanaly.png)
 
 Tabela „Kanały SUPLA” ma kolumnę „Działania”. Są w niej dwie różne operacje:
 
