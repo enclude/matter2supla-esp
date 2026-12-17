@@ -17,7 +17,8 @@
 (function () {
   // ---- zgodność z firmware ---------------------------------------------------------------------------------------------------
   // Najnowsza wersja firmware, której układy rekordów zna ten edytor (v0.1.39: usuwanie kanałów SUPLA, bit 0x02 w Entry.flags = kanał
-  // usunięty z SUPLA (nagrobek, zawsze z 0x01, węzeł 0), klucze chst (stan rejestracji kanałów, 40 B), chret (usunięte kanały, rekordy
+  // usunięty z SUPLA (nagrobek, zawsze z 0x01, węzeł 0; sam 0x02 bez 0x01 = nagrobek użyty ponownie przez firmware <= 0.1.38,
+  // przy starcie przywracany jako zwykły kanał), klucze chst (stan rejestracji kanałów, 40 B), chret (usunięte kanały, rekordy
   // po 24 B) i chdel (wyłącznik flag usuwania kanałów, u8); v0.1.38, v0.1.37, v0.1.36 i v0.1.35: bez zmian w NVS; sprawdzone na kodzie wydania v0.1.34: odciski certyfikatów
   // urządzeń, klucz devdac bez numerów kanałów; wcześniej v0.1.32: okna godzinowe reguł, klucze rwin i lwin, bajt okna w SensorRule
   // i LevelRule). Plik z nowszej wersji
@@ -317,7 +318,7 @@
     const r = records(m, 'devs');
     const list = r.recs.map((b, i) => ({
       index: i, node: u64(b, 0), endpoint: u16(b, 8), kind: b[10], flags: b[11], extra: u32(b, 12),
-      detached: (b[11] & 1) !== 0, retired: (b[11] & 2) !== 0, name: str(m, 'm2s', 'cn' + i) || '',
+      detached: (b[11] & 1) !== 0, retired: (b[11] & 3) === 3, name: str(m, 'm2s', 'cn' + i) || '',
     }));
     return { state: r.state, msg: r.msg, list };
   }
@@ -712,7 +713,7 @@
 
   // Stan rejestru do operacji na kanałach: rekordy jako kopie bajtów i pola odczytane z nich.
   function chanWork(m) {
-    const devs = recCopies(m, 'devs').map((b) => ({ b, node: u64(b, 0), endpoint: u16(b, 8), kind: b[10], detached: (b[11] & 1) !== 0, retired: (b[11] & 2) !== 0 }));
+    const devs = recCopies(m, 'devs').map((b) => ({ b, node: u64(b, 0), endpoint: u16(b, 8), kind: b[10], detached: (b[11] & 1) !== 0, retired: (b[11] & 3) === 3 }));
     const groups = recCopies(m, 'groups');
     const remotes = recCopies(m, 'remotes');
     return { devs, groups, remotes, remoteNodes: remotes.map((b) => u64(b, 0)) };
@@ -1061,12 +1062,30 @@
       setValue(m, 'supla', 'guid', T.BLOB, randomBytes(16));
       setValue(m, 'supla', 'authkey', T.BLOB, randomBytes(16));
       forgetRegistration(m);
-    } else if (find(m, 'm2s', 'chret')) {
-      // Usunięte końcowe kanały z listy usuniętych kanałów (numery już nie istnieją).
-      const recs = recCopies(m, 'chret').filter((b) => b[0] < after.devs.length);
-      writeRecs(m, 'chret', recs, true);
+    } else {
+      if (find(m, 'm2s', 'chret')) {
+        // Usunięte końcowe kanały z listy usuniętych kanałów (numery już nie istnieją).
+        const recs = recCopies(m, 'chret').filter((b) => b[0] < after.devs.length);
+        writeRecs(m, 'chret', recs, true);
+      }
+      forgetNumbers(m, plan.deleted);
     }
     return plan;
+  }
+  // Stan rejestracji kanałów (chst, ChState w m2s_chdel.cpp: wersja 1, 40 B; od bajtu 16 u64 registered, fresh, awaiting_cloud) po
+  // usunięciu końcowych kanałów bez nowej tożsamości: usunięte numery wrócą do użycia przy następnym dodanym kanale, więc nie mogą zostać
+  // „przyjęte przez serwer” (brak takiego numeru na serwerze wycofałby wtedy nowy kanał jak usunięty w SUPLA Cloud), „nowe” ani „czeka
+  // na usunięcie w SUPLA Cloud”. Pozostałe pola (tożsamość, wstrzymanie nowych kanałów, flagi wysłane) zostają. Nieznany układ:
+  // klucz usunięty (firmware zacznie od stanu nieznanego).
+  function forgetNumbers(m, numbers) {
+    const e = find(m, 'm2s', 'chst');
+    if (!e) return;
+    if (e.type !== T.BLOB || e.value.length !== 40 || e.value[0] !== 1) { removeKey(m, 'm2s', 'chst'); return; }
+    let mask = 0n;
+    for (const i of numbers) if (i >= 0 && i < 64) mask |= 1n << BigInt(i);
+    const v = e.value.slice();
+    for (const o of [16, 24, 32]) putU64(v, o, u64(v, o) & ~mask);
+    setValue(m, 'm2s', 'chst', T.BLOB, v);
   }
   // Stan rejestracji kanałów (chst: kanały przyjęte przez serwer, tożsamość) i lista usuniętych kanałów (chret) dotyczą starej tożsamości
   // SUPLA: przy nowej są nieaktualne (firmware zacznie od stanu nieznanego).
