@@ -1595,7 +1595,7 @@ static void send_chdel_section(httpd_req_t* req) {
       snprintf(b, sizeof(b), "<option value=%d>%d: %s%s%s</option>", i, i, esc, esc[0] ? " - " : "", kind_name(e->kind));
       send(req, b);
     }
-    send(req, "</select></p><p><label class=cb><input type=checkbox name=ok value=1 required> Rozumiem: kanał zniknie z SUPLA razem z historią, "
+    send(req, "</select></p><p><label class=cb style=\"white-space:normal\"><input type=checkbox name=ok value=1 required> Rozumiem: kanał zniknie z SUPLA razem z historią, "
               "ustawieniami, scenami i harmonogramami, a do usunięcia go w SUPLA Cloud bramka będzie offline.</label></p>"
               "<button class=s2>Usuń kanał z SUPLA</button></form>");
   }
