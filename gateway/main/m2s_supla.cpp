@@ -134,6 +134,8 @@ static bool groups_save() {
 
 int group_count() { return g_group_count; }
 const Group* group_get(int index) { return (index >= 0 && index < g_group_count) ? &g_groups[index] : nullptr; }
+constexpr uint8_t kGroupRetired = 0x01;  // Group::reserved[0]
+bool group_retired(int index) { return index >= 0 && index < g_group_count && (g_groups[index].reserved[0] & kGroupRetired); }
 
 int group_create(uint8_t member_kind) {
   if ((member_kind != kKindLight && member_kind != kKindRgbLight) || g_group_count >= kMaxGroups) return -1;
@@ -174,7 +176,7 @@ int group_from_channel(int index) {
 }
 
 bool group_add_member(int group, uint64_t node, uint16_t endpoint, uint8_t member_kind) {
-  if (group < 0 || group >= g_group_count || g_groups[group].kind != member_kind) return false;
+  if (group < 0 || group >= g_group_count || g_groups[group].kind != member_kind || group_retired(group)) return false;
   Group& g = g_groups[group];
   for (int k = 0; k < g.count; k++)
     if (g.m[k].node == node && g.m[k].endpoint == endpoint) return false;
@@ -254,7 +256,7 @@ int groups_assign(const BulbAssign* list, int n, char* msg, size_t msg_size) {
     if (a.node == 0 || (a.kind != kKindLight && a.kind != kKindRgbLight)) continue;
     for (int g = 0; g < g_group_count; g++) {
       Group& grp = next[g];
-      if (grp.kind != a.kind) continue;
+      if (grp.kind != a.kind || (grp.reserved[0] & kGroupRetired)) continue;
       int at = -1;
       for (int k = 0; k < grp.count; k++)
         if (grp.m[k].node == a.node && grp.m[k].endpoint == a.endpoint) at = k;
@@ -326,14 +328,8 @@ int virtual_create(uint8_t kind, const char* name, bool* restart) {
   return index;
 }
 
-bool virtual_remove(int index) {
-  if (index < 0 || index >= g_count || !is_virtual_kind(g_entries[index].kind) || (g_entries[index].flags & kEntryDetached)) return false;
-  g_entries[index].flags |= kEntryDetached;
-  if (!registry_save()) {
-    g_entries[index].flags &= ~kEntryDetached;
-    return false;
-  }
-  // Wolny kanał dostanie kiedyś nowy kanał wirtualny: nic, co odnosiło się do starego, nie może przejść na nowy.
+// Usuwa wszystko, co odnosi się do kanału: reguły czujników i progowe, akcje pilotów, reguły powiadomień o kanale.
+static void forget_channel_refs(int index) {
   rules_forget_channel(index);
   for (int r = 0; r < remote_count(); r++) {
     RemoteRule rules[kMaxRemoteRules];
@@ -345,8 +341,19 @@ bool virtual_remove(int index) {
   }
   for (int i = notify_rule_count() - 1; i >= 0; i--) {
     NotifyRule nr;
-    if (notify_rule_get(i, &nr) && nr.type == kNotifySensor && nr.src == index) notify_rule_remove(i);
+    if (notify_rule_get(i, &nr) && (nr.type == kNotifySensor || nr.type == kNotifyLevel) && nr.src == index) notify_rule_remove(i);
   }
+}
+
+bool virtual_remove(int index) {
+  if (index < 0 || index >= g_count || !is_virtual_kind(g_entries[index].kind) || (g_entries[index].flags & kEntryDetached)) return false;
+  g_entries[index].flags |= kEntryDetached;
+  if (!registry_save()) {
+    g_entries[index].flags &= ~kEntryDetached;
+    return false;
+  }
+  // Wolny kanał dostanie kiedyś nowy kanał wirtualny: nic, co odnosiło się do starego, nie może przejść na nowy.
+  forget_channel_refs(index);
   channel_set_name(index, "");
   return true;
 }
@@ -2972,6 +2979,80 @@ void supla_private_strings(char* ssid, size_t ssid_size, char* server, size_t se
 
 int supla_status_code() { return static_cast<int>(SuplaDevice.getCurrentStatus()); }
 bool supla_identity_missing() { return g_config && g_config->identityMissing(); }
+
+// Klucze konfiguracji kanału w supla-device (przestrzeń "supla": "<nr>_<klucz>" i korekty "corr_<nr>_<n>"): numer nie wróci, ale
+// po odtworzeniu kopii w innym firmware nic po starym kanale nie powinno zostać.
+static void erase_supla_channel_keys(int index) {
+  char prefix[16], corr[16];
+  const int np = snprintf(prefix, sizeof(prefix), "%d_", index);
+  const int nc = snprintf(corr, sizeof(corr), "corr_%d_", index);
+  static char keys[24][NVS_KEY_NAME_MAX_SIZE];
+  int n = 0;
+  nvs_iterator_t it = nullptr;
+  for (esp_err_t err = nvs_entry_find(NVS_DEFAULT_PART_NAME, "supla", NVS_TYPE_ANY, &it); err == ESP_OK && n < 24; err = nvs_entry_next(&it)) {
+    nvs_entry_info_t info;
+    if (nvs_entry_info(it, &info) != ESP_OK) break;
+    if (strncmp(info.key, prefix, np) == 0 || strncmp(info.key, corr, nc) == 0) snprintf(keys[n++], NVS_KEY_NAME_MAX_SIZE, "%s", info.key);
+  }
+  nvs_release_iterator(it);
+  if (n == 0) return;
+  nvs_handle_t h;
+  if (nvs_open("supla", NVS_READWRITE, &h) != ESP_OK) return;
+  for (int k = 0; k < n; k++) nvs_erase_key(h, keys[k]);
+  nvs_commit(h);
+  nvs_close(h);
+  ESP_LOGI(TAG, "kanał %d: usunięto ustawienia supla-device (kluczy: %d)", index, n);
+}
+
+bool channel_retire(int index, uint8_t reason) {
+  if (index < 0 || index >= g_count || (g_entries[index].flags & kEntryRetired)) return false;
+  Entry& e = g_entries[index];
+  const Entry old = e;
+  // Grupa: pusta i oznaczona jako usunięta (numer grupy nie wraca), żarówki do listy żarówek bez grupy.
+  static LooseBulb members[kMaxMembers];
+  int nmembers = 0;
+  const bool group = is_group_kind(old.kind) && old.endpoint < g_group_count;
+  if (group) {
+    Group& g = g_groups[old.endpoint];
+    for (int k = 0; k < g.count; k++) members[nmembers++] = LooseBulb{g.m[k].node, g.m[k].endpoint, g.kind, 0, 0};
+    const Group before = g;
+    g.count = 0;
+    memset(g.m, 0, sizeof(g.m));
+    g.reserved[0] |= kGroupRetired;
+    if (!groups_save()) {
+      g = before;
+      return false;
+    }
+  }
+  e.flags |= kEntryDetached | kEntryRetired;
+  e.node = 0;
+  if (!registry_save()) {
+    e = old;
+    return false;
+  }
+  chdel_on_retired(index, reason, old.kind, old.node, old.endpoint);
+  forget_channel_refs(index);
+  // Stan zapisany pod numerem kanału (kanał wirtualny, roleta na przekaźnikach).
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READWRITE, &h) == ESP_OK) {
+    char key[8];
+    snprintf(key, sizeof(key), "vl%d", index);
+    nvs_erase_key(h, key);
+    snprintf(key, sizeof(key), "rc%d", index);
+    nvs_erase_key(h, key);
+    nvs_commit(h);
+    nvs_close(h);
+  }
+  if (is_virtual_kind(old.kind)) virtual_state_save(index, false);
+  erase_supla_channel_keys(index);
+  // Urządzenie zostaje sparowane: bez kanału trafia do urządzeń bez kanału (Zaawansowane, „Zamień” / „Przypisz”).
+  for (int k = 0; k < nmembers; k++)
+    if (!bulb_in_use(members[k].node, members[k].endpoint)) loose_add(members[k].node, members[k].endpoint, members[k].kind);
+  if (old.node != 0 && !(old.flags & kEntryDetached) && !node_in_use(old.node)) spare_add(old.node);
+  ESP_LOGW(TAG, "kanał %d (%s, węzeł %llu/%u) usunięty z SUPLA %s", index, kind_name(old.kind), (unsigned long long)old.node, (unsigned)old.endpoint,
+           reason == kRetireCloud ? "w SUPLA Cloud" : "w panelu bramki");
+  return true;
+}
 
 bool entry_has_channel(int index) { return index >= 0 && index < g_count && g_elements[index] != nullptr; }
 bool channel_numbering_ok() { return g_numbering_ok; }

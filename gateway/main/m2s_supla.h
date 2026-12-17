@@ -66,9 +66,17 @@ bool registry_add(uint64_t node, uint16_t endpoint, uint8_t kind, uint32_t extra
 bool entry_has_channel(int index);
 // Numery kanałów supla-device zgadzają się z rejestrem (sprawdzane przy tworzeniu kanałów; false = błąd, bez flag usuwania kanałów).
 bool channel_numbering_ok();
+// Usuwa kanał z SUPLA po stronie bramki (nagrobek): urządzenie zostaje sparowane (węzeł bez kanału trafia do urządzeń bez kanału,
+// żarówki grupy do żarówek bez grupy), a akcje pilotów, reguły, powiadomienia i ustawienia kanału (także w supla-device) są usuwane.
+// Kanał znika z rejestracji po restarcie bramki (restart zleca wywołujący). reason: kRetireCloud (usunięty w SUPLA Cloud, z raportu
+// konfliktu) albo kRetirePanel (usunięty w panelu bramki; serwer ma go dalej, dopóki nie usunie się go w Cloud).
+constexpr uint8_t kRetireCloud = 1;
+constexpr uint8_t kRetirePanel = 2;
+bool channel_retire(int index, uint8_t reason);
 
 // Grupy świateł: jednorodne (same żarówki z bielą albo same RGB), jedna grupa = jeden kanał SUPLA. Członkowie zapisani w NVS; zmiana składu
-// działa po restarcie bramki. Numeracja grup od 0; kanał grupy powstaje przy jej utworzeniu (kanałów SUPLA nie wolno usuwać).
+// działa po restarcie bramki. Numeracja grup od 0; kanał grupy powstaje przy jej utworzeniu, a usunięcie kanału grupy z SUPLA
+// (channel_retire) zostawia pustą grupę oznaczoną jako usunięta (group_retired), żeby numery dalszych grup się nie zmieniły.
 constexpr int kMaxGroups = 16;
 constexpr int kMaxMembers = 8;
 struct GroupMember {
@@ -84,6 +92,8 @@ struct Group {
 };
 int group_count();
 const Group* group_get(int index);
+// Grupa usunięta z SUPLA (Group::reserved[0] bit 0, bez członków): numer grupy nie wraca, nie przyjmuje żarówek.
+bool group_retired(int index);
 // Tworzy pustą grupę i dopisuje jej kanał na końcu rejestru. Zwraca numer grupy albo -1.
 int group_create(uint8_t member_kind);
 // Dodaje żarówkę do grupy (rodzaj musi się zgadzać z rodzajem grupy). Zwraca true, gdy dodano (false: duplikat, pełna grupa, zły rodzaj).
@@ -190,7 +200,7 @@ bool channel_control_state(int index, ControlState* st);
 // takiego polecenia albo kolejka jest pełna.
 bool channel_request(int index, uint8_t cmd, int value);
 
-// ---- odłączanie i zamiana urządzeń (kanałów SUPLA nie wolno usuwać, ale można zmienić urządzenie za kanałem) ----
+// ---- odłączanie i zamiana urządzeń (urządzenie za kanałem można zmienić bez zmiany kanału; usuwanie kanału: channel_retire) ----
 // Odłącza węzeł: jego kanały zostają w SUPLA jako wolne (offline), a z grup jest usuwany. Urządzenia nie rozparowuje
 // (jego pamięć fabric zostaje; do ponownego użycia gdzie indziej trzeba je zresetować). Zwraca liczbę zmienionych kanałów i członkostw.
 int node_detach(uint64_t node);
