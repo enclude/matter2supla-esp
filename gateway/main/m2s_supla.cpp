@@ -17,6 +17,7 @@
 #include <esp_log.h>
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <freertos/queue.h>
 #include <nvs.h>
@@ -3005,7 +3006,7 @@ static void erase_supla_channel_keys(int index) {
   ESP_LOGI(TAG, "kanał %d: usunięto ustawienia supla-device (kluczy: %d)", index, n);
 }
 
-bool channel_retire(int index, uint8_t reason) {
+static bool channel_retire_locked(int index, uint8_t reason) {
   if (index < 0 || index >= g_count || (g_entries[index].flags & kEntryRetired)) return false;
   Entry& e = g_entries[index];
   const Entry old = e;
@@ -3053,6 +3054,17 @@ bool channel_retire(int index, uint8_t reason) {
   ESP_LOGW(TAG, "kanał %d (%s, węzeł %llu/%u) usunięty z SUPLA %s", index, kind_name(old.kind), (unsigned long long)old.node, (unsigned)old.endpoint,
            reason == kRetireCloud ? "w SUPLA Cloud" : "w panelu bramki");
   return true;
+}
+
+// Wycofanie z raportu serwera (zadanie SUPLA), z panelu (serwer WWW) i z konsoli może przyjść naraz: jedno po drugim (statyczne bufory
+// members i keys, zapis rejestru, grup i listy usuniętych kanałów).
+bool channel_retire(int index, uint8_t reason) {
+  static StaticSemaphore_t buf;
+  static SemaphoreHandle_t mutex = xSemaphoreCreateMutexStatic(&buf);
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  const bool ok = channel_retire_locked(index, reason);
+  xSemaphoreGive(mutex);
+  return ok;
 }
 
 bool entry_has_channel(int index) { return index >= 0 && index < g_count && g_elements[index] != nullptr; }

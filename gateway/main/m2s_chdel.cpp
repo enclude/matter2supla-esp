@@ -22,6 +22,7 @@
 #include <esp_system.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <time.h>
 #include <mbedtls/sha256.h>
@@ -75,20 +76,39 @@ static bool g_restarts_blocked = false;
 static uint8_t g_switch = 0;
 static bool g_flags_now = false;
 static std::atomic<bool> g_restart_pending{false};
+// Zapis m2s/chst i m2s/chret: kopia stanu i zapis w NVS pod jednym muteksem (zapis do flash nie może być w sekcji krytycznej g_lock),
+// żeby zapis z zadania SUPLA (onRegistered) i z parowania albo panelu (chdel_on_added) nie zapisał w NVS starszej kopii jako ostatniej.
+static SemaphoreHandle_t save_mutex() {
+  static StaticSemaphore_t buf;
+  static SemaphoreHandle_t m = xSemaphoreCreateMutexStatic(&buf);  // przy pierwszym użyciu (statyczne lokalne: inicjalizacja bezpieczna wątkowo)
+  return m;
+}
 
 static bool state_save() {
+  xSemaphoreTake(save_mutex(), portMAX_DELAY);
   ChState copy;
   portENTER_CRITICAL(&g_lock);
   g_st.version = kStateVersion;
   copy = g_st;
   portEXIT_CRITICAL(&g_lock);
   nvs_handle_t h;
-  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return false;
-  const bool ok = nvs_set_blob(h, kStateKey, &copy, sizeof(copy)) == ESP_OK && nvs_commit(h) == ESP_OK;
-  nvs_close(h);
+  bool ok = nvs_open(kNs, NVS_READWRITE, &h) == ESP_OK;
+  if (ok) {
+    ok = nvs_set_blob(h, kStateKey, &copy, sizeof(copy)) == ESP_OK && nvs_commit(h) == ESP_OK;
+    nvs_close(h);
+  }
   if (ok) g_st_loaded = true;
-  else ESP_LOGE(TAG, "nie zapisano stanu kanałów (m2s/chst)");
+  xSemaphoreGive(save_mutex());
+  if (!ok) ESP_LOGE(TAG, "nie zapisano stanu kanałów (m2s/chst)");
   return ok;
+}
+
+static void retired_save() {
+  nvs_handle_t h;
+  if (nvs_open(kNs, NVS_READWRITE, &h) != ESP_OK) return;
+  const esp_err_t err = g_retired_count > 0 ? nvs_set_blob(h, kRetiredKey, g_retired, g_retired_count * sizeof(ChdelRetired)) : nvs_erase_key(h, kRetiredKey);
+  if (err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) nvs_commit(h);
+  nvs_close(h);
 }
 
 void chdel_load() {
@@ -143,6 +163,7 @@ void chdel_on_retired(int index, uint8_t reason, uint8_t kind, uint64_t node, ui
   if (index < 0 || index >= 64) return;
   const time_t now = time(nullptr);
   ChdelRetired r = {static_cast<uint8_t>(index), reason, kind, 0, now > 1700000000 ? static_cast<uint32_t>(now) : 0, node, endpoint, {}};
+  xSemaphoreTake(save_mutex(), portMAX_DELAY);
   int at = g_retired_count;
   for (int i = 0; i < g_retired_count; i++)
     if (g_retired[i].number == index) at = i;
@@ -152,11 +173,8 @@ void chdel_on_retired(int index, uint8_t reason, uint8_t kind, uint64_t node, ui
   }
   g_retired[at] = r;
   if (at == g_retired_count) g_retired_count++;
-  nvs_handle_t h;
-  if (nvs_open(kNs, NVS_READWRITE, &h) == ESP_OK) {
-    if (nvs_set_blob(h, kRetiredKey, g_retired, g_retired_count * sizeof(ChdelRetired)) == ESP_OK) nvs_commit(h);
-    nvs_close(h);
-  }
+  retired_save();
+  xSemaphoreGive(save_mutex());
   const uint64_t bit = 1ULL << index;
   portENTER_CRITICAL(&g_lock);
   g_st.fresh &= ~bit;
@@ -231,7 +249,8 @@ void chdel_restart_deferred(bool automatic) {
     state_save();
   }
   if (g_restart_pending.exchange(true)) return;
-  if (xTaskCreate(restart_task, "m2s_chrst", 3072, nullptr, 5, nullptr) != pdPASS) g_restart_pending.store(false);
+  // 4096 B jak inne zadania restartu: esp_restart() wykonuje w tym zadaniu procedury zamykania (dziennik restartu, zapis czujników, Wi-Fi).
+  if (xTaskCreate(restart_task, "m2s_chrst", 4096, nullptr, 5, nullptr) != pdPASS) g_restart_pending.store(false);
 }
 
 static void set_hold_new() {
