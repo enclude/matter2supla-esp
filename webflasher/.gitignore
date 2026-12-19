@@ -1,3 +1,4 @@
 gateway-firmware/*
 !gateway-firmware/.gitkeep
 .auto-update.lock
+.auto-update.deployed
