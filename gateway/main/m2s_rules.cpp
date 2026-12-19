@@ -604,7 +604,7 @@ void rules_tick(uint32_t now) {
   struct Todo { int8_t dst; uint8_t action; int8_t rule; uint8_t src; bool retry; bool test; };
   Todo todo[kMaxSensorRules + 1];
   int n = 0;
-  struct Changed { uint8_t ch, event; } changed[8];
+  struct Changed { uint8_t ch, event; } changed[kMaxEntries];
   int changed_n = 0;
   {
     Lock lock;
@@ -624,7 +624,7 @@ void rules_tick(uint32_t now) {
       if (first) continue;
       const uint8_t event = v ? kSensorEvOn : kSensorEvOff;
       ESP_LOGI(TAG, "kanał %d: %s", ch, rule_event_name(registry_get(ch)->kind, event));
-      if (changed_n < 8) changed[changed_n++] = Changed{static_cast<uint8_t>(ch), event};
+      changed[changed_n++] = Changed{static_cast<uint8_t>(ch), event};
       // Stan czujnika się zmienił: akcje czekające po poprzedniej zmianie tego czujnika są już nieaktualne.
       for (int i = 0; i < g_rule_count; i++)
         if (g_pending[i].active && g_pending[i].src == ch) g_pending[i].active = false;
