@@ -494,13 +494,22 @@ void backup_apply_pending() {
   // stanu początkowego celowo usuwa konto).
   Identity* from_file = static_cast<Identity*>(heap_caps_calloc(1, sizeof(Identity), MALLOC_CAP_SPIRAM));
   Identity* current = static_cast<Identity*>(heap_caps_calloc(1, sizeof(Identity), MALLOC_CAP_SPIRAM));
+  Restore r = {};
+  r.str = static_cast<char*>(heap_caps_malloc(kValueMax + 1, MALLOC_CAP_SPIRAM));
+  if (!from_file || !current || !r.str) {
+    ESP_LOGE(TAG, "brak pamięci na odtworzenie: konfiguracja bez zmian, ponowię przy następnym starcie");
+    free(from_file);
+    free(current);
+    free(r.str);
+    free(f);
+    g_restored = -1;
+    return;
+  }
   if (from_file) walk(f, m.size, identity_collect, from_file);
   if (current && !reset) identity_read(current);
   // Od tego miejsca przerwa w zasilaniu nie szkodzi: znacznik zostaje do końca, więc odtwarzanie powtórzy się przy następnym starcie.
-  nvs_flash_deinit();
-  Restore r = {};
-  r.str = static_cast<char*>(heap_caps_malloc(kValueMax + 1, MALLOC_CAP_SPIRAM));
-  bool ok = r.str && nvs_flash_erase() == ESP_OK && nvs_flash_init() == ESP_OK;
+  esp_err_t deinit_err = nvs_flash_deinit();
+  bool ok = deinit_err == ESP_OK && nvs_flash_erase() == ESP_OK && nvs_flash_init() == ESP_OK;
   if (ok) ok = walk(f, m.size, restore_entry, &r) == count;
   if (r.open) {
     nvs_commit(r.handle);
@@ -512,15 +521,17 @@ void backup_apply_pending() {
     // Np. brak miejsca w NVS: lepsza czysta bramka niż konfiguracja odtworzona w połowie. Zostaje tylko konto SUPLA (GUID, AuthKey,
     // e-mail, serwer), żeby bramka nie wróciła do SUPLA Cloud jako nowe urządzenie.
     ESP_LOGE(TAG, "odtwarzanie kopii nieudane: konfiguracja wyczyszczona");
-    nvs_flash_deinit();
-    nvs_flash_erase();
-    nvs_flash_init();
-    const Identity* keep = from_file && from_file->complete() ? from_file : (current && current->complete() ? current : nullptr);
-    if (keep && identity_write(*keep)) {
-      g_identity_kept = true;
-      ESP_LOGW(TAG, "zachowano konto SUPLA (GUID i AuthKey %s)", keep == from_file ? "z kopii" : "sprzed odtwarzania");
-    } else if (keep) {
-      ESP_LOGE(TAG, "nie udało się zapisać konta SUPLA");
+    if (deinit_err == ESP_OK) {
+      nvs_flash_deinit();
+      const esp_err_t erase_err = nvs_flash_erase();
+      const esp_err_t init_err = erase_err == ESP_OK ? nvs_flash_init() : erase_err;
+      const Identity* keep = from_file->complete() ? from_file : (!reset && current->complete() ? current : nullptr);
+      if (init_err == ESP_OK && keep && identity_write(*keep)) {
+        g_identity_kept = true;
+        ESP_LOGW(TAG, "zachowano konto SUPLA (GUID i AuthKey %s)", keep == from_file ? "z kopii" : "sprzed odtwarzania");
+      } else if (keep) {
+        ESP_LOGE(TAG, "nie udało się przywrócić NVS i konta SUPLA");
+      }
     }
   } else {
     if (reset) ESP_LOGW(TAG, "bramka przywrócona do stanu początkowego (zachowane wpisy: %d)", count);
