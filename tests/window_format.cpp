@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 #include "../gateway/main/m2s_window.h"
 #include <cassert>
 #include <cstring>

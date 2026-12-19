@@ -26,6 +26,13 @@ jobs:
         with:
           fetch-depth: 0   # git describe potrzebuje tagów
 
+      - name: Testy okien godzinowych i aktualizacji webflashera
+        run: |
+          g++ -std=c++11 -Wall -Wextra -Werror tests/window_format.cpp -o /tmp/test-window
+          /tmp/test-window
+          node tests/window_format.js
+          python3 tests/test_auto_update.py
+
       # Obraz ESP-Matter (ok. 6 GB) i budowa nie mieszczą się na domyślnym dysku runnera, więc zwalniamy miejsce.
       - name: Zwolnij miejsce na dysku
         run: |
