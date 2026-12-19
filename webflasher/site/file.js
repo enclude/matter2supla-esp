@@ -456,7 +456,7 @@
     if (!w.valid) return 'okno godzinowe uszkodzone (reguła nie zadziała)';
     const hm = (v) => `${Math.trunc(v / 60)}:${String(v % 60).padStart(2, '0')}`;
     const names = ['pn', 'wt', 'śr', 'cz', 'pt', 'sb', 'nd'];
-    let t = w.from === w.to ? 'cała doba' : `${hm(w.from)}-${hm(w.to)}`;
+    let t = w.from === w.to && w.from === 0 ? 'cała doba' : `${hm(w.from)}-${hm(w.to)}`;
     if (w.days === 0x7f) return `${t}, codziennie`;
     for (let d = 0; d < 7; d++) {
       if (!(w.days & (1 << d))) continue;
