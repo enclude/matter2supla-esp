@@ -11,6 +11,17 @@ Firmware bramki buduje workflow **firmware** (`.github/workflows/firmware.yml`):
 
 Z wydań korzystają bramki (aktualizacja z panelu) i strona wgrywania. Kroki wydania: [Aktualizacje](../instrukcja/aktualizacje.md#jak-wydać-nową-wersję).
 
+## Testy bez sprzętu
+
+Przed budową firmware GitHub Actions sprawdza opisy okien godzinowych w bramce i edytorze kopii oraz ponawianie aktualizacji webflashera. Te same testy uruchomisz z katalogu głównego repozytorium na Linuksie z g++, Node.js i Pythonem 3. Test aktualizacji zastępuje pobieranie plików i wywołania Dockera lokalnymi skryptami.
+
+```bash
+g++ -std=c++11 -Wall -Wextra -Werror tests/window_format.cpp -o /tmp/test-window
+/tmp/test-window
+node tests/window_format.js
+python3 tests/test_auto_update.py
+```
+
 ## Bramka na własnym komputerze
 
 Wymaga Dockera. Pierwsza budowa pobiera obraz `espressif/esp-matter:release-v1.6_idf_v5.5.5` (ok. 6 GB) i trwa długo; kolejne ok. 1,5 min (trwały wolumen Dockera `m2s-esp-cache` z cache kompilatora).

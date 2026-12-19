@@ -79,7 +79,7 @@ Przy każdej regule są przyciski „Wyślij próbę” (wysyła tekst reguły z
 
 - Ta sama reguła wysyła najwyżej jedno powiadomienie na minutę. Czujnik otwarcia, który zmienia stan kilka razy w ciągu minuty, zgłosi tylko pierwszą zmianę.
 - Bramka wysyła najwyżej 240 powiadomień na godzinę. Po przekroczeniu limitu kolejne są pomijane, a następna wysłana wiadomość jest poprzedzona informacją, ile pominięto. Darmowe konto Pushover ma własny limit 10 000 wiadomości na miesiąc: przy stałym wysyłaniu 240 na godzinę wyczerpie się w niecałe dwie doby.
-- W kolejce czeka najwyżej 8 wiadomości.
+- Bramka sprawdza reguły powiadomień dla wszystkich kanałów, które zmieniły stan w jednym cyklu odczytu. W kolejce wysyłki czeka najwyżej 8 wiadomości. Gdy kolejka jest pełna, bramka pomija kolejną wiadomość i zapisuje ostrzeżenie w dzienniku.
 - Bez internetu bramka czeka na sieć do 2 minut, potem próbuje wysłać trzy razy (odstępy 5 s i 30 s). Wiadomość, której nie udało się wysłać, przepada.
 - W czasie aktualizacji firmware wysyłka czeka na jej koniec.
 - Gdy Pushover odrzuci klucze (błędny klucz, skasowana aplikacja, wyczerpany miesięczny limit konta), bramka **wstrzymuje wysyłkę**. Wznawia ją po poprawieniu kluczy albo po udanej wiadomości próbnej. Powód jest na stronie `/powiadomienia`.

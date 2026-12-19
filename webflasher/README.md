@@ -32,7 +32,11 @@ Strona nasłuchuje na porcie **3002** (zmiana: `WEBFLASHER_PORT=8080 docker comp
 
 Ręcznie: po nowym wydaniu uruchom `./fetch-release.sh` i `docker compose up -d --build` (warstwa z `ot_rcp` pochodzi z cache, więc trwa to krótko).
 
-Na serwerze robi to sam `auto-update.sh` uruchamiany z crona: pobiera mały plik `version.json` spod adresu `releases/latest/download` (zwykłe przekierowanie, bez API GitHuba i jego limitów), porównuje wersję z tą w `gateway-firmware/` i tylko przy różnicy uruchamia `fetch-release.sh` (ze sprawdzeniem sum) i przebudowuje obraz. Przykład, co 3 godziny (`/etc/cron.d/matter2supla-esp-webflasher`):
+Na serwerze robi to sam `auto-update.sh` uruchamiany z crona: pobiera mały plik `version.json` spod adresu `releases/latest/download` (zwykłe przekierowanie, bez API GitHuba i jego limitów), porównuje wersję z tą w `gateway-firmware/` i z ostatnią pomyślnie wdrożoną wersją w `.auto-update.deployed`. Jeśli obie się zgadzają, skrypt kończy pracę. W przeciwnym razie pobiera pliki przez `fetch-release.sh`, sprawdza sumy i przebudowuje obraz. Numer wersji zapisuje w `.auto-update.deployed` dopiero po sukcesie `docker compose up`.
+
+Przy pierwszym uruchomieniu bez tego pliku skrypt wykona wdrożenie także wtedy, gdy lokalne pliki są aktualne. Po błędzie lub przerwaniu aktualizacji kolejna próba nastąpi przy następnym uruchomieniu crona.
+
+Przykład uruchamiania co 3 godziny w `/etc/cron.d/matter2supla-esp-webflasher`
 
 ```
 17 */3 * * * root /opt/matter2supla-esp-webflasher/auto-update.sh >> /var/log/matter2supla-esp-webflasher.log 2>&1

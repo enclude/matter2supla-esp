@@ -125,7 +125,9 @@ Stan sprawdzenia (13.12.2026): logika pliku sprawdzona w Node na prawdziwej kopi
 
 Plik to lista wpisów NVS (przestrzenie `chip-config`, `chip-counters`, `CHIP_KVS`, `openthread`, `nvs.net80211`, `supla`, `m2s`) z nagłówkiem (wersja formatu i firmware) i sumą SHA-256 na końcu. Pomijane są przestrzeń `phy` i klucze `bootlog`, `bootlog2`, `bootfail`, `rstlog`, `stat_id` z przestrzeni `m2s`.
 
-Import ma dwa etapy, żeby nie zapisywać NVS pod pracującym Matter i Thread. Panel zapisuje plik w nieużywanej partycji OTA i sprawdza go (struktura, suma, wersja). Dopiero poprawny plik dostaje znacznik i bramka restartuje się. Przy starcie, zanim cokolwiek otworzy NVS, bramka jeszcze raz sprawdza plik, kasuje NVS i zapisuje wpisy z kopii. Znacznik znika na końcu, więc po zaniku zasilania w trakcie odtwarzanie powtarza się przy następnym starcie. Kod: `gateway/main/m2s_backup.cpp`.
+Import ma dwa etapy, żeby nie zapisywać NVS pod pracującym Matter i Thread. Panel zapisuje plik w nieużywanej partycji OTA i sprawdza go (struktura, suma, wersja). Dopiero poprawny plik dostaje znacznik i bramka restartuje się. Przy starcie bramka ponownie sprawdza plik i rezerwuje pamięć na odtworzenie wpisów i danych konta SUPLA. Jeśli zabraknie pamięci lub nie uda się przygotować NVS, bramka pomija odtwarzanie i pozostawia bieżącą konfigurację bez zmian. Panel informuje o tym na stronie „Kopia”. Aby ponowić próbę, wgraj plik ponownie.
+
+Dopiero po przygotowaniu wszystkich buforów bramka kasuje NVS i zapisuje wpisy z kopii. Znacznik znika na końcu, więc po zaniku zasilania w trakcie odtwarzanie powtarza się przy następnym starcie. Kod: `gateway/main/m2s_backup.cpp`.
 
 Gdy zapis wpisów się nie uda (np. zabraknie miejsca w NVS), bramka kasuje NVS, żeby nie zostać z konfiguracją odtworzoną w połowie, ale zapisuje z powrotem konto SUPLA: GUID, AuthKey, e-mail i serwer z kopii, a gdy ich w kopii nie ma, sprzed odtwarzania (przy czyszczeniu do stanu początkowego konto nie wraca). Strona „Kopia” pisze wtedy, że konto zostało zachowane. Po ustawieniu Wi-Fi bramka łączy się z SUPLA Cloud jako to samo urządzenie, z reakcjami, powiadomieniami i scenami.
 
