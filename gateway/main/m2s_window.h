@@ -75,6 +75,7 @@ inline void window_format(const RuleWindow& w, char* buf, size_t size, bool asci
   size_t len = 0;
   auto put = [&](int n) { if (n > 0) len = len + static_cast<size_t>(n) < size ? len + static_cast<size_t>(n) : size - 1; };
   if (w.from == w.to && w.from == 0) put(snprintf(buf, size, "%s", ascii ? "cala doba" : "cała doba"));
+  else if (w.from == w.to) put(snprintf(buf, size, "24 godziny od %u:%02u", w.from / 60u, w.from % 60u));
   else put(snprintf(buf, size, "%u:%02u-%u:%02u", w.from / 60u, w.from % 60u, w.to / 60u, w.to % 60u));
   if (w.days == kWindowAllDays) {
     put(snprintf(buf + len, size - len, ", codziennie"));
