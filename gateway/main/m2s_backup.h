@@ -39,7 +39,8 @@ const char* backup_stage_reset();
 
 // Wywoływane raz, zaraz po nvs_flash_init(). Jeśli w poczekalni czeka sprawdzona kopia, kasuje NVS i odtwarza wpisy.
 void backup_apply_pending();
-// Liczba wpisów odtworzonych przy tym starcie (0 = nie odtwarzano), -1 = odtwarzanie nieudane.
+constexpr int kBackupSkipped = -2;  // błąd przed kasowaniem NVS
+// Liczba wpisów odtworzonych przy tym starcie (0 = nie odtwarzano), -1 = błąd zapisu, kBackupSkipped = pominięto.
 int backup_restored();
 // true: przy tym starcie wykonano czyszczenie do stanu początkowego (a nie odtworzenie kopii).
 bool backup_was_reset();

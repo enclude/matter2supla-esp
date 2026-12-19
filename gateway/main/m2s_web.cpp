@@ -2209,6 +2209,8 @@ static esp_err_t backup_get(httpd_req_t* req, void*) {
     if (backup_restored() > 0) {
       snprintf(msg, sizeof(msg), "<div class=box><p class=ok>Przy tym starcie odtworzono kopię zapasową (%d wpisów).</p></div>", backup_restored());
       send(req, msg);
+    } else if (backup_restored() == kBackupSkipped) {
+      send(req, "<div class=box><p class=err>Nie udało się przygotować odtwarzania. Przy tym starcie bramka nie zmieniła konfiguracji.</p></div>");
     } else {
       send(req, "<div class=box><p class=err>Odtworzenie kopii zapasowej przy tym starcie nie powiodło się, konfiguracja została wyczyszczona.");
       if (backup_identity_kept())
