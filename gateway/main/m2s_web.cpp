@@ -532,7 +532,7 @@ static const char kEnergyScript[] =
     "function render(){document.querySelectorAll('#eseg button').forEach(function(b){var on=b.getAttribute('data-v')==V;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});"
     "if(!J){return}if(!J.m.length){E.innerHTML='<p class=muted>Brak liczników energii.</p>';return}"
     "var now=J.t||Date.now()/1000,today=new Date();today.setHours(0,0,0,0);today=today.getTime()/1000;"
-    "if(E.children.length!=J.m.length){E.innerHTML='';J.m.forEach(function(m){var d=document.createElement('div');d.className='em';d.id='e'+m.ch;"
+    "if(E.querySelectorAll('.em').length!=J.m.length){E.innerHTML='';J.m.forEach(function(m){var d=document.createElement('div');d.className='em';d.id='e'+m.ch;"
     "d.innerHTML='<h4></h4><p class=kp></p><div class=chart></div>';E.appendChild(d)})}"
     "J.m.forEach(function(m,i){var d=E.children[i];d.id='e'+m.ch;var P=slots(J.pt,m.p,10,now),Hh=slots(J.et,m.e,10,now),td=0,hd=0;"
     "Hh.forEach(function(p){if(p.v!=null&&p.t>=today){td+=p.v;hd=1}});"
